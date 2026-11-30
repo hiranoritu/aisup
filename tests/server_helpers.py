@@ -40,6 +40,10 @@ class FakeSandbox:
         return RunOutcome(True, {"ok": True, "exit_code": 0, "diagnostics": ""}, runs, image="fake")
 
 
+# 質問紙のデータの質の設問（2026-12-01 追加。必須）
+QUALITY_ANSWERS = {"q_attention": 3, "q_effort": 4, "q_data_use": 0}
+
+
 class Script:
     """質問文ごとに特徴を、役割ごとに応答を返す LLM の台本。"""
 

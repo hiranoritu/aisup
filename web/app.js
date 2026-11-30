@@ -383,8 +383,31 @@ function renderSupport() {
     if (sp.attempts >= 1 && !sp.hint_used) act.prepend(el("button", { type: "button", text: "ヒントを見る", onclick: () => hint(sp) }));
     if (S.settings.allow_skip) act.prepend(el("button", { type: "button", text: "スキップ", onclick: () => endSupport(sp, "skipped") }));
   } else if (!(last && last.self_assess)) {
-    act.append(el("button", { class: "primary", type: "button", text: "閉じてコードに戻る", onclick: () => endSupport(sp, "completed") }));
+    const rating = S.settings.necessity_rating;
+    if (rating) act.append(el("button", { class: "primary", type: "button", text: "次へ", onclick: () => renderRating(sp, rating) }));
+    else act.append(el("button", { class: "primary", type: "button", text: "閉じてコードに戻る", onclick: () => endSupport(sp, "completed") }));
   }
+}
+
+// 支援ごとの必要性の評価（2026-12-01）：フィードバックの後に 1 問だけ・必須。回答にかかった時間を rating_ms で送る
+// （支援の所要時間の集計から除くため）
+function renderRating(sp, rating) {
+  const shownT = performance.now();
+  const body = $("ov-body"), act = $("ov-actions");
+  body.textContent = "";
+  act.textContent = "";
+  body.append(el("div", { class: "q", text: rating.prompt }));
+  const name = "nr-" + sp.opportunity_id;
+  const box = el("div", { class: "choices", role: "radiogroup" });
+  rating.choices.forEach((c, i) => {
+    box.append(el("label", { class: "choice" }, el("input", { type: "radio", name, value: String(i) }), el("span", { text: c })));
+  });
+  body.append(box);
+  act.append(el("button", { class: "primary", type: "button", text: "閉じてコードに戻る", onclick: () => {
+    const v = box.querySelector("input:checked");
+    if (!v) return toast("どれか 1 つを選んでください");
+    endSupport(sp, "completed", { necessity: Number(v.value), rating_ms: Math.round(performance.now() - shownT) });
+  } }));
 }
 
 function startTimer(sp) {
@@ -452,10 +475,11 @@ function renderText(sp, body, act, last) {
       last.rubric.forEach((r, i) => body.append(el("label", { class: "choice" }, checks[i], r)));
       body.append(el("div", { class: "note", text: "解答例:" }), el("div", { class: "original", text: last.model_answer }));
       if (sp.done) {
-        act.append(el("button", { class: "primary", type: "button", text: "確認して閉じる", onclick: async () => {
+        act.append(el("button", { class: "primary", type: "button", text: S.settings.necessity_rating ? "確認して次へ" : "確認して閉じる", onclick: async () => {
           try { await action("/api/support/self_assess", { opportunity_id: sp.opportunity_id, ratings: checks.map((c) => (c.checked ? 1 : 0)) }); }
           catch (e) { /* 自己評価の記録に失敗しても支援は閉じる */ }
-          endSupport(sp, "completed");
+          if (S.settings.necessity_rating) renderRating(sp, S.settings.necessity_rating);
+          else endSupport(sp, "completed");
         } }));
       }
     } else if (last.graded === false) {
@@ -560,9 +584,9 @@ async function hint(sp) {
   catch (e) { toast(e.message); }
 }
 
-async function endSupport(sp, reason) {
+async function endSupport(sp, reason, extra = {}) {
   clearInterval(timerHandle);
-  try { S = (await action("/api/support/end", { opportunity_id: sp.opportunity_id, reason })).state; }
+  try { S = (await action("/api/support/end", { opportunity_id: sp.opportunity_id, reason, ...extra })).state; }
   catch (e) { /* 時間切れ等はサーバ側で終了済み */ }
   await load();
 }

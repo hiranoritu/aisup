@@ -51,6 +51,32 @@ PHASE_TITLES = {"consent": "研究参加への同意", "envcheck": "環境の確
 PHASE_KINDS = {"consent", "envcheck", "tasks", "test", "questionnaire"}
 
 
+def normalize_usage(usage: Any) -> dict[str, Optional[int]]:
+    """プロバイダの usage を {input, output, cached_input, reasoning, total} にそろえる（ないものは None）。"""
+    u = usage if isinstance(usage, dict) else {}
+
+    def num(*path):
+        cur: Any = u
+        for k in path:
+            if not isinstance(cur, dict) or k not in cur:
+                return None
+            cur = cur[k]
+        return int(cur) if isinstance(cur, (int, float)) and not isinstance(cur, bool) else None
+
+    inp = num("prompt_tokens") if num("prompt_tokens") is not None else num("input_tokens")
+    out = num("completion_tokens") if num("completion_tokens") is not None else num("output_tokens")
+    cached = num("prompt_tokens_details", "cached_tokens")
+    if cached is None:
+        cached = num("input_tokens_details", "cached_tokens")
+    reasoning = num("completion_tokens_details", "reasoning_tokens")
+    if reasoning is None:
+        reasoning = num("output_tokens_details", "reasoning_tokens")
+    total = num("total_tokens")
+    if total is None and inp is not None and out is not None:
+        total = inp + out
+    return {"input": inp, "output": out, "cached_input": cached, "reasoning": reasoning, "total": total}
+
+
 def _sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
 
@@ -169,18 +195,26 @@ class App:
         threading.Thread(target=fn, daemon=True).start()
 
     def llm_cost(self, model: str, usage: dict) -> float:
+        return self.llm_cost_detail(model, usage)["cost_usd"]
+
+    def llm_cost_detail(self, model: str, usage: dict) -> dict[str, Any]:
+        """呼び出し 1 回の費用の見積もりと、使った料金・正規化したトークン数（LLM_CALL に記録する）。"""
+        tokens = normalize_usage(usage)
         prices = self.server_cfg.get("llm_prices", {})
         price = next((v for k, v in prices.items() if model == k or model.startswith(k + "-")), None)
+        source = "table"
         if price is None:
             if model in ("", "fake", "scripted") or not prices:
-                return 0.0
+                return {"cost_usd": 0.0, "price_usd_per_mtok": None, "price_source": "none", "tokens": tokens}
             # 料金表にないモデル：費用の上限が効かなくならないよう、表で最も高い料金で見積もり、一度だけ通知する
             price = [max(v[0] for v in prices.values()), max(v[1] for v in prices.values())]
+            source = "max_fallback"
             if model not in self._unpriced_models:
                 self._unpriced_models.add(model)
                 self.notify(f"料金表（llm_prices）にないモデル {model} が応答しました。最も高い料金で見積もっています")
-        return (float(usage.get("prompt_tokens") or 0) * price[0]
-                + float(usage.get("completion_tokens") or 0) * price[1]) / 1_000_000
+        # キャッシュされた入力・推論トークンの割引・内訳は料金表にないため、入力・出力の通常料金で見積もる
+        cost = ((tokens["input"] or 0) * price[0] + (tokens["output"] or 0) * price[1]) / 1_000_000
+        return {"cost_usd": round(cost, 8), "price_usd_per_mtok": list(price), "price_source": source, "tokens": tokens}
 
     def notify(self, message: str) -> None:
         """実験者への通知。管理画面に出し、ALERT_WEBHOOK_URL があれば送る（Slack 等の互換 JSON）。"""
@@ -540,7 +574,9 @@ class Handler(BaseHTTPRequestHandler):
         ans = b.get("answers") or {}
         if not isinstance(ans, dict):
             raise BadRequest("answers")
-        self._json(200, self._participant().save_answers(ans, bool(b.get("final"))))
+        timing = b.get("timing") if isinstance(b.get("timing"), dict) else {}
+        self._json(200, self._participant().save_answers(ans, bool(b.get("final")), timing,
+                                                         b.get("shown_client_t"), b.get("page_id")))
 
     def api_task_submit(self, _q):
         b = self._body()
@@ -602,7 +638,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def api_support_end(self, _q):
         b = self._body()
-        self._json(200, self._synced(b).support_end(str(b.get("opportunity_id", "")), str(b.get("reason", ""))))
+        self._json(200, self._synced(b).support_end(str(b.get("opportunity_id", "")), str(b.get("reason", "")),
+                                                    b.get("necessity"), b.get("rating_ms")))
 
     # -------------------------------------------------------------- 管理 API
     def api_admin_overview(self, _q):

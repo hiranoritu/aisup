@@ -1,6 +1,7 @@
 """課題メタデータ（仕様 §14）。tasks/<task_id>.json を読む。"""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from dataclasses import dataclass, field
@@ -23,7 +24,8 @@ class Task:
     variation_seeds: list[str] = field(default_factory=list)
     placeholder: bool = False
     hidden_inputs: list[str] = field(default_factory=list)    # 公開しない採点用入力（期待出力は参照解の実行結果）
-    expected_minutes: Optional[int] = None                      # 想定所要時間（分）。時間配分の見積もり用で、動作には使わない
+    expected_minutes: Optional[int] = None
+    version: str = ""                                            # 課題ファイルの内容のハッシュ（読み込み時に付ける）                      # 想定所要時間（分）。時間配分の見積もり用で、動作には使わない
 
     def public(self) -> dict:
         """学習者に見せる部分（参照解・変形の種は出さない）。"""
@@ -33,8 +35,10 @@ class Task:
 
 def load_task(path: str) -> Task:
     with open(path, encoding="utf-8") as f:
-        d = json.load(f)
-    t = Task(**d)
+        raw = f.read()
+    d = json.loads(raw)
+    d.pop("version", None)
+    t = Task(**d, version=hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12])
     if t.phase not in PHASES:
         raise ValueError(f"{path}: phase must be one of {PHASES}")
     return t

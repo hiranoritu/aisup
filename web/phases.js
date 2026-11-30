@@ -95,6 +95,16 @@ function envWarning(code) {
 let formVersion = -1;
 let formTimer = null;
 const formDraft = {};
+// 設問ごとの回答時間（2026-12-01）。時刻は performance.now()（ページを読み込んでからのミリ秒＝他の記録の client_t と同じ時計）
+const formTiming = {};
+let formShownT = null;
+const nowMs = () => Math.round(performance.now());
+function touchTiming(id) {
+  const t = nowMs();
+  const x = formTiming[id] || (formTiming[id] = { first_input_client_t: t, last_input_client_t: t, changes: 0, focus_ms: 0 });
+  x.last_input_client_t = t;
+  x.changes += 1;
+}
 
 function renderForm(S) {
   showView("view-form");
@@ -107,9 +117,12 @@ function renderForm(S) {
   box.textContent = "";
   Object.keys(formDraft).forEach((k) => delete formDraft[k]);
   Object.assign(formDraft, inst.answers || {});
+  Object.keys(formTiming).forEach((k) => delete formTiming[k]);
+  formShownT = nowMs();
   // 事前・事後テストは全回答欄、質問紙はコード欄だけ外部からの貼り付けを遮断する（自由記述は制限しない）
   const kind = S.phase && S.phase.kind;
-  inst.items.forEach((it, idx) => box.append(formItem(it, idx, kind)));
+  let num = 0;      // 前置き（note）は番号に数えない
+  inst.items.forEach((it) => box.append(formItem(it, it.type === "note" ? 0 : ++num, kind)));
   $("form-confirm").hidden = true;
   $("form-submit").hidden = false;
   $("form-submit").onclick = () => { $("form-confirm").hidden = false; $("form-submit").hidden = true; };
@@ -117,13 +130,23 @@ function renderForm(S) {
   $("form-final").onclick = () => saveForm(true);
 }
 
-function formItem(it, idx, kind) {
+function formItem(it, num, kind) {
+  if (it.type === "note") return el("p", { class: "form-note", text: it.prompt });   // 前置き（回答欄なし）
   const wrap = el("fieldset", { class: "item" });
-  wrap.append(el("legend", { text: `${idx + 1}. ${it.prompt}${it.required ? "（必須）" : ""}` }));
+  wrap.append(el("legend", { text: `${num}. ${it.prompt}${it.required ? "（必須）" : ""}` }));
+  // 設問にフォーカスがあった時間（タブを離れている間も数える。離脱は FOCUS_CHANGE で別に分かる）
+  let focusT = null;
+  wrap.addEventListener("focusin", () => { if (focusT === null) focusT = nowMs(); });
+  wrap.addEventListener("focusout", (e) => {
+    if (focusT === null || wrap.contains(e.relatedTarget)) return;
+    const x = formTiming[it.id] || (formTiming[it.id] = { first_input_client_t: null, last_input_client_t: null, changes: 0, focus_ms: 0 });
+    x.focus_ms += nowMs() - focusT;
+    focusT = null;
+  });
   if (it.code) { const pre = el("pre", { class: "src" }); highlightInto(pre, it.code); wrap.append(pre); }
   const cur = formDraft[it.id];
   const name = "f-" + it.id;
-  const set = (v) => { formDraft[it.id] = v; scheduleSave(); };
+  const set = (v) => { formDraft[it.id] = v; touchTiming(it.id); scheduleSave(); };
   if (it.type === "choice") {
     it.choices.forEach((c, i) => {
       const r = el("input", { type: "radio", name, value: String(i) });
@@ -174,7 +197,8 @@ function scheduleSave() {
 async function saveForm(final) {
   clearTimeout(formTimer);
   try {
-    const r = await api("/api/answers", { answers: { ...formDraft }, final });
+    const r = await api("/api/answers", { answers: { ...formDraft }, final, timing: formTiming,
+                                          shown_client_t: formShownT, page_id: PAGE_ID });
     if (final) { S = r.state; render(); }
   } catch (e) {
     if (final) {

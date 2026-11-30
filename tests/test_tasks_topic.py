@@ -159,7 +159,7 @@ def test_test_items_do_not_send_topic_or_answer_to_client():
     import inspect
     from server import session
     src = inspect.getsource(session.ParticipantSession.state)
-    assert '"answer", "points", "topic"' in src
+    assert '"answer", "points", "topic", "attention_check"' in src
 
 
 # ---------------------------------------------------------------- 教材

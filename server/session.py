@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import threading
 import time
 from typing import TYPE_CHECKING, Any, Callable, Optional
@@ -32,6 +33,8 @@ if TYPE_CHECKING:
 CLIENT_EVENT_TYPES = {"CODE_EDIT", "COPY_FROM_AI", "COPY_IN_EDITOR", "CODE_SNAPSHOT", "CLIENT_INFO",
                       "MATERIAL_VIEW", "FOCUS_CHANGE", "PASTE_BLOCKED"}
 # 課題フェーズ以外でも受け付けるもの（テスト中の離脱記録など）
+# 研究用の比較・参考値の LLM 呼び出し（学習者の利用上限には数えない）
+RESEARCH_PURPOSES = {"features_shadow", "features_revised"}
 ANY_PHASE_TYPES = {"FOCUS_CHANGE", "CLIENT_INFO", "PASTE_BLOCKED"}
 EDIT_KINDS = {"typed", "paste", "undo", "redo", "other"}
 ACTIVE = "active"
@@ -192,8 +195,10 @@ class ParticipantSession:
         elif typ == "PROMPT_DRAFT_SUBMIT":
             self.questions += 1
         elif typ == "LLM_CALL":
-            c = self.app.llm_cost(p.get("model", ""), p.get("usage") or {})
-            if p.get("purpose") == "features_shadow":
+            # 記録時の見積もりを使う（料金表を後で直しても、その時点の値で数える）。古い記録は今の料金表で見積もる
+            c = p["cost_usd"] if isinstance(p.get("cost_usd"), (int, float)) else \
+                self.app.llm_cost(p.get("model", ""), p.get("usage") or {})
+            if p.get("purpose") in RESEARCH_PURPOSES:
                 self.shadow_cost_usd += c      # 研究用の比較なので学習者の利用上限には数えない
             else:
                 self.cost_usd += c
@@ -236,7 +241,9 @@ class ParticipantSession:
         return self.chat.setdefault(self.task.task_id if self.task else "", [])
 
     def _llm_call(self, purpose: str, prompt_version: str, res) -> str:
-        return self.emit("LLM_CALL", res.to_payload(purpose, prompt_version)).event_id
+        payload = res.to_payload(purpose, prompt_version)
+        payload.update(self.app.llm_cost_detail(payload.get("model", ""), payload.get("usage") or {}))
+        return self.emit("LLM_CALL", payload).event_id
 
     # ================================================================ 進行
     def phase(self) -> Optional[dict[str, Any]]:
@@ -250,15 +257,23 @@ class ParticipantSession:
 
     def _start_phase(self, idx: int) -> None:
         ph = self.app.phases[idx]
-        self.emit("PHASE_START", {"phase": ph["id"], "kind": ph["kind"], "time_limit_s": ph.get("time_limit_s"),
-                                  "tasks": ph.get("tasks", [])}, task_id="")
+        p = {"phase": ph["id"], "kind": ph["kind"], "time_limit_s": ph.get("time_limit_s"), "tasks": ph.get("tasks", [])}
+        if ph.get("instrument"):
+            p["instrument"] = ph["instrument"]
+            p["instrument_version"] = self.app.instruments[ph["instrument"]]["version"]
+        if ph.get("doc"):
+            p["doc"] = ph["doc"]
+            p["doc_version"] = self.app.docs[ph["doc"]]["version"]
+        if ph.get("tasks"):
+            p["task_versions"] = {tid: self.app.task_by_id[tid].version for tid in ph["tasks"]}
+        self.emit("PHASE_START", p, task_id="")
         if ph["kind"] == "tasks":
             self._start_task(ph["tasks"][0])
 
     def _start_task(self, task_id: str) -> None:
         t = self.app.task_by_id[task_id]
-        self.emit("TASK_START", {"phase": t.phase, "starter_code": t.starter_code, "title": t.title},
-                  task_id=t.task_id)
+        self.emit("TASK_START", {"phase": t.phase, "starter_code": t.starter_code, "title": t.title,
+                                 "task_version": t.version}, task_id=t.task_id)
 
     def _emit_task_end(self, reason: str, passed: bool) -> None:
         """TASK_END。課題終了時のコード（判定エンジンが再構成した全文）と、そのポインタ演算の有無を残す（分析用）。"""
@@ -276,6 +291,9 @@ class ParticipantSession:
                                       "by": "phase_" + reason})
         if self.task is not None:
             self._emit_task_end(reason, self.task_passed)
+        inst = self.app.instruments.get(ph.get("instrument", ""))
+        if inst and inst.get("eligibility"):
+            self.emit("ELIGIBILITY", eligibility(inst["eligibility"], self.answers.get(ph["id"], {})), task_id="")
         self.emit("PHASE_END", {"phase": ph["id"], "reason": reason}, task_id="")
         nxt = self.phase_idx + 1
         if nxt >= len(self.app.phases):
@@ -337,7 +355,8 @@ class ParticipantSession:
                              "block_copy_during_support": sc["support"]["block_copy_during_support"],
                              "max_duration_s": sc["support"]["max_duration_s"],
                              "snapshot_interval_s": sc["snapshot_interval_s"],
-                             "freeform_feedback": sc["support"]["freeform_feedback"]},
+                             "freeform_feedback": sc["support"]["freeform_feedback"],
+                             "necessity_rating": sc["support"].get("necessity_rating")},
             }
             if ph is None or self.status != ACTIVE:
                 return st
@@ -347,7 +366,7 @@ class ParticipantSession:
             elif kind in ("test", "questionnaire"):
                 inst = self.app.instruments[ph["instrument"]]
                 st["instrument"] = {"title": inst.get("title", ""), "intro": inst.get("intro", ""),
-                                    "items": [{k: v for k, v in it.items() if k not in ("answer", "points", "topic")}
+                                    "items": [{k: v for k, v in it.items() if k not in ("answer", "points", "topic", "attention_check")}
                                               for it in inst["items"]],
                                     "answers": self.answers.get(ph["id"], {})}
             elif kind == "tasks":
@@ -490,7 +509,8 @@ class ParticipantSession:
         return {"ok": ok, "blocking": blocking, "warnings": warnings, "state": self.state()}
 
     # ================================================================ テスト・質問紙
-    def save_answers(self, answers: dict[str, Any], final: bool) -> dict[str, Any]:
+    def save_answers(self, answers: dict[str, Any], final: bool, timing: Optional[dict[str, Any]] = None,
+                     shown_client_t: Any = None, page_id: Any = None) -> dict[str, Any]:
         with self.flow, self.lock:
             self.require_active()
             ph = self.phase()
@@ -500,16 +520,23 @@ class ParticipantSession:
             items = {it["id"]: it for it in inst["items"]}
             typ = "TEST_ANSWER" if ph["kind"] == "test" else "QUESTIONNAIRE_ANSWER"
             saved = self.answers.get(ph["id"], {})
+            tm = _clean_timing(timing, items)
             for item_id, ans in (answers or {}).items():
                 if item_id not in items:
                     raise BadRequest(f"unknown item {item_id}")
                 _validate_answer(items[item_id], ans)
                 if saved.get(item_id) != ans:
-                    self.emit(typ, {"phase": ph["id"], "item_id": item_id, "answer": ans}, task_id="")
+                    p = {"phase": ph["id"], "item_id": item_id, "answer": ans}
+                    if item_id in tm:
+                        p["timing"] = tm[item_id]
+                    self.emit(typ, p, task_id="")
             if final:
                 missing = [i for i, it in items.items() if it.get("required") and self.answers.get(ph["id"], {}).get(i) in (None, "")]
                 if missing:
                     raise BadRequest("required: " + ",".join(missing))
+                self.emit("FORM_SUBMIT", {"phase": ph["id"], "timing": tm,
+                                          "shown_client_t": _int_or_none(shown_client_t),
+                                          "page_id": str(page_id)[:64] if page_id else None}, task_id="")
                 self._end_phase("completed")
         return {"state": self.state()}
 
@@ -553,6 +580,7 @@ class ParticipantSession:
             # 判定用の完全な記録（非公開入力の出力も含む）はイベントに保存する
             self.emit("TASK_SUBMIT", {"code": code, "code_hash": _h(code), "passed": passed,
                                       "pointer_ops": pointer_ops.analyze(code),
+                                      "wait_ms": out.wait_ms, "run_ms": out.run_ms,
                                       "compile": out.compile, "results": results,
                                       "full": [{"stdin": j["stdin"], "stdout": r.get("stdout"), "exit_code": r.get("exit_code")}
                                                for j, r in zip(judge, out.runs)]})
@@ -693,11 +721,12 @@ class ParticipantSession:
             if not out.ok:
                 self.emit("SANDBOX_ERROR", {"error": out.error, "image": out.image})
                 return {"ok": False, "error": "実行環境でエラーが起きました。もう一度実行してください。"}
-            self.emit("COMPILE", {**out.compile, "code_hash": _h(code)})
+            timing = {"wait_ms": out.wait_ms, "run_ms": out.run_ms}    # サンドボックスの待ち時間と実行時間（コンパイル込み）
+            self.emit("COMPILE", {**out.compile, "code_hash": _h(code), **timing})
             result: dict[str, Any] = {"ok": True, "compile": out.compile}
             if out.compile.get("ok"):
                 r = out.runs[0]
-                self.emit("RUN", {**r, "code_hash": _h(code), "image": out.image})
+                self.emit("RUN", {**r, "code_hash": _h(code), "image": out.image, **timing})
                 result["run"] = r
             return result
 
@@ -733,7 +762,8 @@ class ParticipantSession:
         res, fpayload = extract_features(a.llm, a.prompts["features"], task, prev, text,
                                          float(a.server_cfg["llm"]["features"]["timeout_s"]))
         if "features_shadow" in a.server_cfg["llm"]:
-            a.background(lambda: self._shadow_features(task, prev, text, draft.event_id))
+            a.background(lambda: self._side_features("features_shadow", "PROMPT_FEATURES_SHADOW", "features_shadow",
+                                                     task, prev, text, draft.event_id))
         with self.lock:
             call_id = self._llm_call("features", a.prompts["features"].version, res)
             self.emit("PROMPT_FEATURES", {"prompt_event_id": draft.event_id, "llm_call_id": call_id,
@@ -750,20 +780,22 @@ class ParticipantSession:
                 return {"stage": "pre_send_support"}
         return self._send_to_ai(draft.event_id, text, text, dec)
 
-    def _shadow_features(self, task, prev: str, text: str, prompt_event_id: str) -> None:
-        """比較用のモデルで同じ質問特徴を抽出して記録する（判定には使わない。エンジンはこのイベントを無視する）。"""
+    def _side_features(self, purpose: str, event_type: str, role: str, task, prev: str, text: str,
+                       prompt_event_id: str) -> None:
+        """判定に使わない質問特徴を裏で抽出して記録する（エンジンはこれらのイベントを無視する）。
+        features_shadow：比較用のモデルで原文を抽出。features_revised：判定と同じモデルで、P-A で書き換えた文面を抽出。"""
         a = self.app
         try:
             res, payload = extract_features(a.llm, a.prompts["features"], task, prev, text,
-                                            float(a.server_cfg["llm"]["features_shadow"]["timeout_s"]), role="features_shadow")
+                                            float(a.server_cfg["llm"][role]["timeout_s"]), role=role)
         except Exception as e:      # 裏の処理なので学習者の操作には影響させない
             with self.lock:
-                self.emit("PROMPT_FEATURES_SHADOW", {"prompt_event_id": prompt_event_id, "ok": False,
-                                                     "error": f"exception:{type(e).__name__}"})
+                self.emit(event_type, {"prompt_event_id": prompt_event_id, "ok": False,
+                                       "error": f"exception:{type(e).__name__}"})
             return
         with self.lock:
-            call_id = self._llm_call("features_shadow", a.prompts["features"].version, res)
-            self.emit("PROMPT_FEATURES_SHADOW", {"prompt_event_id": prompt_event_id, "llm_call_id": call_id, **payload})
+            call_id = self._llm_call(purpose, a.prompts["features"].version, res)
+            self.emit(event_type, {"prompt_event_id": prompt_event_id, "llm_call_id": call_id, **payload})
 
     def ai_blocked(self) -> bool:
         return any(k.startswith("block:") for k in self.limits_hit)
@@ -832,9 +864,14 @@ class ParticipantSession:
             history = [{"role": m["role"], "content": m["content"]} for m in self._chat()
                        if m["role"] in ("user", "assistant")][-int(a.server_cfg["chat"]["max_history_messages"]):]
             self.emit("PROMPT_SENT", payload)
+            prev = next((m["content"] for m in reversed(self._chat()) if m["role"] == "assistant"), "")
             sys_prompt = a.prompts["learner_system"]
             msgs = sys_prompt.messages(task_title=task.title, task_description=task.description)
             msgs = [m for m in msgs if m["role"] == "system"] + history + [{"role": "user", "content": text}]
+        if revised:
+            # 仕様 §3：書き換えた文面の HS も参考値として別に保存する（判定には使わない）。学習者を待たせない
+            a.background(lambda: self._side_features("features_revised", "PROMPT_FEATURES_REVISED", "features",
+                                                     task, prev, text, prompt_event_id))
         res = a.llm.complete("chat", msgs, timeout_s=float(a.server_cfg["llm"]["chat"]["timeout_s"]))
         with self.lock:
             call_id = self._llm_call("chat", sys_prompt.version, res)
@@ -973,12 +1010,14 @@ class ParticipantSession:
             run = out.runs[0] if out.ok and out.runs else None
             self.emit("SUPPORT_RUN", {"opportunity_id": opportunity_id, "code": code, "code_hash": _h(code),
                                       "stdin": stdin, "ok": out.ok, "compile": out.compile, "run": run,
-                                      "error": out.error})
+                                      "error": out.error, "wait_ms": out.wait_ms, "run_ms": out.run_ms})
             return {"ok": out.ok, "compile": out.compile, "run": run}
 
-    def support_end(self, opportunity_id: str, reason: str) -> dict[str, Any]:
+    def support_end(self, opportunity_id: str, reason: str, necessity: Any = None,
+                    rating_ms: Any = None) -> dict[str, Any]:
         if reason not in ("completed", "skipped", "aborted", "timeout"):
             raise BadRequest("reason")
+        rating_cfg = self.app.server_cfg["support"].get("necessity_rating")
         with self.lock:
             s = self.support
             if s is None or s["opportunity_id"] != opportunity_id:
@@ -989,8 +1028,50 @@ class ParticipantSession:
                 raise BadRequest("skip not allowed")
             if reason == "completed" and not s["done"]:
                 raise BadRequest("not completed")
+            if reason == "completed" and rating_cfg:
+                # 支援のフィードバックの後に必要性を 1 問だけ尋ねる（両群同じ文面・必須。2026-12-01 決定）
+                choices = rating_cfg["choices"]
+                if not isinstance(necessity, int) or isinstance(necessity, bool) or not 0 <= necessity < len(choices):
+                    raise BadRequest("necessity required")
+                self.emit("SUPPORT_RATING", {"opportunity_id": opportunity_id, "support_type": s["support_type"],
+                                             "rating": necessity + 1, "rating_label": choices[necessity],
+                                             "scale_max": len(choices), "rating_ms": _int_or_none(rating_ms),
+                                             "question_version": hashlib.sha256(json.dumps(
+                                                 rating_cfg, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:12]})
             self.emit("SUPPORT_END", {"opportunity_id": opportunity_id, "reason": reason})
             return {"state": self.state()}
+
+
+def _int_or_none(v: Any) -> Optional[int]:
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or abs(v) > 1e12:
+        return None
+    return int(v)
+
+
+_TIMING_KEYS = ("first_input_client_t", "last_input_client_t", "changes", "focus_ms")
+
+
+def _clean_timing(timing: Any, items: dict[str, Any]) -> dict[str, dict[str, Optional[int]]]:
+    """画面が測った設問ごとの回答時間（client_t はページを読み込んでからのミリ秒）。知らない設問・型の違う値は捨てる。"""
+    out: dict[str, dict[str, Optional[int]]] = {}
+    if not isinstance(timing, dict):
+        return out
+    for item_id, v in timing.items():
+        if item_id in items and isinstance(v, dict):
+            out[item_id] = {k: _int_or_none(v.get(k)) for k in _TIMING_KEYS}
+    return out
+
+
+def eligibility(rule: dict[str, Any], answers: dict[str, Any]) -> dict[str, Any]:
+    """対象条件の判定。rule = {"all": [{"item": id, "in": [選択肢の番号...]}, ...]}。
+    未回答の設問があれば eligible=None（不明。条件に合わないとはしない）。"""
+    conds = rule.get("all", [])
+    ans = {c["item"]: answers.get(c["item"]) for c in conds}
+    if any(a is None or a == "" for a in ans.values()):
+        eligible: Optional[bool] = None
+    else:
+        eligible = all(ans[c["item"]] in c["in"] for c in conds)
+    return {"eligible": eligible, "rule": rule, "answers": ans}
 
 
 def _h(code: str) -> str:
@@ -1035,6 +1116,8 @@ def _validate_answer(item: dict[str, Any], ans: Any) -> None:
     elif t in ("text", "code"):
         if not isinstance(ans, str) or len(ans) > 5000:
             raise BadRequest(f"{item['id']}: text")
+    elif t == "note":
+        raise BadRequest(f"{item['id']}: note has no answer")
     else:
         raise BadRequest(f"{item['id']}: unknown item type")
 

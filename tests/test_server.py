@@ -21,7 +21,7 @@ from server.llm import FuncLLM
 from server.session import BadRequest
 from server.settings import make_server_config
 
-from server_helpers import (F, PC_INFO, PROG_A, Clock, FakeSandbox, Script, cev, close_cycle, code_block, make_app,
+from server_helpers import (F, PC_INFO, PROG_A, QUALITY_ANSWERS, Clock, FakeSandbox, Script, cev, close_cycle, code_block, make_app,
                             paste_from_response, start, to_phase, type_at)
 
 SELF_EXPLAIN = json.dumps({"lines": [4, 5], "question": "4〜5行目の役割を説明してください。",
@@ -220,8 +220,12 @@ def test_AP_self_explain_post_response_and_grading(tmp_path):
     assert rec["correct"] is True and rec["met_count"] == rec["rubric_n"] == len(rec["met"])   # 記録には残す
     shown = events_of(app, s, "SUPPORT_SHOWN")[-1].payload
     assert shown["key"]["rubric"] and shown["key"]["model_answer"] is not None              # 観点は記録に残る
-    s.support_end(sup["opportunity_id"], "completed")
+    with pytest.raises(BadRequest):
+        s.support_end(sup["opportunity_id"], "completed")              # 必要性の評価は必須（2026-12-01）
+    s.support_end(sup["opportunity_id"], "completed", 2, 1500)
     assert s.support is None
+    rating = events_of(app, s, "SUPPORT_RATING")[-1].payload
+    assert rating["rating"] == 3 and rating["rating_label"] == "やや必要だった" and rating["rating_ms"] == 1500
     end = events_of(app, s, "SUPPORT_END")[-1]
     assert end.payload["reason"] == "completed"
     # 次の適格機会はクールダウン
@@ -259,7 +263,7 @@ def test_wrong_answer_hint_retry_then_done(tmp_path):
     assert rec["correct"] is False and rec["met_count"] == 1 and rec["rubric_n"] == 2
     with pytest.raises(BadRequest):
         s.support_answer(opp, "3回目")
-    s.support_end(opp, "completed")
+    s.support_end(opp, "completed", 0)
 
 
 def test_generation_failure_is_infeasible_without_cooldown(tmp_path):
@@ -423,7 +427,7 @@ def test_force_next_phase_aborts_support_and_session_completes(tmp_path):
     assert s.task.task_id == "post_reverse"
     to_phase(s, "questionnaire")
     s.save_answers({"q_mental": 3, "q_frustration": 2, "q_support_burden": 1, "q_support_need": 4,
-                    "q_external_ai": 0}, final=True)
+                    "q_external_ai": 0, **QUALITY_ANSWERS}, final=True)
     st = s.state()
     assert st["status"] == "done" and st["phase"]["id"] == "questionnaire" and st["completion_message"]
     assert events_of(app, s, "SESSION_END")[-1].payload["reason"] == "completed"

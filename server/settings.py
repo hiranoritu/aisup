@@ -45,6 +45,13 @@ DEFAULT_SERVER_CONFIG: dict[str, Any] = {
         "allow_skip": True,             # §13-5 既定：許す
         "block_copy_during_support": True,   # §13-4 既定：支援終了まで AI 回答からのコピー禁止
         "freeform_feedback": "rubric_llm",   # §13-3 案A "rubric_llm" / 案B "self_assess"
+        # 支援ごとの必要性の評価（2026-12-01 決定）：支援のフィードバックの後に 1 問だけ、両群同じ文面・必須。
+        # 学習者が完了した支援（reason=completed）で尋ねる。スキップ・時間切れ・P-A（送信前の具体化）では尋ねない。
+        # None にすると尋ねない。rating は 1〜len(choices)（SUPPORT_RATING）
+        "necessity_rating": {
+            "prompt": "この問題は、いまのあなたにとって必要だったと思いますか。",
+            "choices": ["全く必要なかった", "あまり必要なかった", "やや必要だった", "とても必要だった"],
+        },
     },
     "chat": {
         "history_scope": "task",        # 学習者用AIに渡す会話履歴の範囲（課題ごとにリセット）
@@ -68,6 +75,8 @@ DEFAULT_SERVER_CONFIG: dict[str, Any] = {
     "phases": [
         {"id": "consent", "kind": "consent", "time_limit_s": None, "doc": "instruments/consent.md"},
         {"id": "envcheck", "kind": "envcheck", "time_limit_s": None},
+        # 履修状況（2026-12-01 決定）。対象条件に合わなくても参加は続けられる（ELIGIBILITY に記録し、分析で除外する）
+        {"id": "background", "kind": "questionnaire", "time_limit_s": None, "instrument": "instruments/background.json"},
         {"id": "intro", "kind": "tasks", "time_limit_s": 600, "tasks": ["intro_sum"]},
         {"id": "pretest", "kind": "test", "time_limit_s": 600, "instrument": "instruments/pretest.json"},
         {"id": "main", "kind": "tasks", "time_limit_s": 2700, "tasks": ["main_swap", "main_minmax", "main_sumavg", "main_scale"]},

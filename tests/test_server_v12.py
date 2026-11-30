@@ -16,7 +16,7 @@ from server.app import App
 from server.llm import FuncLLM
 from server.session import BadRequest, NotSynced, OtherPage
 
-from server_helpers import (F, PC_INFO, PROG_A, Clock, FakeSandbox, Script, cev, code_block, make_app, start,
+from server_helpers import (F, PC_INFO, PROG_A, QUALITY_ANSWERS, Clock, FakeSandbox, Script, cev, code_block, make_app, start,
                             to_phase)
 
 
@@ -279,7 +279,8 @@ def test_answers_validated_and_required(tmp_path):
     assert len(events_of(app, s, "QUESTIONNAIRE_ANSWER")) == 2
     with pytest.raises(BadRequest):
         s.save_answers({}, final=True)                           # 必須が未回答
-    s.save_answers({"q_frustration": 1, "q_support_burden": 1, "q_support_need": 4, "q_external_ai": 1}, final=True)
+    s.save_answers({"q_frustration": 1, "q_support_burden": 1, "q_support_need": 4, "q_external_ai": 1,
+                    **QUALITY_ANSWERS}, final=True)
     assert s.status == "done"
     items = s.state()  # 終了後も状態は取れる
     assert items["status"] == "done"
@@ -364,7 +365,7 @@ def test_session_end_makes_backup(tmp_path):
     app = make_app(tmp_path, Script())
     s = start(app, "adaptive", phase="questionnaire")
     s.save_answers({"q_mental": 1, "q_frustration": 1, "q_support_burden": 1, "q_support_need": 1,
-                    "q_external_ai": 0}, final=True)
+                    "q_external_ai": 0, **QUALITY_ANSWERS}, final=True)
     import os
     backups = os.listdir(tmp_path / "backups")
     assert any(f.endswith(f"end_{s.pid}.sqlite3") for f in backups)

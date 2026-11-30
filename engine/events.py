@@ -48,6 +48,11 @@ EVENT_TYPES = frozenset({
     "TASK_SUBMIT",          # {code, code_hash, results, passed}  課題の提出と自動採点
     "CONSENT", "ENV_CHECK", "TEST_ANSWER", "QUESTIONNAIRE_ANSWER", "LIMIT_REACHED",
     "PARTICIPANT_STOPPED", "SESSION_EXPIRED",
+    # 2026-12-01（分析用の記録。エンジンの判定には影響しない）
+    "PROMPT_FEATURES_REVISED",  # P-A で書き換えた文面の質問特徴（仕様 §3 の参考値。判定には使わない）
+    "SUPPORT_RATING",           # {opportunity_id, support_type, rating, rating_label, rating_ms}  支援ごとの必要性の評価
+    "FORM_SUBMIT",              # {phase, timing, shown_client_t, page_id}  テスト・質問紙の確定と設問ごとの回答時間
+    "ELIGIBILITY",              # {eligible, rule, answers}  対象条件（履修状況）に合うか
 })
 
 

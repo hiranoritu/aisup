@@ -60,6 +60,9 @@
 | PHASE_START | phase / kind | str | フェーズ ID と種類（consent・envcheck・tasks・test・questionnaire） | RQ3, 質 |
 | | time_limit_s | int? | 時間上限（秒）。null は上限なし | RQ3 |
 | | tasks | list | そのフェーズの課題 ID | 再 |
+| | instrument / instrument_version | str? | テスト・質問紙のファイルと、その内容のハッシュ（途中で差し替えた場合に、誰がどの版に答えたかが分かる） | 再 |
+| | doc / doc_version | str? | 同意書のファイルと、その内容のハッシュ | 再 |
+| | task_versions | object? | 課題 ID → 課題ファイルの内容のハッシュ | 再 |
 | PHASE_END | phase | str | フェーズ ID | RQ3, 質 |
 | | reason | str | completed（完了）／ timeout（時間切れ）／ admin（実験者が進めた）／ expired（期限切れ）／ declined（同意しなかった） | RQ3, 質 |
 | SESSION_END | reason | str | completed ／ declined | RQ3, 質 |
@@ -74,6 +77,8 @@
 | ENV_CHECK | ok, blocking, warnings | bool, list, list | 環境確認の結果。blocking があると先へ進めません | 質 |
 | | sandbox_ok / sandbox_ms | bool / int | 実行環境の動作確認と、その所要ミリ秒 | 費 |
 | | user_agent, viewport_w, mobile, supported_browser, net_ms | — | 端末とブラウザ、通信の往復時間 | 質 |
+| ELIGIBILITY | eligible | bool? | 対象条件（「配列と関数を学んだ」が「はい」かつ「ポインタを学んだ」が「ない」）に合うか。未回答があれば null。条件に合わなくても参加は続けます | 質 |
+| | rule / answers | object | 判定に使った条件と回答（選択肢の番号） | 再 |
 | CLIENT_INFO | event | str? | `page_open`（ページを開いた） | 質 |
 | | ignored_type / reason | str? | 受け付けなかった端末イベントの種類と理由（not_in_task・bad_payload） | 質 |
 | | user_agent など | — | ENV_CHECK と同じ端末の情報 | 質 |
@@ -87,10 +92,12 @@
 |---|---|---|---|---|
 | TASK_START | phase | str | intro ／ main ／ post | 全部 |
 | | title / starter_code | str | 課題名と初期コード | 再 |
+| | task_version | str | 課題ファイルの内容のハッシュ | 再 |
 | TASK_SUBMIT | code / code_hash | str | 提出したコードとそのハッシュ | RQ2 |
 | | compile | object | {ok, exit_code, diagnostics}。コンパイルの成否とメッセージ | RQ2 |
 | | results[] | list | 採点の入力ごとの {stdin, expected, actual, pass, public, timed_out, sanitizer}。public=false は非公開テスト | RQ2 |
 | | full[] | list | 参照解の実行結果（stdin, stdout, exit_code） | 再 |
+| | wait_ms / run_ms | int | 採点の実行の待ち時間（同時実行の順番待ち）と実行時間（コンパイル込み）のミリ秒 | 費 |
 | | passed | bool | すべての入力に合格したか | RQ2, RQ3 |
 | | pointer_ops | object | 提出コードのポインタ演算の数（下の表）。主課題3でポインタで走査したかの確認に使います（判定・採点には使いません） | RQ2 |
 | TASK_END | reason | str | completed（合格して次へ）／ timeout ・ admin（フェーズの終了。PHASE_END の reason と同じ）／ stopped ／ expired | RQ2, RQ3 |
@@ -125,18 +132,22 @@
 | | features.spans | object | h2〜h4 の根拠となる原文の抜き出し | RQ1 |
 | | model / prompt_version / llm_call_id / raw | str | 使ったモデル、プロンプトの版、LLM_CALL への参照、モデルの出力 | 再 |
 | PROMPT_FEATURES_SHADOW | （PROMPT_FEATURES と同じ） | | 比較用のモデル（features_shadow）による抽出。判定には使いません | RQ1 |
+| PROMPT_FEATURES_REVISED | （PROMPT_FEATURES と同じ） | | P-A 支援で書き換えた文面（原文＋一文）の質問特徴。判定と同じモデルで、書き換えが起きたときだけ裏で抽出します。仕様 §3 の参考値で、判定には使いません | RQ1 |
 | PROMPT_SENT | text | str | 実際に AI へ送った文面 | RQ1 |
 | | revised / original_text / appended_text | bool / str / str | P-A 支援で書き足したかどうかと、原文・書き足した文 | RQ1, RQ3 |
 | AI_RESPONSE | response_id / prompt_event_id | str | 回答 ID と、対応する質問 | RQ1 |
 | | text | str | 回答の全文（コードブロックを含む） | RQ1 |
 | | model / llm_call_id | str | モデル名と LLM_CALL への参照 | 費, 再 |
 | AI_ERROR | prompt_event_id / llm_call_id / error | str | 学習者用 AI の応答に失敗した | 費, 質 |
-| LLM_CALL | purpose | str | chat（学習者用 AI）／ features ／ features_shadow ／ support ／ grade | 費 |
+| LLM_CALL | purpose | str | chat（学習者用 AI）／ features ／ features_shadow ／ features_revised ／ support ／ grade。features_shadow と features_revised は研究用で、学習者の利用上限には数えません | 費 |
 | | model / params / prompt_version | str / object / str | モデル名、パラメータ、プロンプトの版 | 費, 再 |
 | | messages / text / raw | list / str / any | 送った内容とモデルの出力 | 再 |
 | | ok / error | bool / str | 成否とエラー | 費 |
 | | latency_ms | int | 応答にかかったミリ秒 | 費 |
-| | usage | object | トークン数（prompt_tokens・completion_tokens など。プロバイダの返したまま） | 費 |
+| | usage | object | トークン数（プロバイダの返したまま） | 費 |
+| | tokens | object | そろえたトークン数 {input, output, cached_input, reasoning, total}。ないものは null | 費 |
+| | cost_usd | float | 費用の見積もり（USD）。記録した時点の料金表で計算します（キャッシュ・推論の割引や内訳は反映せず、入力・出力の通常料金） | 費 |
+| | price_usd_per_mtok / price_source | list? / str | 使った料金 [入力, 出力]（100万トークンあたり USD）と出どころ（table：料金表 ／ max_fallback：表にないモデルを表で最も高い料金で見積もった ／ none：開発用の偽の LLM） | 費 |
 | DECISION | opportunity_id / prompt_event_id / cycle_id | str | 介入の機会の ID、送信された質問、その時点のサイクル | RQ1, RQ3 |
 | | group / phase_name | str | 群と実験フェーズ（main でだけ支援します） | RQ3 |
 | | eligible / cooldown | bool | 両群共通の適格性（判定窓がそろったか）と、間隔をあける規則に当たったか | RQ3 |
@@ -159,10 +170,12 @@
 | COPY_IN_EDITOR | offset / length / cut | int / int / bool | エディタ内のコピー（貼り付け時に由来を引き継ぐため） | RQ1 |
 | PASTE_BLOCKED | length / via | int / str | 外部からの貼り付けを遮断した文字数と欄（内容は保存しません） | 質 |
 | COMPILE | ok / exit_code / diagnostics | bool / int / str | コンパイルの成否とメッセージ。失敗の回数が T_fix です | RQ1, RQ2 |
+| | wait_ms / run_ms | int | サンドボックスの待ち時間と、コンパイル＋実行の時間（ミリ秒。同じ実行の RUN にも同じ値） | 費 |
 | | code_hash | str | コンパイルしたコードのハッシュ | RQ1 |
 | RUN | stdin / stdout / stderr | str | 入力・出力・エラー出力。（コード, stdin）の組の種類数が T_test です | RQ1, RQ2 |
 | | exit_code / signal / timed_out / sanitizer / truncated / limit | — | 終了コード、異常終了の種類、時間切れ、メモリ誤りの検出、出力の打ち切り、超えた制限 | RQ2 |
 | | code_hash / image | str | 実行したコードのハッシュと実行環境のイメージ | 再 |
+| | wait_ms / run_ms | int | COMPILE と同じ | 費 |
 | SANDBOX_ERROR | error / image / during | str | 実行環境の障害（学習者のコードの誤りではない）。during=submit は提出時 | 費, 質 |
 | ADOPT_UNCHANGED | — | — | 明確な無変更採用（採用ボタン）。いまの画面には採用ボタンがないため記録されません | RQ1 |
 | FOCUS_CHANGE | away / reason | bool / str | タブを離れた（true）・戻った（false）と、その契機（hidden・visible・blur・focus） | RQ1, 質 |
@@ -190,12 +203,19 @@
 | | llm_call_id | str? | 記述式の採点に使った LLM_CALL | 費 |
 | SUPPORT_HINT | opportunity_id / hint | str | ヒントを見た | RQ3 |
 | SUPPORT_RUN | code / stdin / compile / run / ok / error | — | 支援の UI の中での実行。RU と自発行動から除きます | RQ3 |
+| | wait_ms / run_ms | int | COMPILE と同じ | 費 |
+| SUPPORT_RATING | opportunity_id / support_type | str | 評価した支援 | RQ3 |
+| | rating / rating_label / scale_max | int / str / int | 必要性の評価（1：全く必要なかった 〜 4：とても必要だった） | RQ3 |
+| | rating_ms | int? | 評価の設問を表示してから答えるまでのミリ秒（画面で測った値） | RQ3 |
+| | question_version | str | 設問の文面・選択肢のハッシュ | 再 |
 | SUPPORT_END | opportunity_id | str | 機会 | RQ3 |
 | | reason | str | completed ／ skipped ／ aborted ／ timeout | RQ3 |
 | | by | str? | 中断の契機（phase_timeout・expired・admin_stop など） | RQ3, 質 |
 | | send_mode | str? | P-A の送信方法（appended・original） | RQ3 |
 
-支援 1 回の所要時間は SUPPORT_SHOWN から SUPPORT_END までの時間です。
+支援 1 回の所要時間は SUPPORT_SHOWN から SUPPORT_END までの時間から、必要性の評価に答えた時間（SUPPORT_RATING.rating_ms）を除いたものです。
+
+**必要性の評価**：学習者が支援を完了したとき（reason=completed）だけ、フィードバックの後に 1 問尋ねます（両群同じ文面・必須）。スキップ・時間切れ・中断と、P-A（送信前の質問の具体化。フィードバックがない）では尋ねません。SUPPORT_RATING は SUPPORT_END の直前に記録され、in_support=true です。
 
 ## 8. テストと質問紙
 
@@ -203,7 +223,32 @@
 |---|---|---|---|---|
 | TEST_ANSWER | phase / item_id | str | pretest（A 版）／ posttest（B 版）と設問 ID。設問の区分（topic：指す値の追跡・値渡しと参照渡し・配列とポインタ・記述）は `instruments/*.json` にあります | RQ2 |
 | | answer | int / str / list | 回答（選択肢の番号、記述、コード）。設問が変わるたびに記録します（約 0.8 秒ごとの自動保存） | RQ2 |
-| QUESTIONNAIRE_ANSWER | phase / item_id / answer | — | 質問紙の回答（記録の仕方は TEST_ANSWER と同じ） | RQ3, 質 |
+| | timing | object? | その時点の設問ごとの回答時間（下の表） | RQ2, 質 |
+| QUESTIONNAIRE_ANSWER | phase / item_id / answer / timing | — | 質問紙（background：履修状況、questionnaire：終了時の質問紙）の回答。記録の仕方は TEST_ANSWER と同じ | RQ3, 質 |
+| FORM_SUBMIT | phase | str | テスト・質問紙を確定して提出した（時間切れのときは記録されません） | 質 |
+| | timing | object | 設問 ID → 設問ごとの回答時間（下の表）。提出の時点の値 | RQ2, 質 |
+| | shown_client_t / page_id | int? / str? | 回答の画面を表示した時刻（client_t）とページ | 質 |
+
+設問ごとの回答時間（`timing`。画面で測ります。時刻は client_t と同じ時計で、ページを読み込んでからのミリ秒）：
+
+| 項目 | 型 | 意味 |
+|---|---|---|
+| first_input_client_t / last_input_client_t | int? | その設問に最初・最後に回答した時刻 |
+| changes | int? | 回答を変えた回数 |
+| focus_ms | int? | 設問の欄にフォーカスがあった時間の合計（選択式はクリックしたあと別の設問へ移るまで） |
+
+再読込すると画面側の値は 0 から測り直します（page_id で分かります）。回答の画面を表示してから最初に答えるまでの時間は `first_input_client_t − shown_client_t` です。
+
+質問紙の設問（`instruments/questionnaire.json`）のうち、データの質の確認に使うもの：
+
+| 設問 | 内容 | 値 |
+|---|---|---|
+| q_attention | 注意確認「この質問では「3」を選んでください。」（質問紙の途中） | 1〜5。3 なら合格 |
+| q_external_ai | このシステム以外の AI を使ったか | 0：使わなかった ／ 1：少し使った ／ 2：よく使った |
+| q_effort | どのくらい真剣に取り組んだか（前置き「この回答は謝礼や成績には一切影響しません。正直にお答えください。」の後） | 1：全く真剣でなかった 〜 5：とても真剣だった |
+| q_data_use | データを研究の分析に使ってよいか | 0：はい ／ 1：いいえ、途中で真剣に取り組めなかった |
+
+履修状況（`instruments/background.json`。同意・環境確認の直後、時間上限なし・必須）：bg1「配列と関数を学んだか」（0 はい ／ 1 いいえ ／ 2 わからない）、bg2「ポインタを学んだことがあるか」（0 ない ／ 1 少しある ／ 2 ある）、bg3「プログラムを書いた経験」（0 授業の課題のみ ／ 1 授業以外でも少し ／ 2 授業以外でもよく書く）。
 
 設問の中身と正解は `instruments/*.json` にあり、版は書き出しの manifest.json に記録しています。
 

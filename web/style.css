@@ -33,6 +33,7 @@ textarea, input[type=text] { font: inherit; border: 1px solid var(--line); borde
 .doc { max-height: none; padding: 0; }
 fieldset.item { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 0 0 10px; }
 fieldset.item legend { font-weight: 600; padding: 0 4px; white-space: pre-wrap; }
+.form-note { margin: 14px 0 8px; padding: 8px 12px; border-left: 3px solid var(--line); white-space: pre-wrap; }
 .scale { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .scale-pt { display: flex; flex-direction: column; align-items: center; font-size: 13px; cursor: pointer; }
 .submitbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
