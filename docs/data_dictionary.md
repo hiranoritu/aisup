@@ -264,4 +264,97 @@
 | summary/support_infeasible_by_group.csv | 群 × 理由 × 種類 | 出せなかった件数 |
 | manifest.json | 書き出し全体 | 規則の版、サーバ設定、プロンプト・教材・質問紙の版、参加者表（参加コードを除く） |
 
-サイクルの特徴量の意味は仕様 §4 のとおりです（D・D_adapt・S・C・T・T_test・T_fix・E・I・Q・response_latency）。分析用の表（参加者表・サイクル表・介入の機会の表・支援表・テスト表）は、これから追加して、この文書に列を書き足します。
+サイクルの特徴量の意味は仕様 §4 のとおりです（D・D_adapt・S・C・T・T_test・T_fix・E・I・Q・response_latency）。
+書き出しの zip には、次の「分析用の表」（`analysis/`）も入ります。
+
+## 10. 分析用の表（管理画面「分析用の表をダウンロード」。`server/analysis.py`）
+
+- 保存済みのイベントから作ります。判定（サイクル表・介入の機会の表）はログを今の rule_version で再生した結果で、LLM は呼びません。
+- 参加者 ID は匿名 ID のまま出し、参加コードは出しません。負荷試験の参加者（note=loadtest）は除きます。
+- 文字コードは UTF-8（BOM つき。Excel でそのまま開けます）。真偽値は True/False、欠損は空欄です。リストと辞書は JSON 文字列で出します。
+- 時刻はサーバ時刻（Unix 秒）、`_s` は秒、`_ms` はミリ秒です。
+
+### 10.1 参加者表 `participants.csv`（1 行 = 参加者）
+
+| 列 | 意味 | 用途 |
+|---|---|---|
+| participant_id, group, allocation_slot, note, loadtest, created_t | 匿名 ID、群、割付表の行、実験者のメモ、負荷試験か、発行時刻 | 全部 |
+| session_start_t, rule_version, config_hash, server_config_hash | 開始時刻と、その時点の規則・設定の版 | 再 |
+| status | completed ／ declined（同意しなかった）／ stopped ／ expired ／ in_progress ／ not_started | RQ3, 質 |
+| phases_reached, last_phase | 到達したフェーズ（JSON）と最後のフェーズ | RQ3, 質 |
+| consent, env_ok, mobile | 同意、環境確認の結果、スマートフォンか | 質 |
+| eligible | 対象条件に合うか（ELIGIBILITY。未回答は空欄）。分析から除外するときに使います | 質 |
+| bg1, bg2, bg3 | 履修状況の回答（選択肢の番号。§8） | 質 |
+| {phase}_time_s, {phase}_end_reason | intro・pretest・main・post・posttest・questionnaire の所要秒数と終わり方（completed・timeout・admin など） | RQ3 |
+| {phase}_tasks_total, {phase}_tasks_passed | intro・main・post の課題数と合格した課題数 | RQ2, RQ3 |
+| {task_id}_reached, _passed, _time_s, _submits | 課題ごと：着手したか、合格したか（未着手は空欄）、TASK_START から TASK_END までの秒数、提出回数 | RQ2, RQ3 |
+| {task_id}_final_pointer_arith | 課題終了時のコードにポインタ演算があるか（構文エラーは空欄）。主課題3の確認に使います | RQ2 |
+| questions, questions_intro, questions_main, questions_post | 質問の数（PROMPT_DRAFT_SUBMIT） | RQ1, RQ3 |
+| ai_errors | 学習者用 AI の応答に失敗した回数 | 費, 質 |
+| opportunities_eligible | 両群共通の適格な介入の機会の数 | RQ3 |
+| supports_decided, supports_shown, supports_infeasible | 支援を選んだ回数・提示した回数・出せなかった回数 | RQ3 |
+| support_time_excl_rating_s | 提示した支援の所要時間の合計（必要性の評価の回答時間を除く） | RQ3 |
+| necessity_rating_mean, necessity_ratings_n | 支援ごとの必要性の評価（1〜4）の平均と件数 | RQ3 |
+| pretest_score, posttest_score | 選択式の正解数（記述の設問は含みません。フェーズに到達していなければ空欄） | RQ2 |
+| pretest_choice_items, posttest_choice_items | 選択式の設問数 | RQ2 |
+| pretest_answered, posttest_answered | 回答した設問数（記述を含む） | RQ2, 質 |
+| q_mental, q_frustration, q_support_burden, q_support_need, q_attention, q_external_ai, q_external_other, q_effort, q_data_use, q_comment | 質問紙の回答（§8） | RQ3, 質 |
+| attention_pass | 注意確認に正しく答えたか（未回答は空欄） | 質 |
+| away_count, away_s, away_unknown | タブ離脱の回数、合計秒数、長さが分からない離脱の数（再読込をまたいだものなど） | 質 |
+| pastes_blocked, unblocked_external_pastes | 外部からの貼り付けを遮断した回数と、遮断をすり抜けた貼り付けの回数 | 質 |
+| resumes, resume_gap_s, resumes_over_limit | 中断後の再開の回数・中断の合計秒数・30 分を超えた中断の数 | RQ3, 質 |
+| client_gaps, page_opens, sandbox_errors | 連番の欠落、ページを開いた回数、実行環境の障害 | 質 |
+| llm_calls, llm_cost_usd, llm_cost_research_usd | LLM の呼び出し回数と費用（学習者の利用分・研究用の比較分） | 費 |
+| llm_tokens_input, llm_tokens_output | 入力・出力のトークン数の合計 | 費 |
+
+### 10.2 サイクル表 `cycles.csv`（1 行 = サイクル）
+
+`participant_id`、`group` と、§9 の `<ID>_cycles.csv` と同じ列（状態・HS・RU・特徴量・Unknown の理由など）です。
+
+### 10.3 介入の機会の表 `opportunities.csv`（1 行 = 介入の機会＝新規質問の送信時点の介入判断）
+
+`participant_id`、`group`、DECISION と同じ列（§5）に、次を加えます。
+
+| 列 | 意味 |
+|---|---|
+| task_id | 質問したときの課題 |
+| shown | 支援を実際に提示したか |
+| infeasible_reason | 支援を出せなかった理由（出せた・選ばなかったときは空欄） |
+| support_end_reason | 提示した支援の終わり方 |
+
+### 10.4 支援表 `supports.csv`（1 行 = 提示した支援）
+
+| 列 | 意味 |
+|---|---|
+| participant_id, group, opportunity_id, task_id, prompt_event_id | 参加者と機会、課題、もとの質問 |
+| support_type, timing | 支援の種類と時機（pre_send・post_response） |
+| decision_t, shown_t, end_t | 介入判断・提示・終了の時刻 |
+| end_reason, end_by | 終わり方（completed・skipped・aborted・timeout）と中断の契機 |
+| decision_to_shown_s | 介入判断から提示までの秒数（生成と検証の待ち時間） |
+| duration_s | 提示から終了までの秒数 |
+| rating_s | 必要性の評価に答えた秒数 |
+| duration_excl_rating_s | 支援の所要時間（duration_s − rating_s）。RQ3 の集計に使います |
+| answers, retried | 回答の回数（自己評価は除く）と、再挑戦したか（2 回以上） |
+| hint_used, skipped | ヒントを見たか、スキップしたか |
+| support_runs | 支援の中での実行回数 |
+| correct, met_count, rubric_n | 最後の回答の採点（正誤、記述式の満たした観点の数と観点の数） |
+| send_mode | P-A の送信方法（appended・original） |
+| rating, rating_label | 必要性の評価（1〜4） |
+| generation_attempts, generation_ms | 生成の試行回数と、生成にかかった時間の合計 |
+
+### 10.5 テスト表 `tests.csv`（1 行 = 参加者 × 事前・事後テストの設問）
+
+フェーズに到達した参加者だけ、全設問の行を出します（未回答の設問も行があります）。
+
+| 列 | 意味 |
+|---|---|
+| participant_id, group | 参加者 |
+| phase, form, instrument_version | pretest（A 版）／ posttest（B 版）と、設問ファイルの版 |
+| item_id, item_no, topic, type | 設問、番号、区分（pointer_trace・pass_by・array_pointer・code）、型（choice・code） |
+| answered, answer | 回答したかと、最後の回答（選択肢の番号、記述） |
+| correct | 選択式の正誤（未回答は False）。記述の設問は空欄 |
+| manual_score | 記述の設問の人手採点を書き込む空欄 |
+| first_input_client_t, last_input_client_t, changes, focus_ms | 設問ごとの回答時間（§8）。提出時の値、なければ最後の回答時の値 |
+| time_to_first_input_ms | 回答の画面を表示してから、その設問に最初に答えるまでのミリ秒 |
+| submitted | 提出して確定したか（False は時間切れ） |
+

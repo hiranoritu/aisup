@@ -33,6 +33,7 @@ from engine.core import replay
 from engine.events import dump_jsonl
 from engine.export import export
 
+from .analysis import build_tables
 from .fake_llm import make_fake_llm
 from .llm import LLMClient, OpenAIClient
 from .prompts import load_prompt
@@ -328,6 +329,27 @@ class App:
                 })
         return out
 
+    def analysis_tables(self, include_loadtest: bool = False) -> dict[str, tuple[list[str], list[dict]]]:
+        """分析用の 5 つの表（server/analysis.py。列は docs/data_dictionary.md）。判定はログの再生で作る。"""
+        def cost_of(c: dict) -> float:
+            v = c.get("cost_usd")
+            return float(v) if isinstance(v, (int, float)) else self.llm_cost(c.get("model", ""), c.get("usage") or {})
+        return build_tables(self.store.participants(), self.store.events, self.engine_cfg, self.instruments,
+                            self.phases, cost_of, include_loadtest)
+
+    def analysis_zip(self) -> bytes:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            self._write_analysis(z)
+        return buf.getvalue()
+
+    def _write_analysis(self, z: zipfile.ZipFile) -> None:
+        for name, (cols, rows) in self.analysis_tables().items():
+            z.writestr(f"analysis/{name}.csv", _csv_text(cols, rows))
+        z.writestr("analysis/README.txt",
+                   "分析用の表。1 行の単位と列の意味は docs/data_dictionary.md の「分析用の表」。\n"
+                   f"rule_version={self.engine_cfg['rule_version']}  判定はログの再生で作成。負荷試験の参加者（note=loadtest）は除く。\n")
+
     def export_zip(self) -> bytes:
         """全参加者のイベントログ（JSONL）と、ログ再生による判定結果（CSV/JSON）を zip で返す。
 
@@ -372,6 +394,7 @@ class App:
                              "infeasible_rate": round(inf / dec, 3) if dec else ""})
             z.writestr("summary/support_by_group.csv",
                        _csv_text(["group", "support_type", "decided", "shown", "infeasible", "infeasible_rate"], rows))
+            self._write_analysis(z)
             z.writestr("summary/support_infeasible_by_group.csv", _csv_text(
                 ["group", "reason", "support_type", "count"],
                 [{"group": g, "reason": r, "support_type": st, "count": n}
@@ -701,6 +724,12 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, data, "application/zip",
                    {"Content-Disposition": f'attachment; filename="aisup_export_{int(time.time())}.zip"'})
 
+    def api_admin_analysis(self, _q):
+        self._admin()
+        data = self.app.analysis_zip()
+        self._send(200, data, "application/zip",
+                   {"Content-Disposition": f'attachment; filename="aisup_analysis_{int(time.time())}.zip"'})
+
     def api_admin_backup(self, _q):
         self._admin()
         path = self.app.backup("manual")
@@ -733,6 +762,7 @@ ROUTES = {
     ("POST", "/api/admin/force_next"): Handler.api_admin_force_next,
     ("GET", "/api/admin/participant"): Handler.api_admin_participant,
     ("GET", "/api/admin/export"): Handler.api_admin_export,
+    ("GET", "/api/admin/analysis"): Handler.api_admin_analysis,
     ("POST", "/api/admin/backup"): Handler.api_admin_backup,
 }
 

@@ -1,0 +1,362 @@
+"""分析用の表（2026-12-01）。保存済みのイベントと、ログの再生による判定から 5 つの表を作る。
+
+- participants  1 行 = 参加者
+- cycles        1 行 = サイクル（判定エンジンの単位）
+- opportunities 1 行 = 介入の機会（新規質問の送信時点の介入判断）
+- supports      1 行 = 提示した支援
+- tests         1 行 = 参加者 × 事前・事後テストの設問
+
+各表の列の意味は docs/data_dictionary.md。参加者 ID は匿名 ID のまま（参加コードは出さない）。
+判定（cycles・opportunities）は保存済みイベントの再生で作る（LLM は呼ばない。§10）。
+"""
+from __future__ import annotations
+
+import json
+from collections import Counter, defaultdict
+from typing import Any, Callable, Optional
+
+from engine.core import Engine, replay
+from engine.events import Event
+from engine.export import _CYCLE_COLS, _DECISION_COLS
+
+TABLES = ("participants", "cycles", "opportunities", "supports", "tests")
+
+
+def _cell(v: Any) -> Any:
+    if isinstance(v, (list, dict)):
+        return json.dumps(v, ensure_ascii=False)
+    if isinstance(v, float):
+        return round(v, 3)
+    return v
+
+
+def _secs(a: Optional[float], b: Optional[float]) -> Optional[float]:
+    return None if a is None or b is None else round(b - a, 3)
+
+
+def _last_answers(evs: list[Event], typ: str) -> dict[str, dict[str, Any]]:
+    """フェーズ → 設問 → 最後の回答イベントの payload。"""
+    out: dict[str, dict[str, Any]] = defaultdict(dict)
+    for e in evs:
+        if e.type == typ:
+            out[e.payload.get("phase", "")][e.payload.get("item_id", "")] = e.payload
+    return out
+
+
+def away_time(evs: list[Event]) -> tuple[int, float, int]:
+    """タブ離脱の回数・合計秒数（同じページの client_t の差）・長さが分からない離脱の数。"""
+    n = unknown = 0
+    total = 0.0
+    start: Optional[Event] = None
+    for e in evs:
+        if e.type != "FOCUS_CHANGE":
+            continue
+        if e.payload.get("away"):
+            if start is None:
+                start = e
+                n += 1
+        elif start is not None:
+            a, b = start.payload.get("client_t"), e.payload.get("client_t")
+            if start.payload.get("page_id") == e.payload.get("page_id") and isinstance(a, (int, float)) \
+                    and isinstance(b, (int, float)) and b >= a:
+                total += (b - a) / 1000
+            else:
+                unknown += 1
+            start = None
+    if start is not None:
+        unknown += 1
+    return n, round(total, 3), unknown
+
+
+# ======================================================================== 参加者表
+def participant_row(p: dict[str, Any], evs: list[Event], eng: Engine, instruments: dict[str, dict],
+                    phase_instrument: dict[str, str], phase_tasks: dict[str, list[str]],
+                    cost_of: Callable[[dict], float]) -> dict[str, Any]:
+    pid = p["participant_id"]
+    by_type: dict[str, list[Event]] = defaultdict(list)
+    for e in evs:
+        by_type[e.type].append(e)
+    first = lambda t: by_type[t][0] if by_type[t] else None   # noqa: E731
+    last = lambda t: by_type[t][-1] if by_type[t] else None   # noqa: E731
+    ss = first("SESSION_START")
+    row: dict[str, Any] = {
+        "participant_id": pid, "group": p.get("group") or p.get("grp"), "allocation_slot": p.get("slot"),
+        "note": p.get("note", ""), "loadtest": p.get("note") == "loadtest", "created_t": p.get("created_t"),
+        "session_start_t": ss.t if ss else None,
+        "rule_version": ss.payload.get("rule_version") if ss else None,
+        "config_hash": ss.payload.get("config_hash") if ss else None,
+        "server_config_hash": ss.payload.get("server_config_hash") if ss else None,
+    }
+    # 状態
+    if last("SESSION_END"):
+        status = "declined" if last("SESSION_END").payload.get("reason") == "declined" else "completed"
+    elif by_type["PARTICIPANT_STOPPED"]:
+        status = "stopped"
+    elif by_type["SESSION_EXPIRED"]:
+        status = "expired"
+    elif ss:
+        status = "in_progress"
+    else:
+        status = "not_started"
+    reached = [e.payload.get("phase") for e in by_type["PHASE_START"]]
+    row.update({"status": status, "phases_reached": reached, "last_phase": reached[-1] if reached else None,
+                "consent": last("CONSENT").payload.get("agree") if last("CONSENT") else None})
+    env = last("ENV_CHECK")
+    row.update({"env_ok": env.payload.get("ok") if env else None, "mobile": env.payload.get("mobile") if env else None})
+    # 対象条件と履修状況
+    el = last("ELIGIBILITY")
+    row["eligible"] = el.payload.get("eligible") if el else None
+    q = _last_answers(evs, "QUESTIONNAIRE_ANSWER")
+    for k in ("bg1", "bg2", "bg3"):
+        row[k] = q.get("background", {}).get(k, {}).get("answer")
+    # フェーズの時間と終わり方
+    starts = {e.payload.get("phase"): e.t for e in by_type["PHASE_START"]}
+    ends = {e.payload.get("phase"): e for e in by_type["PHASE_END"]}
+    for ph in ("intro", "pretest", "main", "post", "posttest", "questionnaire"):
+        end = ends.get(ph)
+        row[f"{ph}_time_s"] = _secs(starts.get(ph), end.t if end else None)
+        row[f"{ph}_end_reason"] = end.payload.get("reason") if end else None
+    # 課題ごと：合格・所要時間・提出回数・終了時のポインタ演算
+    task_start: dict[str, float] = {}
+    task_end: dict[str, Event] = {}
+    for e in by_type["TASK_START"]:
+        task_start.setdefault(e.task_id, e.t)
+    for e in by_type["TASK_END"]:
+        task_end[e.task_id] = e
+    submits = Counter(e.task_id for e in by_type["TASK_SUBMIT"])
+    passed = {e.task_id for e in by_type["TASK_SUBMIT"] if e.payload.get("passed")}
+    for ph in ("intro", "main", "post"):
+        tids = phase_tasks.get(ph, [])
+        row[f"{ph}_tasks_total"] = len(tids)
+        row[f"{ph}_tasks_passed"] = sum(1 for t in tids if t in passed)
+        for tid in tids:
+            end = task_end.get(tid)
+            row[f"{tid}_reached"] = tid in task_start
+            row[f"{tid}_passed"] = tid in passed if tid in task_start else None
+            row[f"{tid}_time_s"] = _secs(task_start.get(tid), end.t if end else None)
+            row[f"{tid}_submits"] = submits.get(tid, 0)
+            po = (end.payload.get("final_pointer_ops") or {}) if end else {}
+            row[f"{tid}_final_pointer_arith"] = po.get("uses_pointer_arith") if po.get("ok") else None
+    # 質問と介入
+    drafts = by_type["PROMPT_DRAFT_SUBMIT"]
+    phase_of_task = {t: ph for ph, ts in phase_tasks.items() for t in ts}
+    row["questions"] = len(drafts)
+    for ph in ("intro", "main", "post"):
+        row[f"questions_{ph}"] = sum(1 for e in drafts if phase_of_task.get(e.task_id) == ph)
+    row["ai_errors"] = len(by_type["AI_ERROR"])
+    decs = eng.decisions
+    row["opportunities_eligible"] = sum(1 for d in decs if d.eligible)
+    row["supports_decided"] = sum(1 for d in decs if d.support_type)
+    row["supports_shown"] = len(by_type["SUPPORT_SHOWN"])
+    row["supports_infeasible"] = len(by_type["SUPPORT_INFEASIBLE"])
+    sup = support_rows(pid, row["group"], evs)
+    row["support_time_excl_rating_s"] = round(sum(r["duration_excl_rating_s"] or 0 for r in sup), 3)
+    ratings = [r["rating"] for r in sup if r["rating"] is not None]
+    row["necessity_rating_mean"] = round(sum(ratings) / len(ratings), 3) if ratings else None
+    row["necessity_ratings_n"] = len(ratings)
+    # テストの得点（選択式。記述の設問は人手で採点する）
+    t = _last_answers(evs, "TEST_ANSWER")
+    for ph in ("pretest", "posttest"):
+        inst = instruments.get(phase_instrument.get(ph, ""), {})
+        items = [it for it in inst.get("items", []) if it.get("type") == "choice" and "answer" in it]
+        got = t.get(ph, {})
+        row[f"{ph}_score"] = sum(1 for it in items if got.get(it["id"], {}).get("answer") == it["answer"]) \
+            if ph in starts else None
+        row[f"{ph}_choice_items"] = len(items)
+        row[f"{ph}_answered"] = sum(1 for it in inst.get("items", []) if got.get(it["id"], {}).get("answer") not in (None, ""))
+    # 質問紙（負担・必要性・データの質）
+    qn = q.get("questionnaire", {})
+    qinst = instruments.get(phase_instrument.get("questionnaire", ""), {})
+    for it in qinst.get("items", []):
+        if it.get("type") == "note":
+            continue
+        row[it["id"]] = qn.get(it["id"], {}).get("answer")
+    att = next((it for it in qinst.get("items", []) if it.get("attention_check")), None)
+    if att is not None:
+        a = row.get(att["id"])
+        row["attention_pass"] = None if a is None else a == att["attention_check"]["expected"]
+    # 取り組み方の記録
+    n_away, away_s, away_unknown = away_time(evs)
+    row.update({"away_count": n_away, "away_s": away_s, "away_unknown": away_unknown,
+                "pastes_blocked": len(by_type["PASTE_BLOCKED"]),
+                "unblocked_external_pastes": sum(1 for e in by_type["CODE_EDIT"] if e.payload.get("unblocked_external")),
+                "resumes": len(by_type["SESSION_RESUME"]),
+                "resume_gap_s": round(sum(float(e.payload.get("gap_s") or 0) for e in by_type["SESSION_RESUME"]), 3),
+                "resumes_over_limit": sum(1 for e in by_type["SESSION_RESUME"] if e.payload.get("over_limit")),
+                "client_gaps": len(by_type["CLIENT_GAP"]),
+                "page_opens": sum(1 for e in by_type["CLIENT_INFO"] if e.payload.get("event") == "page_open"),
+                "sandbox_errors": len(by_type["SANDBOX_ERROR"])})
+    # 費用
+    calls = [e.payload for e in by_type["LLM_CALL"]]
+    research = ("features_shadow", "features_revised")
+    row["llm_calls"] = len(calls)
+    row["llm_cost_usd"] = round(sum(cost_of(c) for c in calls if c.get("purpose") not in research), 6)
+    row["llm_cost_research_usd"] = round(sum(cost_of(c) for c in calls if c.get("purpose") in research), 6)
+    row["llm_tokens_input"] = sum(((c.get("tokens") or {}).get("input") or 0) for c in calls)
+    row["llm_tokens_output"] = sum(((c.get("tokens") or {}).get("output") or 0) for c in calls)
+    return row
+
+
+# ======================================================================== サイクル表・介入の機会の表
+def cycle_rows(pid: str, group: str, eng: Engine) -> list[dict[str, Any]]:
+    out = []
+    for c in eng.cycles:
+        d = c.to_dict()
+        row = {"participant_id": pid, "group": group}
+        for k in _CYCLE_COLS:
+            row[k] = d[k] if k in d else c.features.get(k)
+        out.append(row)
+    return out
+
+
+OPPORTUNITY_EXTRA = ["task_id", "shown", "infeasible_reason", "support_end_reason"]
+
+
+def opportunity_rows(pid: str, group: str, eng: Engine, evs: list[Event]) -> list[dict[str, Any]]:
+    task_of = {e.event_id: e.task_id for e in evs if e.type == "PROMPT_DRAFT_SUBMIT"}
+    shown = {e.payload.get("opportunity_id") for e in evs if e.type == "SUPPORT_SHOWN"}
+    infeasible = {e.payload.get("opportunity_id"): e.payload.get("reason") for e in evs if e.type == "SUPPORT_INFEASIBLE"}
+    ended = {e.payload.get("opportunity_id"): e.payload.get("reason") for e in evs if e.type == "SUPPORT_END"}
+    out = []
+    for d in eng.decisions:
+        x = d.to_dict()
+        row = {"participant_id": pid, **{k: x[k] for k in _DECISION_COLS}}
+        row["group"] = group
+        row.update({"task_id": task_of.get(d.prompt_event_id, ""), "shown": d.opportunity_id in shown,
+                    "infeasible_reason": infeasible.get(d.opportunity_id),
+                    "support_end_reason": ended.get(d.opportunity_id)})
+        out.append(row)
+    return out
+
+
+# ======================================================================== 支援表
+SUPPORT_COLS = [
+    "participant_id", "group", "opportunity_id", "task_id", "support_type", "timing", "prompt_event_id",
+    "decision_t", "shown_t", "end_t", "end_reason", "end_by", "decision_to_shown_s", "duration_s", "rating_s",
+    "duration_excl_rating_s", "answers", "retried", "hint_used", "skipped", "support_runs", "correct",
+    "met_count", "rubric_n", "send_mode", "rating", "rating_label", "generation_attempts", "generation_ms",
+]
+
+
+def support_rows(pid: str, group: str, evs: list[Event]) -> list[dict[str, Any]]:
+    rows: dict[str, dict[str, Any]] = {}
+    dec_t = {e.payload.get("opportunity_id"): e.t for e in evs if e.type == "DECISION"}
+    for e in evs:
+        p = e.payload
+        oid = p.get("opportunity_id")
+        if e.type == "SUPPORT_SHOWN":
+            gens = p.get("generation_attempts") or []
+            rows[oid] = {"participant_id": pid, "group": group, "opportunity_id": oid, "task_id": e.task_id,
+                         "support_type": p.get("support_type"), "timing": p.get("timing"),
+                         "prompt_event_id": p.get("prompt_event_id"), "decision_t": dec_t.get(oid), "shown_t": e.t,
+                         "end_t": None, "end_reason": None, "end_by": None, "answers": 0, "hint_used": False,
+                         "support_runs": 0, "correct": None, "met_count": None, "rubric_n": None, "send_mode": None,
+                         "rating": None, "rating_label": None, "rating_ms": None,
+                         "generation_attempts": len(gens),
+                         "generation_ms": sum(int(g.get("elapsed_ms") or 0) for g in gens) if gens else None}
+            continue
+        r = rows.get(oid)
+        if r is None:
+            continue
+        if e.type == "SUPPORT_ANSWER":
+            if p.get("self_assessment") is None:
+                r["answers"] += 1
+            res = p.get("result") or {}
+            for k in ("correct", "met_count", "rubric_n"):
+                if k in res:
+                    r[k] = res[k]
+        elif e.type == "SUPPORT_HINT":
+            r["hint_used"] = True
+        elif e.type == "SUPPORT_RUN":
+            r["support_runs"] += 1
+        elif e.type == "SUPPORT_RATING":
+            r.update({"rating": p.get("rating"), "rating_label": p.get("rating_label"), "rating_ms": p.get("rating_ms")})
+        elif e.type == "SUPPORT_END" and r["end_t"] is None:
+            r.update({"end_t": e.t, "end_reason": p.get("reason"), "end_by": p.get("by"), "send_mode": p.get("send_mode")})
+    out = []
+    for r in rows.values():
+        dur = _secs(r["shown_t"], r["end_t"])
+        rating_s = None if r["rating_ms"] is None else round(r["rating_ms"] / 1000, 3)
+        r.update({"decision_to_shown_s": _secs(r["decision_t"], r["shown_t"]), "duration_s": dur, "rating_s": rating_s,
+                  "duration_excl_rating_s": None if dur is None else round(max(0.0, dur - (rating_s or 0.0)), 3),
+                  "retried": r["answers"] >= 2, "skipped": r["end_reason"] == "skipped"})
+        out.append({k: r.get(k) for k in SUPPORT_COLS})
+    return out
+
+
+# ======================================================================== テスト表
+TEST_COLS = [
+    "participant_id", "group", "phase", "form", "instrument_version", "item_id", "item_no", "topic", "type",
+    "answered", "answer", "correct", "manual_score", "first_input_client_t", "last_input_client_t", "changes",
+    "focus_ms", "time_to_first_input_ms", "submitted",
+]
+
+
+def test_rows(pid: str, group: str, evs: list[Event], instruments: dict[str, dict],
+              phase_instrument: dict[str, str]) -> list[dict[str, Any]]:
+    ans = _last_answers(evs, "TEST_ANSWER")
+    started = {e.payload.get("phase"): e.payload for e in evs if e.type == "PHASE_START"}
+    forms = {e.payload.get("phase"): e.payload for e in evs if e.type == "FORM_SUBMIT"}
+    out = []
+    for ph in ("pretest", "posttest"):
+        if ph not in started:
+            continue
+        inst = instruments.get(phase_instrument.get(ph, ""), {})
+        fs = forms.get(ph, {})
+        shown = fs.get("shown_client_t")
+        for no, it in enumerate([i for i in inst.get("items", []) if i.get("type") != "note"], 1):
+            a = ans.get(ph, {}).get(it["id"], {})
+            answer = a.get("answer")
+            # 提出時の値を優先し、なければ最後の回答イベントの値（時間切れで提出されなかったとき）
+            tm = (fs.get("timing") or {}).get(it["id"]) or a.get("timing") or {}
+            answered = answer not in (None, "")
+            correct = None
+            if it.get("type") == "choice" and "answer" in it:
+                correct = (answer == it["answer"]) if answered else False
+            first = tm.get("first_input_client_t")
+            out.append({"participant_id": pid, "group": group, "phase": ph, "form": inst.get("form"),
+                        "instrument_version": started[ph].get("instrument_version"), "item_id": it["id"],
+                        "item_no": no, "topic": it.get("topic"), "type": it.get("type"), "answered": answered,
+                        "answer": answer, "correct": correct, "manual_score": None,
+                        "first_input_client_t": first, "last_input_client_t": tm.get("last_input_client_t"),
+                        "changes": tm.get("changes"), "focus_ms": tm.get("focus_ms"),
+                        "time_to_first_input_ms": first - shown if isinstance(first, int) and isinstance(shown, int) else None,
+                        "submitted": ph in forms})
+    return out
+
+
+# ======================================================================== まとめ
+def build_tables(participants: list[dict[str, Any]], events_of: Callable[[str], list[Event]], engine_cfg: dict,
+                 instruments: dict[str, dict], phases: list[dict], cost_of: Callable[[dict], float],
+                 include_loadtest: bool = False) -> dict[str, tuple[list[str], list[dict[str, Any]]]]:
+    phase_instrument = {ph["id"]: ph["instrument"] for ph in phases if ph.get("instrument")}
+    phase_tasks = {ph["id"]: list(ph.get("tasks", [])) for ph in phases if ph.get("kind") == "tasks"}
+    rows: dict[str, list[dict[str, Any]]] = {k: [] for k in TABLES}
+    for p in participants:
+        if p.get("note") == "loadtest" and not include_loadtest:
+            continue
+        pid = p["participant_id"]
+        group = p.get("group") or p.get("grp")
+        evs = events_of(pid)
+        eng = replay(evs, engine_cfg)
+        rows["participants"].append(participant_row(p, evs, eng, instruments, phase_instrument, phase_tasks, cost_of))
+        rows["cycles"].extend(cycle_rows(pid, group, eng))
+        rows["opportunities"].extend(opportunity_rows(pid, group, eng, evs))
+        rows["supports"].extend(support_rows(pid, group, evs))
+        rows["tests"].extend(test_rows(pid, group, evs, instruments, phase_instrument))
+    cols = {
+        "participants": _union_cols(rows["participants"]),
+        "cycles": ["participant_id", "group"] + _CYCLE_COLS,
+        "opportunities": ["participant_id", "group"] + _DECISION_COLS + OPPORTUNITY_EXTRA,
+        "supports": SUPPORT_COLS,
+        "tests": TEST_COLS,
+    }
+    return {k: (cols[k], [{c: _cell(r.get(c)) for c in cols[k]} for r in rows[k]]) for k in TABLES}
+
+
+def _union_cols(rows: list[dict[str, Any]]) -> list[str]:
+    seen: dict[str, None] = {}
+    for r in rows:
+        for k in r:
+            seen.setdefault(k, None)
+    return list(seen) or ["participant_id"]

@@ -1,0 +1,137 @@
+"""分析用の表の書き出し（server/analysis.py。2026-12-01）。"""
+import csv
+import io
+import json
+import zipfile
+
+from server.analysis import SUPPORT_COLS, TABLES, TEST_COLS
+from server_helpers import PC_INFO, QUALITY_ANSWERS, TEST_PHASES, F, Script, make_app
+from test_server import SELF_EXPLAIN, events_of, passive_cycle
+
+PHASES = TEST_PHASES[:2] + [{"id": "background", "kind": "questionnaire", "time_limit_s": None,
+                             "instrument": "instruments/background.json"}] + TEST_PHASES[2:]
+GRADE_ALL = json.dumps({"criteria": [{"index": 0, "met": 1, "evidence": "a"}, {"index": 1, "met": 1, "evidence": "b"}],
+                        "feedback": ""})
+
+
+def run_participant(app, script, group, bg, pre, post, rate=True):
+    p = app.create_participant(None, group)
+    s = app.session(p["participant_id"])
+    s.hello("page1", PC_INFO)
+    s.consent(True)
+    s.env_check(PC_INFO)
+    s.save_answers(bg, final=True)
+    s.task_submit(s.engine.doc.text)                       # 練習
+    s.task_next()
+    s.save_answers(pre, final=True, timing={k: {"first_input_client_t": 2000 + i * 1000, "last_input_client_t": 2500 + i * 1000,
+                                                "changes": 1, "focus_ms": 400} for i, k in enumerate(pre)},
+                   shown_client_t=1000, page_id="page1")
+    # 主課題：P-P を 2 回 → 3 回目で支援（適応群は自己説明、一律群は動作予測〔台本は自己説明と同じ形を返す〕）
+    passive_cycle(s, "q1", F(h2=1), script)
+    passive_cycle(s, "q2", F(h2=1), script)
+    script.features["q3"] = F(h2=1)
+    r = s.submit_prompt("q3")
+    sup = r["state"]["support"]
+    if sup is not None and sup["support_type"] == "self_explain":
+        s.support_answer(sup["opportunity_id"], "p は a のアドレス、*p で値")
+        if rate:
+            s.support_end(sup["opportunity_id"], "completed", 1, 2000)
+        else:
+            s.support_end(sup["opportunity_id"], "completed", 0)
+    elif sup is not None:
+        s.support_end(sup["opportunity_id"], "skipped")
+    s.force_next_phase()                                   # 主課題 → 後続課題
+    s.force_next_phase()                                   # 後続課題 → 事後テスト
+    s.save_answers(post, final=True)
+    s.save_answers({"q_mental": 3, "q_frustration": 2, "q_support_burden": 1, "q_support_need": 4,
+                    "q_external_ai": 0, **QUALITY_ANSWERS, "q_attention": 2 if group == "uniform" else 3}, final=True)
+    return s
+
+
+def build(tmp_path):
+    script = Script()
+    script.support = lambda sysmsg, msgs: SELF_EXPLAIN
+    script.grade = lambda u: GRADE_ALL
+    app = make_app(tmp_path, script, server_overrides={"phases": PHASES})
+    s1 = run_participant(app, script, "adaptive", {"bg1": 0, "bg2": 0, "bg3": 1},
+                         {"pre1": 0, "pre2": 0, "pre3": 1}, {"post1": 0, "post2": 2, "post3": 1, "post4": 2})
+    s2 = run_participant(app, script, "uniform", {"bg1": 0, "bg2": 2, "bg3": 2}, {"pre1": 1}, {})
+    lt = app.create_participant(None, "adaptive", note="loadtest")
+    app.session(lt["participant_id"]).hello("page1", PC_INFO)
+    return app, s1, s2, lt
+
+
+def test_tables_rows_and_units(tmp_path):
+    app, s1, s2, lt = build(tmp_path)
+    t = app.analysis_tables()
+    assert set(t) == set(TABLES)
+    parts = {r["participant_id"]: r for r in t["participants"][1]}
+    assert set(parts) == {s1.pid, s2.pid}                                  # 負荷試験の参加者は除く
+    # サイクル表・介入の機会の表は再生した判定（保存済みの DECISION と同じ）
+    for s in (s1, s2):
+        cyc = [r for r in t["cycles"][1] if r["participant_id"] == s.pid]
+        assert [r["cycle_id"] for r in cyc] == [c.cycle_id for c in s.engine.cycles]
+        opp = [r for r in t["opportunities"][1] if r["participant_id"] == s.pid]
+        dec = [e.payload for e in events_of(app, s, "DECISION")]
+        assert [r["opportunity_id"] for r in opp] == [d["opportunity_id"] for d in dec]
+        assert [r["support_type"] or None for r in opp] == [d["support_type"] for d in dec]
+        assert all(r["task_id"] == "main_swap" for r in opp)
+
+
+def test_participant_table_values(tmp_path):
+    app, s1, s2, _ = build(tmp_path)
+    parts = {r["participant_id"]: r for r in app.analysis_tables()["participants"][1]}
+    a, u = parts[s1.pid], parts[s2.pid]
+    assert (a["group"], u["group"]) == ("adaptive", "uniform")
+    assert a["eligible"] is True and u["eligible"] is False                  # u はポインタを学んだことがある
+    assert a["status"] == "completed" and a["phases_reached"].startswith("[")
+    # 事前 A 版の正解：pre1=0, pre2=2, pre3=1 → a は 2 問正解（pre2 を誤答）
+    assert a["pretest_score"] == 2 and a["pretest_choice_items"] == 6 and a["pretest_answered"] == 3
+    # 事後 B 版の正解：post1=0, post2=2, post3=1, post4=2 → 4 問正解
+    assert a["posttest_score"] == 4 and u["posttest_score"] == 0 and u["posttest_answered"] == 0
+    assert a["attention_pass"] is True and u["attention_pass"] is False
+    assert a["q_effort"] == 4 and a["q_data_use"] == 0
+    assert a["intro_sum_passed"] is True and a["intro_tasks_passed"] == 1
+    assert a["main_swap_reached"] is True and a["main_swap_passed"] is False and a["main_minmax_reached"] is False
+    assert a["main_end_reason"] == "admin" and a["questions_main"] == 3
+    assert a["supports_shown"] == 1 and a["necessity_ratings_n"] == 1 and a["necessity_rating_mean"] == 2
+    assert "token" not in a and all(p["token"] not in json.dumps(a, ensure_ascii=False)
+                                    for p in app.store.participants())
+
+
+def test_support_table_excludes_rating_time(tmp_path):
+    app, s1, s2, _ = build(tmp_path)
+    cols, rows = app.analysis_tables()["supports"]
+    assert cols == SUPPORT_COLS
+    r = next(x for x in rows if x["participant_id"] == s1.pid)
+    assert r["support_type"] == "self_explain" and r["end_reason"] == "completed" and r["rating"] == 2
+    assert r["rating_s"] == 2.0 and r["duration_excl_rating_s"] == round(max(0.0, r["duration_s"] - 2.0), 3)
+    assert r["answers"] == 1 and r["retried"] is False and r["skipped"] is False and r["correct"] is True
+    assert r["decision_to_shown_s"] is not None and r["generation_attempts"] >= 1
+
+
+def test_test_table(tmp_path):
+    app, s1, s2, _ = build(tmp_path)
+    cols, rows = app.analysis_tables()["tests"]
+    assert cols == TEST_COLS
+    mine = [r for r in rows if r["participant_id"] == s1.pid]
+    assert len(mine) == 14                                                 # 7 問 × 事前・事後
+    pre = {r["item_id"]: r for r in mine if r["phase"] == "pretest"}
+    assert pre["pre1"]["form"] == "A" and pre["pre1"]["topic"] == "pointer_trace" and pre["pre1"]["correct"] is True
+    assert pre["pre2"]["correct"] is False and pre["pre4"]["answered"] is False and pre["pre4"]["correct"] is False
+    assert pre["pre7"]["type"] == "code" and pre["pre7"]["correct"] is None    # 記述は人手で採点（manual_score）
+    assert pre["pre2"]["time_to_first_input_ms"] == 2000 and pre["pre1"]["focus_ms"] == 400
+    assert pre["pre1"]["submitted"] is True and pre["pre1"]["instrument_version"]
+
+
+def test_analysis_zip_from_admin_and_export(tmp_path):
+    app, s1, s2, _ = build(tmp_path)
+    for data in (app.analysis_zip(), app.export_zip()):
+        z = zipfile.ZipFile(io.BytesIO(data))
+        names = set(z.namelist())
+        assert {f"analysis/{k}.csv" for k in TABLES} <= names
+        text = "".join(z.read(n).decode("utf-8-sig") for n in names if n.startswith("analysis/"))
+        for p in app.store.participants():
+            assert p["token"] not in text                                  # 参加コードは出さない
+        rows = list(csv.DictReader(io.StringIO(z.read("analysis/participants.csv").decode("utf-8-sig"))))
+        assert {r["participant_id"] for r in rows} == {s1.pid, s2.pid}

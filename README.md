@@ -191,6 +191,20 @@ OpenAI の確認（モデル変更時も実行）：`OPENAI_API_KEY=... python -
 - **版**：`TASK_START.task_version`、`PHASE_START` に `instrument_version`・`doc_version`・`task_versions`。
 - **書き換えた文面の質問特徴**：P-A で書き換えたときだけ裏で抽出し `PROMPT_FEATURES_REVISED`（LLM の purpose は `features_revised`。研究用なので学習者の利用上限には数えない）。判定には使わない。
 
+## 分析用の表（管理画面）
+
+管理画面の「分析用の表をダウンロード（zip）」（`GET /api/admin/analysis`）で、次の 5 つの CSV を出す（「ログと判定結果をダウンロード」の zip にも `analysis/` として入る）。1 行の単位と列の意味は `docs/data_dictionary.md` §10。
+
+| 表 | 1 行 |
+|---|---|
+| participants.csv | 参加者（群・対象条件・フェーズと課題ごとの所要時間と合否・質問と介入の数・テストの得点・質問紙・離脱と中断・費用） |
+| cycles.csv | サイクル（状態・HS・RU・特徴量） |
+| opportunities.csv | 介入の機会（介入判断と、提示できたか） |
+| supports.csv | 提示した支援（所要時間〔評価の回答時間を除く〕・回答・再挑戦・ヒント・スキップ・必要性の評価・生成時間） |
+| tests.csv | 参加者 × 事前・事後テストの設問（正誤・設問ごとの回答時間。記述は `manual_score` に人手で採点） |
+
+判定はログの再生で作る（LLM は呼ばない）。参加者 ID は匿名 ID のまま、参加コードは出さない。負荷試験の参加者は除く。
+
 ## 2026-11-30 の決定（仕様 v1.4）
 
 - RU の規則を v1.4 に（rule_version `v1.4-dev.1`）：規則 2・3 は D_adapt、規則 1 は T_test、E の実行は実際に動いたものだけ。response_latency を補助特徴として記録（上記 27〜31）。

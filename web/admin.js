@@ -113,14 +113,16 @@ $("create").addEventListener("submit", async (e) => {
   refresh();
 });
 $("backup").addEventListener("click", () => post("/api/admin/backup", {}));
-$("export").addEventListener("click", async () => {
+async function download(path, name) {
   try {
-    const blob = await (await api("/api/admin/export")).blob();
+    const blob = await (await api(path)).blob();
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = `aisup_export_${Date.now()}.zip`; a.click();
+    a.href = URL.createObjectURL(blob); a.download = `${name}_${Date.now()}.zip`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   } catch (e) { toast("失敗: " + e.message); }
-});
+}
+$("export").addEventListener("click", () => download("/api/admin/export", "aisup_export"));
+$("analysis").addEventListener("click", () => download("/api/admin/analysis", "aisup_analysis"));
 
 refresh();
 setInterval(refresh, 5000);
