@@ -25,6 +25,7 @@ class RunRec:
     stdin: str
     code_hash: str
     exit_code: Any
+    executed: bool = True    # v1.4：コンパイルに成功して実際に動いた実行か（T_test・E に数える）
 
 
 @dataclass
@@ -64,6 +65,16 @@ class OpenCycle:
     burst_typed_max: int = 0       # 離脱から戻った直後の打鍵（挿入文字数）の最大
     interruptions: int = 0
     interruption_s: float = 0.0
+    # v1.4：T_fix とコンパイル結果
+    compile_failures: int = 0
+    # v1.4：回答を読んだ時間（補助特徴。判定には使わない）
+    lat_start_t: Optional[float] = None    # 回答が編集可能になった時刻
+    lat_wait_support: bool = False         # 回答後型の支援の終了待ち
+    lat_away_s: float = 0.0                # 計測中にタブを離れていた秒数
+    lat_away_unknown: bool = False         # 計測中の離脱の長さが分からない（ページの読み直し）
+    lat_response_chars: int = 0
+    response_latency: Optional[float] = None
+    response_latency_reason: str = "no_response"
 
 
 @dataclass

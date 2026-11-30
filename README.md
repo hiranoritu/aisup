@@ -1,12 +1,12 @@
-# 生成AI利用 C プログラミング学習支援システム（仕様 v1.2 準拠・開発版）
+# 生成AI利用 C プログラミング学習支援システム（仕様 v1.4 準拠・開発版）
 
 ログから HS×RU の状態を判定して介入を決める**判定エンジン**（`engine/`）と、遠隔・完全非同期で実験を行う**学習環境**（`server/`, `web/`）。
-仕様の正は `docs/spec_v1.2.md`（v1.1 は履歴）。Python 3.10 以上。サーバは標準ライブラリのみで、依存は `tree-sitter` / `tree-sitter-c`（S 特徴）と pytest（版は `requirements.txt` で固定）。
+仕様の正は `docs/spec_v1.4.md`（v1.1・v1.2 は履歴。v1.3 は v1.4 に含まれる）。Python 3.10 以上。サーバは標準ライブラリのみで、依存は `tree-sitter` / `tree-sitter-c`（S 特徴）と pytest（版は `requirements.txt` で固定）。
 
 ```
-docs/spec_v1.2.md        仕様書（正）
+docs/spec_v1.4.md        仕様書（正）。spec_v1.1.md・spec_v1.2.md は履歴
 engine/                  判定エンジン（LLM・ネットワーク・時計・乱数に依存しない）
-  config.py              規則・閾値（rule_version と config_hash を全判定に記録）
+  config.py              規則・閾値（rule_version と config_hash を全判定に記録）。config_for_rule_version で v1.3 の規則も使える
   core.py                Engine：サイクル分割・判定窓・クールダウン・介入判断・v1.2 の補助特徴
   ru.py / hs.py / policy.py / structure.py / document.py / clex.py / codeblocks.py / export.py / events.py
 server/                  サーバ（標準ライブラリのみ）
@@ -22,6 +22,7 @@ server/                  サーバ（標準ライブラリのみ）
   loadtest.py            負荷試験（python -m server.loadtest）
   support_load.py        支援生成の同時実行試験（python -m server.support_load --n 10）
   labeling.py            RQ1 の人手ラベル付け用の資料と集計（python -m server.labeling make / score）
+  compare_rules.py       同じログを2つの規則の版で再生し、判定が変わったサイクルを一覧にする（python -m server.compare_rules）
 web/                     学習者画面（index.html, net.js, phases.js, app.js, highlight.js, materials.js）・管理画面
 sandbox/                 実行用 Docker イメージ（gcc＋ASan/UBSan）
 tasks/                   課題（導入1・主課題3・後続課題2）。採点用の公開・非公開入力つき
@@ -138,6 +139,11 @@ OpenAI の確認（モデル変更時も実行）：`OPENAI_API_KEY=... python -
 23. **教材**：支援の表示中も開ける（2026-11-24 決定）。開閉は MATERIAL_VIEW（支援中なら `during_support` と `opportunity_id`）。ページを閉じる・読み直すときに開いていたら閉じたと記録する。
 24. **Tree-sitter 版 S**（v1.2-dev.2）：文字列・文字リテラルは中身を見ず `STR`/`CHR` の1記号。ポインタ型へのキャストと `sizeof(int *)`（`abstract_pointer_declarator`）は `PTR_DECL`（構造要素）。Tree-sitter 本体と C 文法の版を `config.py` の `structure_analyzer_versions` に書き、違う版が入っていればサーバ・エンジンが起動しない。判定結果の `S_analyzer` と SESSION_START に版を記録する。
 26. **質問特徴の定義**（`prompts/prompt_features.md`、features-v5）：h4 は完成コード・答えそのもの以外の支援の形の指定だけ（完成コードの要求は h1=1・h4=0）。h2 は自分の状況の具体的な一点（コードの箇所・エラーメッセージ・出力と期待の違い・特定の構文や概念）で、目標の言い直し、「どこから」「どうすれば」だけ、概念の名前を挙げて「〜とは」「〜について教えて」と尋ねるだけは h2=0（例：「ポインタってなに？」h2=0、「ポインタの * と & は何が違うの？」h2=1）。asks_about_answer は直前の回答の内容・正しさ・理由・適用範囲を問う質問で、「続けて」「全部書いて」「別の答えを出して」は 0（「じゃあ配列を関数に渡すときも同じですか」は 1）。ラベル付けの手引きにも同じ定義と境界例を載せる（2026-11-24・25 決定）。
+27. **D_adapt**（v1.4 §4、v1.4-dev.1）：D と同じトークン列の差分（difflib の opcodes）で数える。除く挿入＝学習者側のトークンの由来（文字の多数決）がこのサイクル以外（`starter`、前のサイクル、サイクル外の編集）のもの。置換で増えた分（学習者側が長い置換）は、その置換の学習者側にある「前の由来」のトークン数を上限に除く。除く置換＝AI 側1トークン・学習者側1トークンの置換で、どちらも識別子、置き換え後の名前がサイクル開始時のコードの識別子にあるもの。由来不明（スナップショットとの再同期で `unknown` になった文字）は「前」とみなさず D と同じく数える。`D_integration_tokens`＝除いた置換＋挿入（内訳 `D_integration_replaced`・`D_integration_inserted`）。人手確認の印（機械的な改名のみ `rename_only_suspected`）は従来どおり D と D_norm で付ける。
+28. **T_test・T_fix**（v1.4 §4）：T_test＝実際に動いた RUN の（そのときのコード, 標準入力）の種類数。このサーバはコンパイルに成功したときだけ RUN を記録するので、通常は T と同じ値になり、違いは T_fix（COMPILE の ok=false の回数）に出る。念のため、RUN に `compile_ok: false` が付いているもの、または直前の同じコードの COMPILE が失敗していたものは T_test と E に数えない。実行時エラー（異常終了・時間切れ・サニタイザ）は数える。T（全 RUN）は記録用に残す。
+29. **E の実行**（v1.4 §4）：②の2種類の入力のテスト・再実行と、①の実行・確認は、T_test に数える実行だけで見る（`config.py` の `E_run_rule`）。修正は従来どおり中身の変わった編集だけ。
+30. **response_latency**（v1.4 §4。判定規則には使わない）：サイクル最初の AI_RESPONSE から測り始め、回答後型の支援が出たら SUPPORT_END から測り直す（送信前型の P-A は回答の表示から）。止めるのは最初の COPY_FROM_AI・CODE_EDIT（貼り付けを含む）・RUN、または **COMPILE**（実行ボタンを押したがコンパイルに失敗すると RUN が記録されないため）。差し引くのは測定中のタブ離脱（FOCUS_CHANGE の離脱→復帰）と中断（SESSION_RESUME の `gap_s`）。離脱中にページが読み直されて長さが分からなければ None（`response_latency_reason=away_length_unknown`）、操作がないまま終われば None（`no_action`）。`response_latency_per_100chars`＝秒 ÷（回答の文字数／100）。
+31. **規則の版の切り替え**（v1.4 §10）：v1.3 は判定規則を変えていないので、v1.3 の規則＝`rule_version` v1.2-dev.2（config_hash `3f029787d1bc84d3`。v1.4 にする前と同じ）。`config_for_rule_version("v1.3")` は v1.4 で足したキー（`D_rule`・`T_rule`・`E_run_rule`）を持たない設定を返し、それらがない設定は v1.3 の規則で動く。再生は `python -m engine events.jsonl --rule-version v1.3`、比較は `python -m server.compare_rules --zip export.zip`（判定が変わったサイクルの一覧）、RQ1(c) は `labeling make --compare-rule-version v1.3` で key に v1.3 の判定も並べ、`labeling score --system-rule-version v1.3` で同じ正解と比べる。D_adapt・T_test・T_fix・response_latency は v1.3 で再生しても記録用に計算する（判定には使わない）。
 25. **RQ1 の人手ラベル付け**（`server/labeling.py`、§9）：単位は判定エンジンのサイクル（既定は主課題）。評価者には分類に使えるイベントだけ（質問の原文・追加の質問・AI 回答・編集〔打鍵はまとめ、貼り付けは由来つき〕・実行・コンパイル・提出の合否）を見せ、参加者・群・システムの判定・支援の内容・タブ離脱などは見せない。支援が提示されたサイクルは提示の時点で打ち切る（`key.csv` の `truncated_at_support`。集計では全体と打ち切りなしを別に出す）。項目の並びは種つきで混ぜる。集計（`score`）は評価者間の一致（一致率・Cohen/Fleiss の κ）、正解（合議ファイル、なければ全員一致の項目）とシステムの HS/RU の Macro-F1・正解率・混同行列・Unknown 率、9状態の一致率と Pending 率、判定遅延（質問の送信→介入判断）と状態が決まるまでの時間（サイクルの長さ）。評価者が「判定不能」（`Undeterminable`）とした項目は F1 から除き件数を出す。RU は打ち切った項目を除いた結果（`RU_not_truncated`）も出す。
    **正解は合議で決める**（2026-11-24 決定）：2名が独立に記入 → `disagree` で κ（合議前）と不一致だけの一覧 `consensus/disagreements.html`・一致した値を記入済みの `gold_draft.csv` を作る → 合議で空欄を埋めて `score --gold` に渡す。
 
@@ -152,6 +158,11 @@ OpenAI の確認（モデル変更時も実行）：`OPENAI_API_KEY=... python -
 - 割付表は 10 ブロック（40 コード）。乱数の種は研究者が決める。§13-1 は案A のまま（スレッド返信 UI は作らない）。
 - 本実験前の凍結は予備実験の後。main への統合はブラウザでの通し確認の後。
 
+## 2026-11-30 の決定（仕様 v1.4）
+
+- RU の規則を v1.4 に（rule_version `v1.4-dev.1`）：規則 2・3 は D_adapt、規則 1 は T_test、E の実行は実際に動いたものだけ。response_latency を補助特徴として記録（上記 27〜31）。
+- 既存のテストのログ（テストが判定エンジンに渡した 97 本・261 サイクル、`examples/sample_events.jsonl`、開発サーバの記録）を v1.3 と v1.4 で再生した結果、状態・RU が変わったサイクルは 0。D と D_adapt が違ったサイクルは 13 あったが、S=1 か D_adapt≥0.10 で Active のまま。T と T_test が違うサイクル、T_fix>0 のサイクルはなかった（既存のログにはコンパイル失敗の繰り返しがない）。
+
 ## 未実装・未検証
 
 - [ ] **実ブラウザでの確認**（v1.2 の画面）：同意〜終了の流れ、貼り付けの遮断、タブ離脱、再開、日本語入力、支援の各型。
@@ -162,4 +173,4 @@ OpenAI の確認（モデル変更時も実行）：`OPENAI_API_KEY=... python -
 - [ ] **質問特徴抽出の人手ラベルとの一致確認**（`prompts/prompt_features.md`）。
 - [x] **人手ラベル付け用の出力**（RQ1。上記 25）。記入の手引き（`for_raters/guide.md`）の HS・RU の定義の部分は下書きなので研究者が確定させる。
 - [ ] **割付表の作成**：本番サーバで種 20041207・`--blocks 10` で作り、ハッシュが上の値と一致することを確かめる（予備実験は別の表・別のデータディレクトリで）。
-- [ ] **本実験前の凍結**（予備実験の後）：`rule_version`（現在 `v1.2-dev.2`）、`server_config` のハッシュ、プロンプト・教材・同意書・テストの版、割付表のハッシュ、サンドボックスイメージを記録して固定する。
+- [ ] **本実験前の凍結**（予備実験の後）：`rule_version`（現在 `v1.4-dev.1`）、`server_config` のハッシュ、プロンプト・教材・同意書・テストの版、割付表のハッシュ、サンドボックスイメージを記録して固定する。

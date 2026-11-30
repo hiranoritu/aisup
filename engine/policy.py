@@ -35,7 +35,7 @@ def candidate_cell(c: CycleResult, history: list[CycleResult], cfg: dict) -> tup
         if not pol["enable_PA"]:
             return None, "PA_disabled"
         f = c.hs_features or {}
-        clear_mod = any(b in ("D", "S") for b in c.ru_basis) and not any(
+        clear_mod = any(b in ("D", "D_adapt", "S") for b in c.ru_basis) and not any(
             r.startswith("active_by_rename_only") for r in c.review)
         if f.get("h2") == 0 and clear_mod:
             return "P-A", "conditional_candidate"
@@ -45,7 +45,7 @@ def candidate_cell(c: CycleResult, history: list[CycleResult], cfg: dict) -> tup
             return None, "CA_disabled"
         # 暫定述語：AI利用後の編集あり（D/S）、検証的な転移なし（E==0 確定）、
         # 現在の判定範囲で自力適用（I==1）が一度も観察されていない
-        edited = any(b in ("D", "S") for b in c.ru_basis)
+        edited = any(b in ("D", "D_adapt", "S") for b in c.ru_basis)
         no_verify = c.features.get("E") == 0
         self_applied_seen = any(h.features.get("I") == 1 for h in history + [c])
         if edited and no_verify and not self_applied_seen:

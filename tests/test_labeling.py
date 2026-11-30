@@ -215,3 +215,33 @@ def test_questionnaire_has_time_limit():
     limits = {p["id"]: p["time_limit_s"] for p in D["phases"]}
     assert limits == {"consent": None, "envcheck": None, "intro": 600, "pretest": 600, "main": 2700,
                       "post": 1500, "posttest": 600, "questionnaire": 600}
+
+
+def test_compare_rule_version_columns_and_score(tmp_path, exported):
+    """仕様 v1.4 §9 RQ1(c)：同じ項目で v1.3 の規則の判定とも比べられる。"""
+    zpath, _, _ = exported
+    out = tmp_path / "lab"
+    info = make(str(zpath), str(out), 7, ["main"], make_config(), "tasks", compare_versions=["v1.3"])
+    assert info["compare_rule_versions"] == {"v1.3": "v1.2-dev.2"}
+    with open(out / "_key" / "key.csv", encoding="utf-8-sig") as f:
+        key = list(csv.DictReader(f))
+    assert all(r["sys_ru@v1.3"] in ("Passive", "Active", "Constructive", "Unknown") for r in key)
+    assert all(r["sys_hs@v1.3"] == r["sys_hs"] for r in key)          # HS の規則は変えていない
+    # 評価者の資料には出さない
+    blob = "\n".join(p.read_text(encoding="utf-8") for p in (out / "for_raters" / "items").iterdir())
+    assert "v1.3" not in blob and "v1.2-dev" not in blob
+    lab = tmp_path / "rater.csv"
+    with open(lab, "w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["item_id", "HS", "RU", "note"])
+        for r in key:
+            ru = r["sys_ru@v1.3"]
+            w.writerow([r["item_id"], r["sys_hs"] if r["sys_hs"] != "Unknown" else NA,
+                        ru if ru != "Unknown" else NA, ""])
+    res = score(str(out), [str(lab)], system_version="v1.3")
+    assert res["system_rule_version"] == "v1.3"
+    known = [r for r in key if r["sys_ru@v1.3"] != "Unknown"]
+    assert res["RU_all"]["n"] == len(known) >= 1
+    assert res["RU_all"]["accuracy"] == 1.0          # 正解を v1.3 の判定と同じにしたので一致する
+    with pytest.raises(ValueError):
+        score(str(out), [str(lab)], system_version="v1.1")

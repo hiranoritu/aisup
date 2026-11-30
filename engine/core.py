@@ -52,6 +52,7 @@ class Engine:
         self._away: Optional[tuple[str, float]] = None      # (page_id, 離脱開始の client_t[ms])
         self._burst: Optional[dict] = None                  # 復帰直後の打鍵の集計中
         self._clip: Optional[tuple[str, list[str]]] = None  # エディタ内でコピーした (文字列, 由来ラベル列)
+        self._last_compile: Optional[tuple[str, bool]] = None  # v1.4：(コードのハッシュ, 成功したか)
 
     # ------------------------------------------------------------ 公開API
     def ingest(self, ev: Event) -> Optional[Decision]:
@@ -154,10 +155,40 @@ class Engine:
             self._anomaly(ev, "response_without_cycle")
             return None
         if not in_support:
-            self.open.responses.append((str(ev.payload.get("response_id", ev.event_id)), ev.payload.get("text", "")))
+            text = ev.payload.get("text", "")
+            self.open.responses.append((str(ev.payload.get("response_id", ev.event_id)), text))
+            oc = self.open
+            if oc.lat_start_t is None and not oc.lat_wait_support and oc.response_latency_reason == "no_response":
+                # v1.4：回答を読んだ時間の計測を始める（最初の回答。回答後型の支援があれば SUPPORT_END から測り直す）
+                oc.lat_start_t = ev.t
+                oc.lat_response_chars = len(text)
+                oc.response_latency_reason = "no_action"
         return None
 
+    def _lat_action(self, ev: Event) -> None:
+        """v1.4：回答が編集可能になってから最初の操作（コピー・貼り付け・編集・実行）までの秒数。"""
+        oc = self.open
+        if oc is None or oc.lat_start_t is None:
+            return
+        if oc.lat_away_unknown:
+            oc.response_latency, oc.response_latency_reason = None, "away_length_unknown"
+        else:
+            oc.response_latency = max(0.0, ev.t - oc.lat_start_t - oc.lat_away_s)
+            oc.response_latency_reason = ""
+        oc.lat_start_t = None
+
+    def _lat_away(self, ev: Event, dur: Optional[float]) -> None:
+        oc = self.open
+        if oc is None or oc.lat_start_t is None:
+            return
+        if dur is None:
+            oc.lat_away_unknown = True
+        else:
+            oc.lat_away_s += min(dur, max(0.0, ev.t - oc.lat_start_t))
+
     def _on_code_edit(self, ev: Event, in_support: bool):
+        if not in_support:
+            self._lat_action(ev)
         cid = self.open.cycle_id if self.open else ""
         origin: "str | list[str]" = edit_origin(ev.payload, cid)
         src = ev.payload.get("source") or {}
@@ -229,9 +260,11 @@ class Engine:
         self.open.away_count += 1
         if start_page != page:
             self.open.away_unknown += 1
+            self._lat_away(ev, None)
             return None
         dur = max(0.0, (float(ct) - start_ct) / 1000.0)
         self.open.away_s += dur
+        self._lat_away(ev, dur)
         if dur >= self.cfg["thresholds"]["contam_min_away_s"]:
             self._burst = {"page": page, "start": float(ct), "chars": 0}
         return None
@@ -260,9 +293,11 @@ class Engine:
         if self.open is not None:
             self.open.interruptions += 1
             try:
-                self.open.interruption_s += float(ev.payload.get("gap_s") or 0.0)
+                gap = float(ev.payload.get("gap_s") or 0.0)
+                self.open.interruption_s += gap
+                self._lat_away(ev, gap)
             except (TypeError, ValueError):
-                pass
+                self._lat_away(ev, None)
         self._away = None
         self._burst = None
         text = ev.payload.get("text")
@@ -279,11 +314,32 @@ class Engine:
             self._close(ev.t, "phase_end")
         return None
 
+    def _on_compile(self, ev: Event, in_support: bool):
+        if in_support:
+            return None
+        ok = bool(ev.payload.get("ok"))
+        self._last_compile = (code_hash(self.doc.text), ok)
+        if self.open is None:
+            return None
+        self._lat_action(ev)   # 実行ボタン（コンパイルに失敗すると RUN は記録されない）
+        if not ok:
+            self.open.compile_failures += 1   # v1.4：T_fix
+        return None
+
     def _on_run(self, ev: Event, in_support: bool):
         if self.open is None or in_support:
             return None
-        self.open.runs.append(RunRec(ev.t, str(ev.payload.get("stdin", "")), code_hash(self.doc.text),
-                                     ev.payload.get("exit_code")))
+        self._lat_action(ev)
+        h = code_hash(self.doc.text)
+        # v1.4：コンパイルに成功して実際に動いた実行か（サーバはコンパイル成功時だけ RUN を記録する）
+        executed = ev.payload.get("compile_ok", True) is not False and self._last_compile != (h, False)
+        self.open.runs.append(RunRec(ev.t, str(ev.payload.get("stdin", "")), h,
+                                     ev.payload.get("exit_code"), executed))
+        return None
+
+    def _on_copy_from_ai(self, ev: Event, in_support: bool):
+        if not in_support and not ev.payload.get("blocked"):
+            self._lat_action(ev)
         return None
 
     def _on_adopt_unchanged(self, ev: Event, in_support: bool):
@@ -297,14 +353,20 @@ class Engine:
         if self.open is not None:
             self.open.intervened = True
             self.open.support_types.append(ev.payload.get("support_type", ""))
+            oc = self.open
+            if oc.lat_start_t is not None:   # 回答後型：支援の終了から測り直す
+                oc.lat_start_t, oc.lat_wait_support, oc.lat_away_s, oc.lat_away_unknown = None, True, 0.0, False
         return None
 
     def _on_support_end(self, ev: Event, _s: bool):
         self._support_active = False
+        if self.open is not None and self.open.lat_wait_support:
+            self.open.lat_wait_support = False
+            self.open.lat_start_t = ev.t
         return None
 
-    # SUPPORT_RUN / SUPPORT_ANSWER / SUPPORT_HINT / SUPPORT_INFEASIBLE / COMPILE / COPY_FROM_AI は
-    # 状態に影響しない（ログとして保存されるのみ）。
+    # SUPPORT_RUN / SUPPORT_ANSWER / SUPPORT_HINT / SUPPORT_INFEASIBLE は状態に影響しない（ログとして保存されるのみ）。
+    # COMPILE・COPY_FROM_AI は T_fix と response_latency（v1.4。どちらも判定規則には使わない）にだけ使う。
 
     # ------------------------------------------------------------ サイクル
     def _open_cycle(self, draft: Event, rec: PromptRec) -> None:
@@ -340,6 +402,12 @@ class Engine:
             "interruptions": oc.interruptions, "interruption_s": round(oc.interruption_s, 1),
             "gap_reasons": list(oc.gap_reasons),
         }
+        # v1.4：回答を読んだ時間（補助特徴。判定規則には使わない）
+        lat = oc.response_latency
+        aux["response_latency"] = None if lat is None else round(lat, 1)
+        aux["response_latency_per_100chars"] = (None if lat is None or oc.lat_response_chars == 0
+                                                else round(lat / (oc.lat_response_chars / 100.0), 2))
+        aux["response_latency_reason"] = oc.response_latency_reason
         aux["contamination_suspected"] = (oc.blocked_pastes >= th["contam_blocked_pastes_min"]
                                           or oc.burst_typed_max >= th["contam_burst_chars"])
         ru.features.update(aux)

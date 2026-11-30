@@ -40,8 +40,8 @@ from dataclasses import dataclass, field
 from typing import Any, Iterable, Optional
 
 from engine import make_config
-from engine.config import config_hash, load_config
-from engine.core import Engine
+from engine.config import config_for_rule_version, config_hash, load_config
+from engine.core import Engine, replay
 from engine.events import Event, ordered
 
 from .settings import abspath
@@ -339,7 +339,8 @@ GUIDE = """# 記入の手引き（定義の部分は下書き：研究者が確�
 
 # ==================================================================== make
 def make(zip_path: str, out_dir: str, seed: int, phases: list[str], cfg: dict,
-         tasks_dir: str, include_notes: bool = False, allow_config_mismatch: bool = False) -> dict:
+         tasks_dir: str, include_notes: bool = False, allow_config_mismatch: bool = False,
+         compare_versions: Iterable[str] = ()) -> dict:
     manifest, logs = read_zip(zip_path)
     notes = {p["participant_id"]: p.get("note", "") for p in manifest.get("participants", [])}
     # 実験で使った判定エンジンの設定と同じでなければ作らない（システムの判定が本番と食い違うため）
@@ -359,6 +360,15 @@ def make(zip_path: str, out_dir: str, seed: int, phases: list[str], cfg: dict,
         if not include_notes and notes.get(pid) == "loadtest":
             continue
         items.extend(build_items(pid, logs[pid], cfg, phases))
+    # 仕様 v1.4 §9 RQ1(c)：別の規則の版（例 v1.3）で同じログを再生した判定も key に並べる（評価者には見せない）
+    compare_versions = list(compare_versions)
+    alt: dict[str, dict[tuple[str, str], Any]] = {}
+    for ver in compare_versions:
+        acfg = config_for_rule_version(ver)
+        alt[ver] = {}
+        for pid in {it.participant_id for it in items}:
+            for c in replay(logs[pid], acfg).cycles:
+                alt[ver][(pid, c.cycle_id)] = c
     rng = random.Random(seed)
     rng.shuffle(items)
     task_cache: dict[str, str] = {}
@@ -393,6 +403,11 @@ def make(zip_path: str, out_dir: str, seed: int, phases: list[str], cfg: dict,
             "state_available_after_s": round(c.end_t - c.start_t, 3),
             "close_reason": c.close_reason, "rule_version": c.rule_version, "config_hash": c.config_hash,
         })
+        for ver in compare_versions:
+            ac = alt[ver].get((it.participant_id, c.cycle_id))
+            rows[-1][f"sys_hs@{ver}"] = "" if ac is None else (ac.hs or "Unknown")
+            rows[-1][f"sys_ru@{ver}"] = "" if ac is None else ac.ru
+            rows[-1][f"sys_state@{ver}"] = "" if ac is None else ac.state
     with open(os.path.join(rdir, "index.html"), "w", encoding="utf-8") as f:
         f.write(f"<!doctype html><meta charset='utf-8'><title>評価項目一覧</title><style>{CSS}</style>"
                 f"<h1>評価項目一覧（{len(rows)} 件）</h1>"
@@ -413,7 +428,8 @@ def make(zip_path: str, out_dir: str, seed: int, phases: list[str], cfg: dict,
             "participants": len({r["participant_id"] for r in rows}), "rule_version": cfg["rule_version"],
             "export_rule_version": manifest.get("rule_version"),
             "config_hash": want, "config_mismatch_participants": sorted(mismatch),
-            "excluded_notes": [] if include_notes else ["loadtest"]}
+            "excluded_notes": [] if include_notes else ["loadtest"],
+            "compare_rule_versions": {v: config_for_rule_version(v)["rule_version"] for v in compare_versions}}
     with open(os.path.join(kdir, "manifest.json"), "w", encoding="utf-8") as f:
         json.dump(info, f, ensure_ascii=False, indent=2)
     return info
@@ -567,10 +583,14 @@ def _note(path: str, iid: str) -> str:
     return ""
 
 
-def score(dir_: str, label_paths: list[str], gold_path: Optional[str] = None) -> dict:
+def score(dir_: str, label_paths: list[str], gold_path: Optional[str] = None, system_version: str = "") -> dict:
+    """system_version：make の --compare-rule-version で並べた版の判定と比べる（省略時は make の設定の判定）。"""
     key = _read_key(dir_)
     raters = _read_raters(label_paths)
-    res: dict[str, Any] = {"items": len(key), "raters": list(raters)}
+    sfx = f"@{system_version}" if system_version else ""
+    if sfx and key and f"sys_ru{sfx}" not in next(iter(key.values())):
+        raise ValueError(f"key.csv に {system_version} の判定がありません（make で --compare-rule-version {system_version}）")
+    res: dict[str, Any] = {"items": len(key), "raters": list(raters), "system_rule_version": system_version or "make"}
     res["inter_rater"] = inter_rater(key, raters)
 
     # ---- 正解（合議の結果があればそれ。なければ全員一致の項目だけ）
@@ -589,7 +609,7 @@ def score(dir_: str, label_paths: list[str], gold_path: Optional[str] = None) ->
         res["gold"] = "unanimous_only"   # 合議の前の目安（本番の報告は --gold で合議の結果を渡す）
 
     # ---- システムとの一致
-    sys_col = {"HS": "sys_hs", "RU": "sys_ru"}
+    sys_col = {"HS": "sys_hs" + sfx, "RU": "sys_ru" + sfx}
     # RU は「支援表示で打ち切った項目を除いた結果」（not_truncated）も出す（打ち切ると RU が判定不能になりやすいため）
     res["truncated_items"] = sum(1 for r in key.values() if r["truncated_at_support"] == "True")
     for dim, labels in (("HS", HS_LABELS), ("RU", RU_LABELS)):
@@ -609,7 +629,7 @@ def score(dir_: str, label_paths: list[str], gold_path: Optional[str] = None) ->
     # 9状態の一致（正解の HS・RU がともに3値のどれかの項目）
     ids = [i for i in key if gold.get(i, {}).get("HS") in HS_LABELS and gold.get(i, {}).get("RU") in RU_LABELS]
     gs = [f"{gold[i]['HS'][0]}-{gold[i]['RU'][0]}" for i in ids]
-    ps = [key[i]["sys_state"] for i in ids]
+    ps = [key[i]["sys_state" + sfx] for i in ids]
     determined = [(g, p) for g, p in zip(gs, ps) if p != "Pending"]
     res["state9"] = {"n": len(ids),
                      "agreement": None if not ids else sum(g == p for g, p in zip(gs, ps)) / len(ids),
@@ -640,6 +660,8 @@ def main(argv=None) -> None:
     m.add_argument("--engine-config", help="判定エンジンの設定（本番と同じもの。省略時は既定）")
     m.add_argument("--tasks-dir", default=abspath("tasks"))
     m.add_argument("--include-loadtest", action="store_true")
+    m.add_argument("--compare-rule-version", default="",
+                   help="同じログを別の規則の版でも判定して key に並べる（例 v1.3。カンマ区切り）")
     m.add_argument("--allow-config-mismatch", action="store_true",
                    help="実験時と違う設定でも作る（規則を変えた再分析用。manifest に記録する）")
     d = sub.add_parser("disagree", help="評価者間の一致と、合議用の不一致一覧・gold_draft.csv を作る")
@@ -650,13 +672,16 @@ def main(argv=None) -> None:
     s.add_argument("--labels", nargs="+", required=True, help="評価者ごとの記入済み label_sheet（ファイル名が評価者名）")
     s.add_argument("--gold", help="合議で決めた正解（gold_draft.csv を埋めたもの）。省略時は全員一致の項目だけ（合議前の目安）")
     s.add_argument("--json", help="結果を JSON で保存する")
+    s.add_argument("--system-rule-version", default="",
+                   help="make の --compare-rule-version で並べた版の判定と比べる（例 v1.3）")
     a = ap.parse_args(argv)
     if a.cmd == "make":
         if os.path.exists(a.out) and os.listdir(a.out):
             ap.error(f"{a.out} は空ではありません（上書きしない）")
         cfg = load_config(a.engine_config) if a.engine_config else make_config()
         info = make(a.zip, a.out, a.seed, [x.strip() for x in a.phases.split(",") if x.strip()], cfg,
-                    a.tasks_dir, a.include_loadtest, a.allow_config_mismatch)
+                    a.tasks_dir, a.include_loadtest, a.allow_config_mismatch,
+                    [x.strip() for x in a.compare_rule_version.split(",") if x.strip()])
         print(json.dumps(info, ensure_ascii=False, indent=2))
         print(f"評価者には {os.path.join(a.out, 'for_raters')} だけを渡してください（_key は渡さない）。")
     elif a.cmd == "disagree":
@@ -664,7 +689,7 @@ def main(argv=None) -> None:
         print(json.dumps(res, ensure_ascii=False, indent=2))
         print(f"合議用の一覧: {os.path.join(res['out'], 'disagreements.html')}")
     else:
-        res = score(a.dir, a.labels, a.gold)
+        res = score(a.dir, a.labels, a.gold, a.system_rule_version)
         text = json.dumps(res, ensure_ascii=False, indent=2)
         if a.json:
             with open(a.json, "w", encoding="utf-8") as f:

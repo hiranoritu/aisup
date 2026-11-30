@@ -10,15 +10,15 @@ import json
 from typing import Any
 
 DEFAULT_CONFIG: dict[str, Any] = {
-    "rule_version": "v1.2-dev.2",
+    "rule_version": "v1.4-dev.1",
     "thresholds": {
         # RU（仕様 §4）
-        "D_active": 0.10,          # D >= これで Active の根拠
+        "D_active": 0.10,          # D（v1.4 では D_adapt）>= これで Active の根拠
         "S_dist": 0.10,            # 正規化構造差分 >= これ かつ構造変更ありで S=1
         "C_passive": 0.80,         # C >= これ かつ D < D_active で Passive
         "I_handtyped": 0.80,       # 手入力由来トークン比率
         "I_struct_sim_max": 0.70,  # AIコードとの構造類似度がこれ未満
-        "T_min": 2,                # Constructive 規則の T 下限
+        "T_min": 2,                # Constructive 規則の T（v1.4 では T_test）下限
         # 対応付け・由来追跡
         "map_min_overlap": 0.30,           # AIコードのトークンのうち学習者コードと一致する割合の下限
         "max_unknown_origin_ratio": 0.20,  # 由来不明トークンがこれを超えたら C/I は Unknown
@@ -49,7 +49,34 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "structure_analyzer_versions": {"tree-sitter": "0.27.0", "tree-sitter-c": "0.24.2"},
     # E の「修正」（§4）："content_changed"＝コードの中身が変わった編集だけ（v1.2-dev.2）／"any"＝すべての編集（v1.2-dev.1）
     "E_edit_rule": "content_changed",
+    # ---- v1.4（仕様 §4）。これらのキーがない設定は v1.3 の規則（v1.2-dev.2）として動く ----
+    # 規則 2・3 に使う変更率："D_adapt"＝組み込みのための変更を除く（v1.4）／"D"＝すべて（v1.3）
+    "D_rule": "D_adapt",
+    # 規則 1 の実行回数："T_test"＝コンパイルに成功して実際に動いた実行だけ（v1.4）／"T"＝すべての RUN（v1.3）
+    "T_rule": "T_test",
+    # E の「テスト」「再実行」「実行・確認」："executed"＝実際に動いた実行だけ（v1.4）／"any"＝すべての RUN（v1.3）
+    "E_run_rule": "executed",
 }
+
+# 規則の版ごとの設定。v1.3 は判定規則を変えていないので v1.2-dev.2 と同じ（config_hash も同じになる）。
+RULE_VERSION_ALIASES = {"v1.3": "v1.2-dev.2", "v1.4": "v1.4-dev.1"}
+_V14_ONLY_KEYS = ("D_rule", "T_rule", "E_run_rule")
+
+
+def config_for_rule_version(version: str, overrides: dict[str, Any] | None = None) -> dict[str, Any]:
+    """指定した規則の版の設定（仕様 v1.4 §10：v1.3 の規則でも同じログを再生できること）。"""
+    v = RULE_VERSION_ALIASES.get(version, version)
+    cfg = copy.deepcopy(DEFAULT_CONFIG)
+    if v == "v1.2-dev.2":
+        for k in _V14_ONLY_KEYS:
+            cfg.pop(k)
+        cfg["rule_version"] = v
+    elif v != DEFAULT_CONFIG["rule_version"]:
+        raise ValueError(f"unknown rule_version: {version}（使えるもの: v1.3, v1.4, "
+                         f"{', '.join(sorted(set(RULE_VERSION_ALIASES.values())))}）")
+    if overrides:
+        _deep_update(cfg, overrides)
+    return cfg
 
 
 def make_config(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
