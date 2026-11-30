@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass, field
+from typing import Optional
 
 PHASES = ("intro", "main", "post")
 
@@ -22,6 +23,7 @@ class Task:
     variation_seeds: list[str] = field(default_factory=list)
     placeholder: bool = False
     hidden_inputs: list[str] = field(default_factory=list)    # 公開しない採点用入力（期待出力は参照解の実行結果）
+    expected_minutes: Optional[int] = None                      # 想定所要時間（分）。時間配分の見積もり用で、動作には使わない
 
     def public(self) -> dict:
         """学習者に見せる部分（参照解・変形の種は出さない）。"""

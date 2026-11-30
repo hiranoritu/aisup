@@ -70,8 +70,8 @@ DEFAULT_SERVER_CONFIG: dict[str, Any] = {
         {"id": "envcheck", "kind": "envcheck", "time_limit_s": None},
         {"id": "intro", "kind": "tasks", "time_limit_s": 600, "tasks": ["intro_sum"]},
         {"id": "pretest", "kind": "test", "time_limit_s": 600, "instrument": "instruments/pretest.json"},
-        {"id": "main", "kind": "tasks", "time_limit_s": 2700, "tasks": ["main_swap", "main_minmax", "main_count"]},
-        {"id": "post", "kind": "tasks", "time_limit_s": 1500, "tasks": ["post_reverse", "post_divmod"]},
+        {"id": "main", "kind": "tasks", "time_limit_s": 2700, "tasks": ["main_swap", "main_minmax", "main_sumavg", "main_scale"]},
+        {"id": "post", "kind": "tasks", "time_limit_s": 1500, "tasks": ["post_reverse", "post_sign"]},
         {"id": "posttest", "kind": "test", "time_limit_s": 600, "instrument": "instruments/posttest.json"},
         {"id": "questionnaire", "kind": "questionnaire", "time_limit_s": 600,
          "instrument": "instruments/questionnaire.json"},
@@ -101,9 +101,8 @@ DEFAULT_SERVER_CONFIG: dict[str, Any] = {
     # phases を指定するとそのフェーズの課題中だけ表示する（省略時は常に表示）。
     "materials": [
         {"id": "howto", "title": "この学習環境の使い方", "file": "materials/howto.md"},
+        {"id": "array_function_review", "title": "配列と関数の復習", "file": "materials/array_function_review.md"},
         {"id": "pointer_basics", "title": "ポインタの基本", "file": "materials/pointer_basics.md",
-         "phases": ["main", "post"]},
-        {"id": "strings_pointers", "title": "文字列とポインタ", "file": "materials/strings_pointers.md",
          "phases": ["main", "post"]},
         {"id": "errors", "title": "エラーメッセージの読み方", "file": "materials/errors.md"},
     ],

@@ -1,29 +1,33 @@
 {
   "task_id": "intro_sum",
   "phase": "intro",
-  "title": "【導入】配列の合計",
-  "description": "整数 n と、続く n 個の整数を読み込み、その合計を表示するプログラムを完成させてください。\nこの課題は学習環境と AI チャットに慣れるための練習です。わからないことは AI に質問してかまいません。\n\n- 1 ≤ n ≤ 100\n\n入力例:\n```\n3\n1 2 3\n```\n出力例:\n```\n6\n```",
+  "expected_minutes": 8,
+  "title": "【練習】配列の合計と最大値を求める関数",
+  "description": "関数 `sum_array` と `max_array` を完成させてください。どちらも配列 a（要素数 n）を受け取り、\n`sum_array` は要素の合計を、`max_array` は要素の最大値を返します。\nこの課題は学習環境と AI チャットに慣れるための練習です。わからないことは AI に質問してかまいません。\n\n- 1 ≤ n ≤ 100、各要素は -1000 以上 1000 以下\n- 入力は「標準入力」欄に書いてから実行します\n\n入力例:\n```\n3\n1 2 3\n```\n出力例:\n```\nsum=6 max=3\n```",
   "concepts": [
     "配列",
-    "for文",
-    "scanf による入力"
+    "関数の引数と戻り値",
+    "配列を関数に渡す",
+    "for文"
   ],
   "target_functions": [
+    "sum_array",
+    "max_array",
     "main"
   ],
-  "starter_code": "#include <stdio.h>\n\nint main(void) {\n    int n;\n    int a[100];\n    /* ここに書く */\n    return 0;\n}\n",
-  "reference_solution": "#include <stdio.h>\n\nint main(void) {\n    int n;\n    int a[100];\n    int sum = 0;\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) {\n        scanf(\"%d\", &a[i]);\n        sum += a[i];\n    }\n    printf(\"%d\\n\", sum);\n    return 0;\n}\n",
+  "starter_code": "#include <stdio.h>\n\nint sum_array(int a[], int n) {\n    /* ここに書く */\n    return 0;\n}\n\nint max_array(int a[], int n) {\n    /* ここに書く */\n    return 0;\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    scanf(\"%d\", &n);\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    printf(\"sum=%d max=%d\\n\", sum_array(a, n), max_array(a, n));\n    return 0;\n}\n",
+  "reference_solution": "#include <stdio.h>\n\nint sum_array(int a[], int n) {\n    int sum = 0;\n    for (int i = 0; i < n; i++) {\n        sum += a[i];\n    }\n    return sum;\n}\n\nint max_array(int a[], int n) {\n    int max = a[0];\n    for (int i = 1; i < n; i++) {\n        if (a[i] > max) max = a[i];\n    }\n    return max;\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    printf(\"sum=%d max=%d\\n\", sum_array(a, n), max_array(a, n));\n    return 0;\n}\n",
   "sample_inputs": [
     "3\n1 2 3\n",
-    "1\n-5\n",
     "4\n10 -10 7 0\n"
   ],
-  "variation_seeds": [
-    "合計の代わりに平均（整数の割り算）を表示する"
-  ],
-  "placeholder": false,
   "hidden_inputs": [
-    "5\n-1 -2 -3 -4 -5\n",
-    "2\n1000 2000\n"
-  ]
+    "1\n-5\n",
+    "3\n-7 -3 -9\n",
+    "5\n2 4 6 8 10\n"
+  ],
+  "variation_seeds": [
+    "最小値を返す min_array(int a[], int n) を追加する"
+  ],
+  "placeholder": false
 }

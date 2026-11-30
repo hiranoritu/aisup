@@ -1,0 +1,35 @@
+{
+  "task_id": "main_sumavg",
+  "phase": "main",
+  "expected_minutes": 10,
+  "title": "主課題3：配列をポインタでたどって合計と平均を求める",
+  "description": "関数 `sum_ptr` を完成させてください。p が指す場所から始まる n 個の int の合計を返します。\n配列の要素は `p[i]` の添字ではなく、**ポインタを使って**（`p++` で進める、または `*(p + i)` で）たどってください。\nあわせて main で平均を求め、合計と平均（小数第 2 位まで）を表示します。\n\n- 1 ≤ n ≤ 100、各要素は -1000 以上 1000 以下\n\n入力例:\n```\n4\n1 2 3 4\n```\n出力例:\n```\nsum=10 avg=2.50\n```",
+  "concepts": [
+    "配列とポインタの関係",
+    "ポインタの加算 p + i と p++",
+    "間接参照 *",
+    "配列を関数に渡す（先頭のアドレス）"
+  ],
+  "target_functions": [
+    "sum_ptr",
+    "main"
+  ],
+  "starter_code": "#include <stdio.h>\n\n/* p から始まる n 個の int の合計を返す（ポインタでたどる） */\nint sum_ptr(const int *p, int n) {\n    /* ここに書く */\n    return 0;\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    scanf(\"%d\", &n);\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    int sum = sum_ptr(a, n);\n    double avg = 0; /* 平均を求める */\n    printf(\"sum=%d avg=%.2f\\n\", sum, avg);\n    return 0;\n}\n",
+  "reference_solution": "#include <stdio.h>\n\n/* p から始まる n 個の int の合計を返す（ポインタでたどる） */\nint sum_ptr(const int *p, int n) {\n    int sum = 0;\n    const int *end = p + n;\n    while (p < end) {\n        sum += *p;\n        p++;\n    }\n    return sum;\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    int sum = sum_ptr(a, n);\n    double avg = (double)sum / n;\n    printf(\"sum=%d avg=%.2f\\n\", sum, avg);\n    return 0;\n}\n",
+  "sample_inputs": [
+    "4\n1 2 3 4\n",
+    "3\n10 20 30\n"
+  ],
+  "hidden_inputs": [
+    "1\n-7\n",
+    "2\n3 4\n",
+    "2\n-3 4\n",
+    "4\n-1 -2 -3 -6\n",
+    "5\n1000 1000 1000 1000 999\n"
+  ],
+  "variation_seeds": [
+    "最大値へのポインタを返す const int *max_ptr(const int *p, int n)",
+    "正の要素だけの合計を返す sum_positive(const int *p, int n)"
+  ],
+  "placeholder": false
+}

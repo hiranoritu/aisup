@@ -564,7 +564,7 @@ def test_material_view_is_logged_with_version(tmp_path):
     app = make_app(tmp_path, Script())
     s = start(app, "adaptive")
     ids = [m["id"] for m in s.state()["materials"]]
-    assert ids == ["howto", "pointer_basics", "strings_pointers", "errors"]
+    assert ids == ["howto", "array_function_review", "pointer_basics", "errors"]
     cev(s, [{"type": "MATERIAL_VIEW", "payload": {"material_id": "pointer_basics", "action": "open"}},
                      {"type": "MATERIAL_VIEW", "payload": {"material_id": "pointer_basics", "action": "close"}}])
     ev = events_of(app, s, "MATERIAL_VIEW")

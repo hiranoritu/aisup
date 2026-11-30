@@ -17,6 +17,7 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
+from engine import pointer_ops
 from engine.core import Engine
 from engine.events import Event
 
@@ -259,6 +260,12 @@ class ParticipantSession:
         self.emit("TASK_START", {"phase": t.phase, "starter_code": t.starter_code, "title": t.title},
                   task_id=t.task_id)
 
+    def _emit_task_end(self, reason: str, passed: bool) -> None:
+        """TASK_END。課題終了時のコード（判定エンジンが再構成した全文）と、そのポインタ演算の有無を残す（分析用）。"""
+        code = self.engine.doc.text
+        self.emit("TASK_END", {"reason": reason, "passed": passed, "final_code": code, "final_code_hash": _h(code),
+                               "final_pointer_ops": pointer_ops.analyze(code)})
+
     def _end_phase(self, reason: str) -> None:
         """現在のフェーズを閉じて次へ（lock を持って呼ぶ）。最後なら SESSION_END。"""
         ph = self.phase()
@@ -268,7 +275,7 @@ class ParticipantSession:
             self.emit("SUPPORT_END", {"opportunity_id": self.support["opportunity_id"], "reason": "aborted",
                                       "by": "phase_" + reason})
         if self.task is not None:
-            self.emit("TASK_END", {"reason": reason, "passed": self.task_passed})
+            self._emit_task_end(reason, self.task_passed)
         self.emit("PHASE_END", {"phase": ph["id"], "reason": reason}, task_id="")
         nxt = self.phase_idx + 1
         if nxt >= len(self.app.phases):
@@ -290,7 +297,7 @@ class ParticipantSession:
                         self.emit("SUPPORT_END", {"opportunity_id": self.support["opportunity_id"], "reason": "aborted",
                                                   "by": "expired"})
                     if self.task is not None:
-                        self.emit("TASK_END", {"reason": "expired", "passed": self.task_passed})
+                        self._emit_task_end("expired", self.task_passed)
                     if ph is not None:
                         self.emit("PHASE_END", {"phase": ph["id"], "reason": "expired"}, task_id="")
                     self.emit("SESSION_EXPIRED", {"opened_t": self.opened_t}, task_id="")
@@ -340,7 +347,7 @@ class ParticipantSession:
             elif kind in ("test", "questionnaire"):
                 inst = self.app.instruments[ph["instrument"]]
                 st["instrument"] = {"title": inst.get("title", ""), "intro": inst.get("intro", ""),
-                                    "items": [{k: v for k, v in it.items() if k not in ("answer", "points")}
+                                    "items": [{k: v for k, v in it.items() if k not in ("answer", "points", "topic")}
                                               for it in inst["items"]],
                                     "answers": self.answers.get(ph["id"], {})}
             elif kind == "tasks":
@@ -428,7 +435,7 @@ class ParticipantSession:
                 self.emit("SUPPORT_END", {"opportunity_id": self.support["opportunity_id"], "reason": "aborted",
                                           "by": "admin_stop"})
             if self.task is not None:
-                self.emit("TASK_END", {"reason": "stopped", "passed": self.task_passed})
+                self._emit_task_end("stopped", self.task_passed)
             self.emit("PARTICIPANT_STOPPED", {"reason": reason}, task_id="")
 
     def force_next_phase(self) -> str:
@@ -545,6 +552,7 @@ class ParticipantSession:
             passed = bool(out.compile.get("ok")) and bool(results) and all(x["pass"] for x in results)
             # 判定用の完全な記録（非公開入力の出力も含む）はイベントに保存する
             self.emit("TASK_SUBMIT", {"code": code, "code_hash": _h(code), "passed": passed,
+                                      "pointer_ops": pointer_ops.analyze(code),
                                       "compile": out.compile, "results": results,
                                       "full": [{"stdin": j["stdin"], "stdout": r.get("stdout"), "exit_code": r.get("exit_code")}
                                                for j, r in zip(judge, out.runs)]})
@@ -558,7 +566,7 @@ class ParticipantSession:
             if self.support is not None:
                 raise BadRequest("support active")
             if self.task_pos + 1 < len(ph["tasks"]):
-                self.emit("TASK_END", {"reason": "completed", "passed": True})
+                self._emit_task_end("completed", True)
                 self._start_task(ph["tasks"][self.task_pos + 1])
             else:
                 self._end_phase("completed")

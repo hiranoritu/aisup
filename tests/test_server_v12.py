@@ -430,3 +430,17 @@ def test_export_counts_infeasible_reasons_by_group(tmp_path):
     for r in by:
         assert int(r["decided"]) == int(r["shown"]) + int(r["infeasible"])
     assert sum(int(r["count"]) for r in inf) == sum(int(r["infeasible"]) for r in by)
+
+
+# ---------------------------------------------------------------- ポインタ演算の記録（2026-12-01）
+def test_submit_and_task_end_record_pointer_ops(tmp_path):
+    app = make_app(tmp_path, Script(), sandbox=FakeSandbox())
+    s = start(app, "adaptive")
+    code = s.engine.doc.text
+    s.task_submit(code)
+    sub = events_of(app, s, "TASK_SUBMIT")[-1].payload
+    assert sub["pointer_ops"]["ok"] is True and "by_function" in sub["pointer_ops"]
+    s.task_next()
+    end = events_of(app, s, "TASK_END")[-1].payload
+    assert end["final_code"] == code and end["final_code_hash"] == sub["code_hash"]
+    assert end["final_pointer_ops"] == sub["pointer_ops"]

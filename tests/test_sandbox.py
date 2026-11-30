@@ -119,9 +119,23 @@ def _gen(responses):
     return SupportGenerator(FuncLLM(lambda role, msgs: next(it)), prompts, SB, cfg)
 
 
-def test_predict_regenerates_once_then_uses_execution_result():
+SWAP_REF = ("#include <stdio.h>\n\nvoid swap(int *a, int *b) {\n    int tmp = *a;\n    *a = *b;\n    *b = tmp;\n}\n\n"
+            "int main(void) {\n    int x, y;\n    if (scanf(\"%d %d\", &x, &y) != 2) return 1;\n    swap(&x, &y);\n"
+            "    printf(\"%d %d\\n\", x, y);\n    return 0;\n}\n")
+
+
+def _swap_task():
+    """生成→検証の試験用の課題（課題ファイルの中身が変わっても試験の意味が変わらないよう固定する）。"""
+    import dataclasses
     cfg = make_server_config()
-    task = load_tasks(abspath(cfg["tasks_dir"]), task_ids_from_phases(cfg["phases"]))[1]
+    t = next(t for t in load_tasks(abspath(cfg["tasks_dir"]), task_ids_from_phases(cfg["phases"]))
+             if t.task_id == "main_swap")
+    starter = SWAP_REF.replace("    int tmp = *a;\n    *a = *b;\n    *b = tmp;\n", "")
+    return dataclasses.replace(t, reference_solution=SWAP_REF, starter_code=starter)
+
+
+def test_predict_regenerates_once_then_uses_execution_result():
+    task = _swap_task()
     bad = json.dumps({"program": '#include <stdio.h>\nint main(void){int a; printf("%p\\n",(void*)&a);return 0;}',
                       "stdin": "", "question": "?", "distractors": ["1", "2", "3"]})
     good = json.dumps({"program": task.reference_solution, "stdin": "3 5\n", "question": "出力は？",
@@ -134,8 +148,7 @@ def test_predict_regenerates_once_then_uses_execution_result():
 
 
 def test_apply_variation_expected_from_reference_run():
-    cfg = make_server_config()
-    task = load_tasks(abspath(cfg["tasks_dir"]), task_ids_from_phases(cfg["phases"]))[1]
+    task = _swap_task()
     obj = json.dumps({"task": "t", "starter_code": task.starter_code, "reference_solution": task.reference_solution,
                       "tests": ["1 2\n", "7 -7\n"], "hint": "h"})
     g = _gen([obj]).generate("apply_variation", "o1", task, "r1", "```c\n" + task.reference_solution + "```")

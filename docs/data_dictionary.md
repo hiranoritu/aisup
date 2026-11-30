@@ -92,8 +92,24 @@
 | | results[] | list | 採点の入力ごとの {stdin, expected, actual, pass, public, timed_out, sanitizer}。public=false は非公開テスト | RQ2 |
 | | full[] | list | 参照解の実行結果（stdin, stdout, exit_code） | 再 |
 | | passed | bool | すべての入力に合格したか | RQ2, RQ3 |
+| | pointer_ops | object | 提出コードのポインタ演算の数（下の表）。主課題3でポインタで走査したかの確認に使います（判定・採点には使いません） | RQ2 |
 | TASK_END | reason | str | completed（合格して次へ）／ timeout ・ admin（フェーズの終了。PHASE_END の reason と同じ）／ stopped ／ expired | RQ2, RQ3 |
 | | passed | bool | 課題に合格していたか | RQ2, RQ3 |
+| | final_code / final_code_hash | str | 課題終了時のエディタの全文（判定エンジンが編集から再構成したもの）とハッシュ | RQ2 |
+| | final_pointer_ops | object | 課題終了時のコードのポインタ演算の数（下の表） | RQ2 |
+
+`pointer_ops` / `final_pointer_ops` の中身（`engine/pointer_ops.py`。Tree-sitter C の構文木から数えます。型は解析せず、ポインタ・配列として宣言された名前で判断します）：
+
+| 項目 | 型 | 意味 |
+|---|---|---|
+| ok / error | bool / str | 数えられたか。構文エラーなら ok=false（0 とはしません） |
+| uses_pointer_arith | bool | 下の 4 つのどれかが 1 以上 |
+| ptr_increment | int | ポインタ名の `++` / `--` |
+| ptr_compound | int | ポインタ名の `+=` / `-=` |
+| ptr_plus | int | ポインタ名・配列名と整数の `+` / `-`（`p + i` など） |
+| deref_of_sum | int | 和の間接参照 `*(p + i)` |
+| deref / subscript | int | 間接参照 `*x` と添字 `a[i]` の総数 |
+| by_function | object | 関数名ごとの同じ項目 |
 
 ## 5. 質問と AI の回答
 
@@ -185,7 +201,7 @@
 
 | イベント | 項目 | 型 | 意味 | 用途 |
 |---|---|---|---|---|
-| TEST_ANSWER | phase / item_id | str | pretest ／ posttest と設問 ID | RQ2 |
+| TEST_ANSWER | phase / item_id | str | pretest（A 版）／ posttest（B 版）と設問 ID。設問の区分（topic：指す値の追跡・値渡しと参照渡し・配列とポインタ・記述）は `instruments/*.json` にあります | RQ2 |
 | | answer | int / str / list | 回答（選択肢の番号、記述、コード）。設問が変わるたびに記録します（約 0.8 秒ごとの自動保存） | RQ2 |
 | QUESTIONNAIRE_ANSWER | phase / item_id / answer | — | 質問紙の回答（記録の仕方は TEST_ANSWER と同じ） | RQ3, 質 |
 
