@@ -34,6 +34,7 @@ from engine.events import dump_jsonl
 from engine.export import export
 
 from .analysis import build_tables
+from .timeline import build_timeline
 from .fake_llm import make_fake_llm
 from .llm import LLMClient, OpenAIClient
 from .prompts import load_prompt
@@ -724,6 +725,15 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, data, "application/zip",
                    {"Content-Disposition": f'attachment; filename="aisup_export_{int(time.time())}.zip"'})
 
+    def api_admin_timeline(self, q):
+        """参加者ごとの時系列（読み取り専用）。判定は保存済みイベントの再生で作り、保存済みの判定との一致も返す。"""
+        self._admin()
+        pid = (q.get("id") or [""])[0]
+        p = next((x for x in self.app.store.participants() if x["participant_id"] == pid), None)
+        if p is None:
+            raise BadRequest("unknown participant")
+        self._json(200, build_timeline(pid, p["group"], self.app.store.events(pid), self.app.engine_cfg))
+
     def api_admin_analysis(self, _q):
         self._admin()
         data = self.app.analysis_zip()
@@ -763,6 +773,7 @@ ROUTES = {
     ("GET", "/api/admin/participant"): Handler.api_admin_participant,
     ("GET", "/api/admin/export"): Handler.api_admin_export,
     ("GET", "/api/admin/analysis"): Handler.api_admin_analysis,
+    ("GET", "/api/admin/timeline"): Handler.api_admin_timeline,
     ("POST", "/api/admin/backup"): Handler.api_admin_backup,
 }
 

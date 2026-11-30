@@ -358,3 +358,6 @@
 | time_to_first_input_ms | 回答の画面を表示してから、その設問に最初に答えるまでのミリ秒 |
 | submitted | 提出して確定したか（False は時間切れ） |
 
+## 11. 時系列の閲覧（管理画面）
+
+管理画面の「時系列」は、上のイベントを時刻順に並べて表示するだけで、記録は増やしません。時系列に出さないイベントは CODE_SNAPSHOT・LLM_CALL・CLIENT_INFO・COPY_IN_EDITOR・TEST_ANSWER・QUESTIONNAIRE_ANSWER・PROMPT_FEATURES_SHADOW・PROMPT_FEATURES_REVISED です（分析用の表か zip のイベントログで見ます）。判定はログの再生で作り、保存済みの DECISION と一致するかを表示します。

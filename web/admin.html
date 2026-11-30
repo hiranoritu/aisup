@@ -22,6 +22,26 @@
   .meta { color: var(--muted); font-size: 13px; }
   .detail pre { max-height: 50vh; overflow: auto; background: var(--code-bg); padding: 8px; border-radius: 6px; font: 12px/1.4 var(--mono); }
   .url { font-family: var(--mono); font-size: 12px; }
+  /* 時系列（読み取り専用） */
+  .tl-grid { display: grid; grid-template-columns: 200px minmax(0, 1fr) 380px; gap: 12px; align-items: start; }
+  @media (max-width: 1000px) { .tl-grid { grid-template-columns: minmax(0, 1fr); } }
+  .tl-col { max-height: 75vh; overflow: auto; }
+  .tl-cyc { display: block; width: 100%; text-align: left; margin: 0 0 4px; padding: 4px 8px; font: 12px var(--mono); }
+  .tl-cyc.sel { outline: 2px solid var(--accent, #2b6cb0); }
+  .tl-item { border-left: 3px solid var(--line); padding: 4px 8px; margin: 0 0 4px; font-size: 13px; }
+  .tl-item .when { color: var(--muted); font: 11px var(--mono); margin-right: 6px; }
+  .tl-item .cyc { color: var(--muted); font: 11px var(--mono); margin-left: 6px; }
+  .tl-item pre { margin: 4px 0 0; white-space: pre-wrap; word-break: break-word; max-height: 12em; overflow: auto;
+    background: var(--code-bg); padding: 4px 6px; border-radius: 4px; font: 12px/1.4 var(--mono); }
+  .tl-item.k-question { border-color: #2b6cb0; } .tl-item.k-ai { border-color: #6b46c1; }
+  .tl-item.k-edit { border-color: #718096; } .tl-item.k-run { border-color: #2f855a; }
+  .tl-item.k-judge { border-color: #b7791f; background: #fffaf0; } .tl-item.k-support { border-color: #c53030; }
+  .tl-item.k-away, .tl-item.k-phase, .tl-item.k-task, .tl-item.k-material { border-color: #cbd5e0; color: var(--muted); }
+  .tl-item.insup { opacity: .75; }
+  .tl-item.hl { box-shadow: inset 0 0 0 2px #f6ad55; }
+  .tl-detail h3 { font-size: 14px; margin: 10px 0 4px; }
+  .tl-detail table { font-size: 12px; }
+  .ok { color: #2f855a; } .ng { color: #c53030; }
 </style>
 </head>
 <body>
@@ -87,6 +107,21 @@
             <th class="num">費用$</th><th class="num">疑い</th><th class="num">異常/エラー</th><th>URL</th><th></th></tr></thead>
           <tbody id="rows"></tbody>
         </table>
+      </div>
+    </div>
+
+    <div class="card" id="tl" hidden>
+      <div class="row" style="justify-content:space-between">
+        <h2 id="tl-title"></h2>
+        <div class="row"><span id="tl-check" class="meta"></span>
+          <label class="meta"><input type="checkbox" id="tl-only"> 選んだサイクルだけ表示</label>
+          <button id="tl-close" type="button">閉じる</button></div>
+      </div>
+      <p class="meta">読み取り専用。判定は保存済みのログを今の規則の版で再生した結果です。サイクルを選ぶと、特徴量・当てはまった規則・保留の理由を右に表示します。</p>
+      <div class="tl-grid">
+        <div class="tl-col" id="tl-cycles"></div>
+        <div class="tl-col" id="tl-items"></div>
+        <div class="tl-col tl-detail" id="tl-detail"><p class="meta">サイクルを選んでください。</p></div>
       </div>
     </div>
 

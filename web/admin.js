@@ -58,6 +58,7 @@ async function refresh() {
     tr.append(u);
     const ops = td("");
     ops.append(btn("判定", () => detail(p.participant_id)));
+    ops.append(" ", btn("時系列", () => timeline(p.participant_id)));
     if (p.status === "active") {
       ops.append(" ", btn("次のフェーズへ", () => confirmDo(`${p.participant_id} を次のフェーズへ強制的に進めます。`, () => post("/api/admin/force_next", { participant_id: p.participant_id }))));
       ops.append(" ", btn("停止", () => confirmDo(`${p.participant_id} の参加を停止します。元に戻せません。`, () => post("/api/admin/stop", { participant_id: p.participant_id, reason: "admin" }))));
@@ -97,6 +98,113 @@ async function detail(pid) {
   };
   $("detail-body").textContent = JSON.stringify(brief, null, 1);
 }
+
+// ------------------------------------------------------------------ 時系列（読み取り専用）
+function mk(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "text") e.textContent = v; else if (k === "class") e.className = v; else e.setAttribute(k, v);
+  }
+  kids.forEach((c) => e.append(c));
+  return e;
+}
+const fmt = (v) => (v === null || v === undefined ? "—" : typeof v === "object" ? JSON.stringify(v) : String(v));
+let TL = null;
+let tlSel = null;
+
+async function timeline(pid) {
+  try { TL = await (await api(`/api/admin/timeline?id=${encodeURIComponent(pid)}`)).json(); }
+  catch (e) { toast("読み込めません: " + e.message); return; }
+  tlSel = null;
+  $("tl").hidden = false;
+  $("tl-title").textContent = `${TL.participant_id}（${TL.group === "adaptive" ? "適応群" : "一律群"}）の時系列・${TL.rule_version}`;
+  const c = TL.consistency;
+  $("tl-check").textContent = c.matches ? `再生した判定は保存済みの判定と一致（介入判断 ${c.stored} 件）`
+    : `一致しません：保存 ${c.stored} 件・再生 ${c.replayed} 件・不一致 ${c.mismatches.length} 件`;
+  $("tl-check").className = c.matches ? "meta ok" : "meta ng";
+  const box = $("tl-cycles");
+  box.textContent = "";
+  box.append(mk("div", { class: "meta", text: `サイクル ${TL.cycles.length}` }));
+  for (const cy of TL.cycles) {
+    const b = mk("button", { type: "button", class: "tl-cyc", text: `${cy.cycle_id} ${cy.state}${cy.intervened ? " ●" : ""}` });
+    b.title = `${cy.task_id}・HS=${cy.hs}・RU=${cy.ru}`;
+    b.onclick = () => selectCycle(cy.cycle_id);
+    b.dataset.cycle = cy.cycle_id;
+    box.append(b);
+  }
+  if (TL.open_cycle) box.append(mk("div", { class: "meta", text: `開いているサイクル ${TL.open_cycle.cycle_id}（未確定）` }));
+  renderItems();
+  $("tl-detail").textContent = "";
+  $("tl-detail").append(mk("p", { class: "meta", text: "サイクルを選んでください。" }));
+  $("tl").scrollIntoView({ behavior: "smooth" });
+}
+
+function renderItems() {
+  const box = $("tl-items");
+  box.textContent = "";
+  const t0 = TL.items.length ? TL.items[0].t : 0;
+  const only = $("tl-only").checked && tlSel;
+  for (const it of TL.items) {
+    if (only && it.cycle_id !== tlSel) continue;
+    const s = Math.round(it.t - t0);
+    const div = mk("div", { class: `tl-item k-${it.kind}${it.in_support ? " insup" : ""}${tlSel && it.cycle_id === tlSel ? " hl" : ""}` });
+    div.append(mk("span", { class: "when", text: `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` }),
+      mk("span", { text: it.title }));
+    if (it.cycle_id) div.append(mk("span", { class: "cyc", text: it.cycle_id }));
+    if (it.detail) div.append(mk("pre", { text: it.detail }));
+    if (it.cycle_id) { div.style.cursor = "pointer"; div.onclick = () => selectCycle(it.cycle_id); }
+    box.append(div);
+  }
+}
+
+function kvTable(obj) {
+  const tb = mk("tbody");
+  for (const [k, v] of Object.entries(obj)) tb.append(mk("tr", {}, mk("th", { text: k }), mk("td", { text: fmt(v) })));
+  return mk("table", {}, tb);
+}
+
+function selectCycle(id) {
+  tlSel = id;
+  document.querySelectorAll(".tl-cyc").forEach((b) => b.classList.toggle("sel", b.dataset.cycle === id));
+  renderItems();
+  const first = document.querySelector("#tl-items .tl-item.hl");
+  if (first && !$("tl-only").checked) first.scrollIntoView({ block: "nearest" });
+  const cy = TL.cycles.find((c) => c.cycle_id === id);
+  const d = $("tl-detail");
+  d.textContent = "";
+  if (!cy) return;
+  d.append(mk("h3", { text: `${cy.cycle_id}：${cy.state}` }),
+    mk("div", { class: "meta", text: `${cy.task_id}・${cy.phase}・閉じた理由 ${cy.close_reason}${cy.intervened ? `・介入あり（${cy.support_types.join(", ")}）` : ""}` }));
+  if (cy.pending_reasons.length) {
+    d.append(mk("h3", { text: "保留（Pending）の理由" }));
+    const ul = mk("ul");
+    cy.pending_reasons.forEach((r) => ul.append(mk("li", { text: r })));
+    d.append(ul);
+  }
+  d.append(mk("h3", { text: `HS = ${fmt(cy.hs)}（${cy.hs_reason}${cy.hs_conflict ? "・h1 と競合" : ""}）` }));
+  const hs = mk("tbody");
+  cy.hs_rules.forEach((r) => hs.append(mk("tr", { class: r.reason === cy.hs_reason ? "pill on" : "" },
+    mk("td", { text: r.reason === cy.hs_reason ? "✓" : "" }), mk("td", { text: r.text }), mk("td", { text: "→ " + r.result }))));
+  d.append(mk("table", {}, hs));
+  if (cy.hs_features) d.append(kvTable(Object.fromEntries(["h1", "h2", "h3", "h4", "is_followup", "asks_about_answer", "off_task"]
+    .map((k) => [k, cy.hs_features[k]]))));
+  d.append(mk("h3", { text: `RU = ${cy.ru}（${cy.ru_reason_text}${cy.ru_basis.length ? "・根拠 " + cy.ru_basis.join("+") : ""}）` }));
+  const ru = mk("tbody");
+  ru.append(mk("tr", {}, mk("th", { text: "" }), mk("th", { text: "規則（上から順）" }), mk("th", { text: "このサイクルの値" })));
+  cy.ru_rules.forEach((r) => {
+    const mark = r.holds === true ? "✓" : r.holds === false ? "✗" : "？";
+    const used = cy.ru_reason.startsWith(r.rule);
+    ru.append(mk("tr", { class: used ? "pill on" : "" }, mk("td", { text: mark }), mk("td", { text: `${r.rule}: ${r.text} → ${r.result}` }),
+      mk("td", { text: Object.entries(r.values).map(([k, v]) => `${k}=${fmt(v)}`).join("  ") })));
+  });
+  d.append(mk("table", {}, ru), mk("div", { class: "meta", text: "✓ 当てはまる ✗ 当てはまらない ？ 特徴量が Unknown で決まらない。色つきの行が実際に使われた規則。" }));
+  if (cy.unknown_reasons.length) d.append(mk("h3", { text: "Unknown の特徴量" }), mk("div", { text: cy.unknown_reasons.join("、") }));
+  if (cy.review.length) d.append(mk("h3", { text: "人手確認の印" }), mk("div", { text: cy.review.join("、") }));
+  d.append(mk("h3", { text: "特徴量" }), kvTable(cy.features));
+}
+
+$("tl-close").addEventListener("click", () => { $("tl").hidden = true; TL = null; });
+$("tl-only").addEventListener("change", () => { if (TL) renderItems(); });
 
 $("login-form").addEventListener("submit", (e) => {
   e.preventDefault(); TOKEN = $("token").value.trim();
