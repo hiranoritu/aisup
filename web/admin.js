@@ -93,7 +93,10 @@ async function detail(pid) {
       D: c.features.D, S: c.features.S, C: c.features.C, T: c.features.T, E: c.features.E, I: c.features.I, Q: c.features.Q,
       away_s: c.features.away_s, blocked_pastes: c.features.blocked_pastes, contamination: c.features.contamination_suspected,
       intervened: c.intervened, support: c.support_types, unknown: c.unknown_reasons, review: c.review })),
-    decisions: d.decisions.map((x) => ({ id: x.opportunity_id, cycle: x.cycle_id, window: x.window_states, support: x.support_type, timing: x.timing, reason: x.reason })),
+    decisions: d.decisions.map((x) => ({ id: x.opportunity_id, cycle: x.cycle_id, rule: x.decision_rule,
+      cell: x.decision_cell, hs_now: x.hs_now, ru_prev: x.ru_prev, prev: x.prev_cycle_id, prev_cell: x.prev_cycle_cell,
+      window: x.window_states, outcome: x.outcome, support: x.support_type, shadow: x.shadow_support_type,
+      timing: x.timing, reason: x.reason })),
     open_cycle: d.open_cycle, anomalies: d.anomalies,
   };
   $("detail-body").textContent = JSON.stringify(brief, null, 1);

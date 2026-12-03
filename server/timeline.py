@@ -184,8 +184,18 @@ def timeline_items(evs: list[Event]) -> list[dict[str, Any]]:
             items.append(_item(e, "phase", ("フェーズ開始 " if t == "PHASE_START" else f"フェーズ終了（{p.get('reason')}） ") + str(p.get("phase"))))
         elif t == "DECISION":
             st = p.get("support_type") or "非介入"
-            items.append(_item(e, "judge", f"介入判断：{st}（{p.get('reason')}）",
-                               f"判定窓 {p.get('window_cycle_ids')} → {p.get('window_states')}", cycle_ref=p.get("cycle_id")))
+            if p.get("decision_rule") == "hs_now_ru_prev":
+                # v1.5：判定状態＝HS(n)×RU(n−1)。前回のサイクル状態は参考（判定には使わない）
+                detail = (f"判定状態 {p.get('decision_cell') or '—'}（HS(n)={p.get('hs_now')} × "
+                          f"RU({p.get('prev_cycle_id') or 'なし'})={p.get('ru_prev') or '—'}）"
+                          f"・前回のサイクル状態 {p.get('prev_cycle_cell') or '—'}・結果 {p.get('outcome')}")
+                if p.get("shadow_support_type"):
+                    detail += f"・適応群なら {p['shadow_support_type']}"
+                if p.get("infeasible_support_type"):
+                    detail += f"・{p['infeasible_support_type']} は条件を満たさず実施不能"
+            else:
+                detail = f"判定窓 {p.get('window_cycle_ids')} → {p.get('window_states')}"
+            items.append(_item(e, "judge", f"介入判断：{st}（{p.get('reason')}）", detail, cycle_ref=p.get("cycle_id")))
         elif t == "SUPPORT_SHOWN":
             pub = p.get("public") or {}
             items.append(_item(e, "support", f"支援を提示：{p.get('support_type')}（{p.get('timing')}）",
@@ -222,10 +232,14 @@ def timeline_items(evs: list[Event]) -> list[dict[str, Any]]:
 
 
 # ======================================================================== まとめ
+SERVER_ONLY = ("ru_finalize_ms",)
+
+
 def compare_decisions(eng: Engine, evs: list[Event]) -> dict[str, Any]:
     """再生した介入判断と、保存済みの DECISION イベントを比べる。"""
-    stored = [e.payload for e in evs if e.type == "DECISION"]
-    replayed = [d.to_dict() for d in eng.decisions]
+    # ru_finalize_ms はサーバが測った時間なので再生では出ない（比較から外す）
+    stored = [{k: v for k, v in e.payload.items() if k not in SERVER_ONLY} for e in evs if e.type == "DECISION"]
+    replayed = [{k: v for k, v in d.to_dict().items() if k not in SERVER_ONLY} for d in eng.decisions]
     mism = []
     for i in range(max(len(stored), len(replayed))):
         a = stored[i] if i < len(stored) else None

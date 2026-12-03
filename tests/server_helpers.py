@@ -10,7 +10,7 @@ from server.llm import FuncLLM
 from server.sandbox import RunOutcome
 from server.settings import make_server_config
 
-from builder import F, PROG_A, PROG_B, code_block
+from builder import F, OLD_RULE, PROG_A, PROG_B, code_block  # noqa: F401（OLD_RULE はテストから使う）
 
 
 class FakeSandbox:
@@ -73,13 +73,13 @@ class Script:
 
 
 def make_app(tmp_path, script: Script, sandbox=None, server_overrides: Optional[dict] = None,
-             clock=None) -> App:
+             clock=None, engine_cfg: Optional[dict] = None) -> App:
     # 実験の流れはテスト用に固定する（本番の phases を変えてもテストが壊れないように）
     base = {"llm_provider": "fake", "phases": TEST_PHASES, "allocation_file": None}
     cfg = make_server_config({**base, **(server_overrides or {})})
     kw = {} if clock is None else {"clock": clock}
-    app = App(cfg, str(tmp_path), llm=FuncLLM(script, "scripted"), sandbox=sandbox or FakeSandbox(),
-              admin_token="admintoken", **kw)
+    app = App(cfg, str(tmp_path), engine_cfg=engine_cfg, llm=FuncLLM(script, "scripted"),
+              sandbox=sandbox or FakeSandbox(), admin_token="admintoken", **kw)
     app.background = lambda fn: fn()      # 裏の処理（比較用の特徴抽出）をテストでは同期で行う
     return app
 

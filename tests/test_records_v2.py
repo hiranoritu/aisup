@@ -9,7 +9,7 @@ import pytest
 from engine.core import replay
 from server.app import normalize_usage
 from server.session import BadRequest, eligibility
-from server_helpers import (F, PC_INFO, QUALITY_ANSWERS, TEST_PHASES, FakeSandbox, Script, make_app, start,
+from server_helpers import (OLD_RULE, F, PC_INFO, QUALITY_ANSWERS, TEST_PHASES, FakeSandbox, Script, make_app, start,
                             to_phase)
 from test_server import active_cycle, events_of
 
@@ -148,7 +148,7 @@ def test_sandbox_times_and_versions_recorded(tmp_path):
 # ---------------------------------------------------------------- 8 書き換えた文面の質問特徴
 def _pa(tmp_path, mode):
     script = Script()
-    app = make_app(tmp_path, script)
+    app = make_app(tmp_path, script, engine_cfg=OLD_RULE)
     s = start(app, "adaptive")
     active_cycle(s, "q1", F(), script)
     active_cycle(s, "q2", F(), script)
@@ -195,7 +195,7 @@ def test_necessity_rating_not_asked_on_skip(tmp_path):
     from test_server import SELF_EXPLAIN, passive_cycle
     script = Script()
     script.support = lambda sysmsg, msgs: SELF_EXPLAIN
-    app = make_app(tmp_path, script)
+    app = make_app(tmp_path, script, engine_cfg=OLD_RULE)
     s = start(app, "adaptive")
     passive_cycle(s, "q1", F(h2=1), script)
     passive_cycle(s, "q2", F(h2=1), script)
@@ -213,7 +213,7 @@ def test_necessity_rating_rejects_bad_values(tmp_path):
     script.support = lambda sysmsg, msgs: SELF_EXPLAIN
     script.grade = lambda u: json.dumps({"criteria": [{"index": 0, "met": 1, "evidence": "a"},
                                                       {"index": 1, "met": 1, "evidence": "b"}], "feedback": ""})
-    app = make_app(tmp_path, script)
+    app = make_app(tmp_path, script, engine_cfg=OLD_RULE)
     s = start(app, "adaptive")
     passive_cycle(s, "q1", F(h2=1), script)
     passive_cycle(s, "q2", F(h2=1), script)

@@ -5,6 +5,8 @@
 エンジンは LLM・サンドボックス・時計に触れない。入力はイベントだけ。
 
 介入判断は PROMPT_FEATURES（送信された質問の LLM 特徴）を受けた時点で行う。
+v1.5 の規則（decision_rule="hs_now_ru_prev"）では、まず直前のサイクル n−1 を閉じて RU(n−1) を確定し、
+判定状態＝HS(n)×RU(n−1) で支援を選ぶ。v1.4 までの規則（"window2_cooldown"）は再生比較用に残す。
 サーバ側の流れ：
   PROMPT_DRAFT_SUBMIT を保存 → LLM で特徴抽出 → PROMPT_FEATURES を保存して ingest
   → 返った Decision に従い、pre_send なら AI 送信前に支援、post_response なら AI 回答表示後に支援。
@@ -18,7 +20,7 @@ from .document import OriginDoc, edit_origin
 from .events import Event, ordered
 from .hs import classify_hs, parse_prompt_features
 from .models import CycleResult, Decision, EditRec, OpenCycle, PromptRec, RunRec
-from .policy import PRE_SEND, choose
+from .policy import PRE_SEND, UNIFORM_SUPPORT, abbr, choose, choose_by_decision_state
 from .ru import code_hash, compute_ru
 from .structure import get_analyzer
 
@@ -46,7 +48,11 @@ class Engine:
         self._cycle_seq = 0
         self._opp_seq = 0
         self._support_active = False
-        self._cooldown_pending = False
+        self._cooldown_pending = False   # 旧規則（window2_cooldown）だけが使う
+        self._shown_by_task: dict[str, int] = {}   # v1.5：課題ごとの支援の提示回数（max_supports_per_task）
+        self.decision_rule = self.cfg["policy"].get("decision_rule", "window2_cooldown")
+        if self.decision_rule not in ("hs_now_ru_prev", "window2_cooldown"):
+            raise ValueError(f"unknown decision_rule: {self.decision_rule}")
         self._last_intervened_idx = -1   # self.cycles 内の添字（§13-2 案B 用）
         # v1.2：離脱・復帰直後の打鍵・エディタ内コピー
         self._away: Optional[tuple[str, float]] = None      # (page_id, 離脱開始の client_t[ms])
@@ -136,6 +142,8 @@ class Engine:
             self.open.prompts.append(rec)
             self.open.review.extend(review)
             self.open.event_ids.extend([draft.event_id, ev.event_id])
+            if self.decision_rule == "hs_now_ru_prev":
+                return self._decide_hs_ru(draft, ev.t, rec, followup=True)   # 判定機会なし（followup）として記録
             return None
 
         if self.open is not None:
@@ -143,6 +151,8 @@ class Engine:
         self._open_cycle(draft, rec)
         assert self.open is not None
         self.open.event_ids.append(ev.event_id)
+        if self.decision_rule == "hs_now_ru_prev":
+            return self._decide_hs_ru(draft, ev.t, rec, followup=False)
         return self._decide(draft, ev.t)
 
     def _on_prompt_sent(self, ev: Event, _s: bool):
@@ -350,6 +360,8 @@ class Engine:
     def _on_support_shown(self, ev: Event, _s: bool):
         self._support_active = True
         self._cooldown_pending = True
+        key = ev.task_id or self.task_id or ""
+        self._shown_by_task[key] = self._shown_by_task.get(key, 0) + 1
         if self.open is not None:
             self.open.intervened = True
             self.open.support_types.append(ev.payload.get("support_type", ""))
@@ -443,7 +455,69 @@ class Engine:
         history = {c.cycle_id: [h for h in scoped if h.end_t <= c.start_t] for c in usable}
         return usable[-2:], history
 
+    def _decide_hs_ru(self, draft: Event, t: float, rec: PromptRec, followup: bool) -> Decision:
+        """v1.5：判定状態＝HS(n)×RU(n−1)（仕様 v1.5 §5）。前回のサイクル状態が候補かどうかは使わない。"""
+        self._opp_seq += 1
+        oc = self.open
+        assert oc is not None
+        group = self.group or "unknown"
+        pol = self.cfg["policy"]
+        scoped = [c for c in self.cycles if c.phase == self.phase]     # 同じフェーズ（課題はまたいでよい）
+        prev = scoped[-1] if scoped else None
+        hs = classify_hs(rec.features, rec.parse_error)
+        base = dict(
+            opportunity_id=f"o{self._opp_seq}", prompt_event_id=draft.event_id, cycle_id=oc.cycle_id, t=t,
+            group=group, phase_name=self.phase or "", cooldown=False, window_cycle_ids=[], window_states=[],
+            candidate_cells=[], rule_version=self.rule_version, config_hash=self.cfg_hash,
+            decision_rule=self.decision_rule, task_id=draft.task_id,
+            prev_cycle_id=None if prev is None else prev.cycle_id,
+            hs_now=abbr(hs.label), ru_prev=None if prev is None else abbr(prev.ru),
+            prev_cycle_cell=None if prev is None else prev.state,
+        )
+        cap = pol.get("max_supports_per_task")
+        # 手順1：判定機会があるか（両群で同じ）
+        if followup:
+            not_eligible = "followup"
+        elif self.phase not in pol["support_enabled_phases"]:
+            not_eligible = "support_disabled_phase"
+        elif group not in ("adaptive", "uniform"):
+            not_eligible = "group_unset"
+        elif prev is None:
+            not_eligible = "first_in_phase"
+        elif prev.intervened:
+            not_eligible = "prev_intervened"
+        elif cap is not None and self._shown_by_task.get(draft.task_id, 0) >= cap:
+            not_eligible = "cap_reached"
+        else:
+            not_eligible = None
+        if prev is not None and not followup:
+            hs_feats = None if rec.features is None else {k: getattr(rec.features, k) for k in ("h1", "h2", "h3", "h4")}
+            off = None if rec.features is None else bool(rec.features.off_task)
+            cell, adaptive, why, infeasible = choose_by_decision_state(hs.label, hs_feats, off, prev, scoped, self.cfg)
+            base["decision_cell"] = cell
+        else:
+            adaptive, why, infeasible = None, "", None
+        if not_eligible is not None:
+            d = Decision(eligible=False, support_type=None, timing=None, reason=not_eligible,
+                         outcome="not_eligible", **base)
+        elif group == "uniform":
+            # 状態に関係なく毎回 Trace-and-Predict（回答後）。適応群なら選ばれた支援は shadow として記録だけする
+            d = Decision(eligible=True, support_type=UNIFORM_SUPPORT, timing="post_response", reason="uniform",
+                         outcome="support", shadow_support_type=adaptive, **base)
+        elif infeasible is not None:
+            d = Decision(eligible=True, support_type=None, timing=None, reason=why, outcome="infeasible",
+                         infeasible_support_type=infeasible, infeasible_reason="condition_unmet", **base)
+        elif adaptive is not None:
+            d = Decision(eligible=True, support_type=adaptive,
+                         timing="pre_send" if adaptive in PRE_SEND else "post_response",
+                         reason=why, outcome="support", **base)
+        else:
+            d = Decision(eligible=True, support_type=None, timing=None, reason=why, outcome="no_intervention", **base)
+        self.decisions.append(d)
+        return d
+
     def _decide(self, draft: Event, t: float) -> Decision:
+        """v1.4 までの規則（window2_cooldown）：介入していない直近2サイクルの窓＋クールダウン。再生比較用。"""
         self._opp_seq += 1
         oc = self.open
         assert oc is not None
@@ -454,6 +528,7 @@ class Engine:
             opportunity_id=f"o{self._opp_seq}", prompt_event_id=draft.event_id, cycle_id=oc.cycle_id, t=t,
             group=group, phase_name=self.phase or "", window_cycle_ids=[c.cycle_id for c in window],
             window_states=[c.state for c in window], rule_version=self.rule_version, config_hash=self.cfg_hash,
+            task_id=draft.task_id,
         )
         if not enabled:
             d = Decision(eligible=False, cooldown=False, support_type=None, timing=None,
@@ -473,6 +548,7 @@ class Engine:
             timing = None if support is None else ("pre_send" if support in PRE_SEND else "post_response")
             d = Decision(eligible=True, cooldown=False, support_type=support, timing=timing,
                          reason=why, candidate_cells=cells, **base)
+        d.outcome = "support" if d.support_type else ("no_intervention" if d.eligible else "not_eligible")
         self.decisions.append(d)
         return d
 

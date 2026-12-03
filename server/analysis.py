@@ -2,7 +2,7 @@
 
 - participants  1 行 = 参加者
 - cycles        1 行 = サイクル（判定エンジンの単位）
-- opportunities 1 行 = 介入の機会（新規質問の送信時点の介入判断）
+- opportunities 1 行 = 判定（質問の送信ごと。v1.5 では確認の質問も reason=followup として 1 行）
 - supports      1 行 = 提示した支援
 - tests         1 行 = 参加者 × 事前・事後テストの設問
 
@@ -17,7 +17,7 @@ from typing import Any, Callable, Optional
 
 from engine.core import Engine, replay
 from engine.events import Event
-from engine.export import _CYCLE_COLS, _DECISION_COLS
+from engine.export import _CYCLE_COLS, _DECISION_COLS, DECISION_REASONS
 
 TABLES = ("participants", "cycles", "opportunities", "supports", "tests")
 
@@ -145,7 +145,14 @@ def participant_row(p: dict[str, Any], evs: list[Event], eng: Engine, instrument
         row[f"questions_{ph}"] = sum(1 for e in drafts if phase_of_task.get(e.task_id) == ph)
     row["ai_errors"] = len(by_type["AI_ERROR"])
     decs = eng.decisions
-    row["opportunities_eligible"] = sum(1 for d in decs if d.eligible)
+    row["decision_rule"] = decs[0].decision_rule if decs else eng.decision_rule
+    row["new_questions"] = sum(1 for d in decs if d.reason != "followup")       # 新しい質問の数（判定の数）
+    row["opportunities_eligible"] = sum(1 for d in decs if d.eligible)            # 判定機会の数
+    row["interventions"] = len(by_type["SUPPORT_SHOWN"])                          # 介入数（提示した支援）
+    rc = Counter(d.reason for d in decs)
+    for r in DECISION_REASONS:
+        row[f"reason_{r}"] = rc.get(r, 0)
+    row["reason_other"] = sum(n for r, n in rc.items() if r not in DECISION_REASONS)
     row["supports_decided"] = sum(1 for d in decs if d.support_type)
     row["supports_shown"] = len(by_type["SUPPORT_SHOWN"])
     row["supports_infeasible"] = len(by_type["SUPPORT_INFEASIBLE"])
@@ -209,7 +216,8 @@ def cycle_rows(pid: str, group: str, eng: Engine) -> list[dict[str, Any]]:
     return out
 
 
-OPPORTUNITY_EXTRA = ["task_id", "shown", "infeasible_reason", "support_end_reason"]
+# final_outcome：判定時の outcome に、後から分かった実施不能（生成の失敗など）を反映したもの
+OPPORTUNITY_EXTRA = ["final_outcome", "shown", "infeasible_event_reason", "support_end_reason"]
 
 
 def opportunity_rows(pid: str, group: str, eng: Engine, evs: list[Event]) -> list[dict[str, Any]]:
@@ -217,14 +225,22 @@ def opportunity_rows(pid: str, group: str, eng: Engine, evs: list[Event]) -> lis
     shown = {e.payload.get("opportunity_id") for e in evs if e.type == "SUPPORT_SHOWN"}
     infeasible = {e.payload.get("opportunity_id"): e.payload.get("reason") for e in evs if e.type == "SUPPORT_INFEASIBLE"}
     ended = {e.payload.get("opportunity_id"): e.payload.get("reason") for e in evs if e.type == "SUPPORT_END"}
+    # RU(n−1) の確定にかかった時間はサーバが測って DECISION に記録したもの（再生では出ない）
+    fin_ms = {e.payload.get("prompt_event_id"): e.payload.get("ru_finalize_ms") for e in evs if e.type == "DECISION"}
     out = []
     for d in eng.decisions:
         x = d.to_dict()
         row = {"participant_id": pid, **{k: x[k] for k in _DECISION_COLS}}
         row["group"] = group
-        row.update({"task_id": task_of.get(d.prompt_event_id, ""), "shown": d.opportunity_id in shown,
-                    "infeasible_reason": infeasible.get(d.opportunity_id),
-                    "support_end_reason": ended.get(d.opportunity_id)})
+        row["task_id"] = row["task_id"] or task_of.get(d.prompt_event_id, "")
+        if row["ru_finalize_ms"] is None:
+            row["ru_finalize_ms"] = fin_ms.get(d.prompt_event_id)
+        oid = d.opportunity_id
+        final = d.outcome
+        if final == "support" and oid in infeasible and oid not in shown:
+            final = "infeasible"
+        row.update({"final_outcome": final, "shown": oid in shown,
+                    "infeasible_event_reason": infeasible.get(oid), "support_end_reason": ended.get(oid)})
         out.append(row)
     return out
 

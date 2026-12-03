@@ -132,3 +132,15 @@ class Log:
         self.paste_replace_all(prog, r)
         self.type_at("int *p = &a;", "\n    *p = *p + 10;\n    if (*p > 5) {\n        printf(\"big\\n\");\n    }")
         self.run("")
+
+
+def old_rule(overrides: Optional[dict] = None) -> dict:
+    """v1.4 までの介入判定（2サイクル窓＋クールダウン）の設定。旧規則に依存するテストで明示する（仕様 v1.5 §5）。"""
+    from engine.config import _deep_update, make_config
+    cfg = make_config({"policy": {"decision_rule": "window2_cooldown"}})
+    if overrides:
+        _deep_update(cfg, overrides)
+    return cfg
+
+
+OLD_RULE = old_rule()

@@ -1,7 +1,7 @@
 """判定エンジンの v1.2 対応（仕様 v1.2 §2, §10, §15.2）。"""
 from engine import make_config, replay
 
-from builder import PROG_A, F, Log, code_block
+from builder import PROG_A, F, Log, code_block, OLD_RULE, old_rule
 
 
 def edit(log, offset, delete_len, text, kind="typed", ct=None, page="p1", source=None):
@@ -27,7 +27,7 @@ def cycle_with(log, mid, feats=None):
 
 
 def test_version_bumped():
-    assert make_config()["rule_version"] == "v1.4-dev.1"
+    assert make_config()["rule_version"] == "v1.5-dev.1"
 
 
 def test_client_gap_makes_C_I_E_unknown_not_passive():
@@ -102,7 +102,7 @@ def test_paste_blocked_flag_only_does_not_change_decision():
         for _ in range(2):
             cycle_with(log, lambda lg: lg.add("PASTE_BLOCKED", {"length": 300, "via": "paste"}))
         log.ask("3", F(h2=1))
-        return replay(log.events, make_config({"policy": {"contamination_policy": policy}}))
+        return replay(log.events, old_rule({"policy": {"contamination_policy": policy}}))
     a = build("flag_only")
     assert all(c.features["contamination_suspected"] for c in a.cycles[:2])
     assert a.decisions[2].support_type == "self_explain"          # 案A：介入判断に使わない

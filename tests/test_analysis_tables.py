@@ -26,11 +26,11 @@ def run_participant(app, script, group, bg, pre, post, rate=True):
     s.save_answers(pre, final=True, timing={k: {"first_input_client_t": 2000 + i * 1000, "last_input_client_t": 2500 + i * 1000,
                                                 "changes": 1, "focus_ms": 400} for i, k in enumerate(pre)},
                    shown_client_t=1000, page_id="page1")
-    # 主課題：P-P を 2 回 → 3 回目で支援（適応群は自己説明、一律群は動作予測〔台本は自己説明と同じ形を返す〕）
+    # 主課題（v1.5 の判定）：q1 はフェーズ最初 → q2 で判定状態 A-P（HS(q2)=A × RU(q1)=P）→ 支援
+    # （適応群は自己説明、一律群は動作予測〔台本は自己説明と同じ形を返す〕）→ q3 は直前に介入したので判定機会なし
     passive_cycle(s, "q1", F(h2=1), script)
-    passive_cycle(s, "q2", F(h2=1), script)
-    script.features["q3"] = F(h2=1)
-    r = s.submit_prompt("q3")
+    script.features["q2"] = F(h2=1)
+    r = s.submit_prompt("q2")
     sup = r["state"]["support"]
     if sup is not None and sup["support_type"] == "self_explain":
         s.support_answer(sup["opportunity_id"], "p は a のアドレス、*p で値")
@@ -40,6 +40,7 @@ def run_participant(app, script, group, bg, pre, post, rate=True):
             s.support_end(sup["opportunity_id"], "completed", 0)
     elif sup is not None:
         s.support_end(sup["opportunity_id"], "skipped")
+    passive_cycle(s, "q3", F(h2=1), script)
     s.force_next_phase()                                   # 主課題 → 後続課題
     s.force_next_phase()                                   # 後続課題 → 事後テスト
     s.save_answers(post, final=True)
@@ -76,6 +77,16 @@ def test_tables_rows_and_units(tmp_path):
         assert [r["opportunity_id"] for r in opp] == [d["opportunity_id"] for d in dec]
         assert [r["support_type"] or None for r in opp] == [d["support_type"] for d in dec]
         assert all(r["task_id"] == "main_swap" for r in opp)
+        if s is s1:
+            assert [r["reason"] for r in opp] == ["first_in_phase", "candidate", "prev_intervened"]
+            assert opp[1]["final_outcome"] == "support" and opp[1]["shown"] is True
+        else:
+            # 一律群：状態に関係なく毎回（判定状態が Pending でも）。台本の支援は検証に通らず実施不能 → 介入していないので次も機会がある
+            assert [r["reason"] for r in opp] == ["first_in_phase", "uniform", "uniform"]
+            assert [r["final_outcome"] for r in opp[1:]] == ["infeasible", "infeasible"]
+        assert [r["decision_cell"] for r in opp] == [None, "A-P", "Pending"]
+        assert opp[1]["ru_finalize_ms"] is not None                     # サーバが測った値を DECISION から取る
+        assert opp[1]["shadow_support_type"] == (None if s is s1 else "self_explain")
 
 
 def test_participant_table_values(tmp_path):
@@ -95,6 +106,11 @@ def test_participant_table_values(tmp_path):
     assert a["main_swap_reached"] is True and a["main_swap_passed"] is False and a["main_minmax_reached"] is False
     assert a["main_end_reason"] == "admin" and a["questions_main"] == 3
     assert a["supports_shown"] == 1 and a["necessity_ratings_n"] == 1 and a["necessity_rating_mean"] == 2
+    # 判定の集計（v1.5）：新しい質問 3・判定機会 1・介入 1・理由別の件数
+    assert a["decision_rule"] == "hs_now_ru_prev" and a["new_questions"] == 3
+    assert a["opportunities_eligible"] == 1 and a["interventions"] == 1
+    assert (a["reason_first_in_phase"], a["reason_candidate"], a["reason_prev_intervened"], a["reason_uniform"]) == (1, 1, 1, 0)
+    assert u["reason_uniform"] == 2 and u["reason_other"] == 0 and u["interventions"] == 0
     assert "token" not in a and all(p["token"] not in json.dumps(a, ensure_ascii=False)
                                     for p in app.store.participants())
 

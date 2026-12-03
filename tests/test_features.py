@@ -5,7 +5,7 @@ from engine.hs import classify_hs, parse_prompt_features
 from engine.ru import compute_D
 from engine.structure import LexerApproxAnalyzer
 
-from builder import PROG_A, PROG_B, F, Log, code_block
+from builder import PROG_A, PROG_B, F, Log, code_block, OLD_RULE, old_rule
 
 
 # ---------- 字句解析：壊れたコードで止まらない（§10-4） ----------
@@ -130,7 +130,10 @@ def test_followup_merges_into_cycle_and_sets_Q():
     log.respond("a を指しています。", p2)
     log.ask("別の質問", F(h2=1))
     eng = replay(log.events)
-    assert len(eng.decisions) == 2          # 確認質問は介入機会にならない
+    # 確認質問は介入機会にならない（v1.5：判定機会なし followup として記録だけする）
+    assert [d.reason for d in eng.decisions[:2]] == ["first_in_phase", "followup"] and len(eng.decisions) == 3
+    assert eng.decisions[1].outcome == "not_eligible" and eng.decisions[1].cycle_id == "c1"
+    assert sum(d.reason != "followup" for d in eng.decisions) == 2
     c = eng.cycles[0]
     assert len(c.prompt_event_ids) == 2
     assert c.features["Q"] == 1
@@ -143,7 +146,7 @@ def test_low_confidence_new_question_treated_as_followup():
     log.ask("q", F(h2=1))
     log.ask("これは？", F(followup=0, conf=0.4))
     eng = replay(log.events)
-    assert len(eng.decisions) == 1
+    assert [d.reason for d in eng.decisions] == ["first_in_phase", "followup"]
     assert "followup_low_confidence" in eng.cycles[0].review
     assert len(eng.cycles[0].prompt_event_ids) == 2
 
@@ -256,7 +259,7 @@ def test_off_task_holds_adaptive():
     log.cycle_passive_adopt(F(h2=1, off=1))
     log.cycle_passive_adopt(F(h2=1), PROG_B)
     log.ask("3", F(h2=1))
-    d = replay(log.events).decisions[2]
+    d = replay(log.events, OLD_RULE).decisions[2]
     assert d.support_type is None and d.reason == "hold_off_task"
 
 

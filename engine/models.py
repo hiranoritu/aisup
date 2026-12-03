@@ -127,6 +127,19 @@ class Decision:
     candidate_cells: list[Optional[str]]
     rule_version: str
     config_hash: str
+    # ---- v1.5（仕様 v1.5 §5）：判定状態＝HS(n)×RU(n−1)。旧規則（window2_cooldown）でも outcome は埋める
+    decision_rule: str = "window2_cooldown"
+    task_id: str = ""
+    prev_cycle_id: Optional[str] = None      # 直前の完了サイクル n−1（同じフェーズ内）
+    hs_now: Optional[str] = None             # HS(n)：P|A|C|Unknown
+    ru_prev: Optional[str] = None            # RU(n−1)：P|A|C|Unknown
+    decision_cell: Optional[str] = None      # 判定状態（例 "P-A"）。どちらかが Unknown なら "Pending"
+    prev_cycle_cell: Optional[str] = None    # n−1 のサイクル状態（分析用。判定には使わない）
+    outcome: str = ""                        # support|no_intervention|not_eligible|infeasible
+    shadow_support_type: Optional[str] = None   # 一律群：適応群ならこの機会に選ばれた支援
+    infeasible_support_type: Optional[str] = None   # 条件付き支援の条件を満たさず実施不能にした支援
+    infeasible_reason: Optional[str] = None
+    ru_finalize_ms: Optional[float] = None   # RU(n−1) の確定にかかった時間（サーバが測る。再生では None）
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

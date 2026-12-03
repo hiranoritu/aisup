@@ -766,11 +766,24 @@ class ParticipantSession:
                                                      task, prev, text, draft.event_id))
         with self.lock:
             call_id = self._llm_call("features", a.prompts["features"].version, res)
+            t0 = time.perf_counter()
+            # ここでエンジンが直前のサイクル n−1 を閉じて RU(n−1) を確定し、判定する（v1.5）。
+            # Q の材料（追加の質問の特徴）は各質問の送信時に保存済みなので、ここで LLM を待つことはない
             self.emit("PROMPT_FEATURES", {"prompt_event_id": draft.event_id, "llm_call_id": call_id,
                                                **fpayload})
+            fin_ms = round((time.perf_counter() - t0) * 1000.0, 3)
             dec = self.last_decision if self.last_decision and self.last_decision["prompt_event_id"] == draft.event_id else None
             if dec is not None:
+                dec = dict(dec)
+                if dec.get("decision_rule") == "hs_now_ru_prev":
+                    dec["ru_finalize_ms"] = fin_ms       # サーバの計測値（再生では None。比較から外す）
                 self.emit("DECISION", dec)
+                if dec.get("outcome") == "infeasible" and dec.get("infeasible_support_type"):
+                    # 条件付き支援（P-A・C-A）の条件を満たさない：実施不能として記録（介入したサイクルには含めない）
+                    self.emit("SUPPORT_INFEASIBLE", {"opportunity_id": dec["opportunity_id"],
+                                                     "support_type": dec["infeasible_support_type"],
+                                                     "reason": dec.get("infeasible_reason") or "condition_unmet",
+                                                     "attempts": []})
             if dec and dec["support_type"] and dec["timing"] == "pre_send":
                 public, key = build_clarify(text, self.last_compile, self.last_run)
                 self.emit("SUPPORT_SHOWN", {"opportunity_id": dec["opportunity_id"],

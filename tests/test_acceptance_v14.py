@@ -5,7 +5,7 @@ from engine.config import config_for_rule_version, config_hash
 from builder import PROG_A, F, Log, code_block
 
 V13 = config_for_rule_version("v1.3")
-V14 = make_config()
+V14 = config_for_rule_version("v1.4")   # v1.5 では介入判定だけが変わる（RU の規則は v1.4 と同じ）
 
 # ---------------------------------------------------------------- 共通の部品
 STARTER_MAIN = """#include <stdio.h>
@@ -296,6 +296,12 @@ def test_v13_rule_version_reproduces_previous_config():
     assert config_for_rule_version("v1.2-dev.2") == V13
     assert config_for_rule_version("v1.4") == V14
     assert V14["rule_version"] == "v1.4-dev.1"
+    assert config_hash(V14) == "1e4830b6240290fe"     # v1.5 にする前の既定設定のハッシュ
+    v15 = config_for_rule_version("v1.5")
+    assert v15 == make_config() and v15["policy"]["decision_rule"] == "hs_now_ru_prev"
+    # サイクル状態の規則は v1.4 と同じ（違うのは介入判定の設定だけ）
+    strip = lambda c: {k: v for k, v in c.items() if k not in ("rule_version", "policy", "ru_finalize_timeout_ms")}
+    assert strip(v15) == strip(V14)
 
 
 def test_same_log_replays_under_both_rule_versions():

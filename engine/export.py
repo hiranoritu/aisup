@@ -16,11 +16,20 @@ _CYCLE_COLS = [
     "response_latency", "response_latency_per_100chars", "response_latency_reason",
     "unknown_reasons", "review", "prompt_event_ids", "rule_version", "config_hash",
 ]
+# 判定ごとの表（v1.5：新しい質問の送信ごとに 1 行。確認の質問は reason=followup）。
+# 後半の window_* ・cooldown・candidate_cells は v1.4 までの規則（window2_cooldown）で再生したときだけ埋まる
 _DECISION_COLS = [
-    "opportunity_id", "prompt_event_id", "cycle_id", "t", "group", "phase_name", "eligible", "cooldown",
-    "window_cycle_ids", "window_states", "candidate_cells", "support_type", "timing", "reason",
+    "opportunity_id", "prompt_event_id", "decision_rule", "group", "phase_name", "task_id", "cycle_id", "t",
+    "prev_cycle_id", "hs_now", "ru_prev", "decision_cell", "prev_cycle_cell", "outcome", "reason",
+    "support_type", "timing", "shadow_support_type", "infeasible_support_type", "infeasible_reason",
+    "ru_finalize_ms", "eligible", "cooldown", "window_cycle_ids", "window_states", "candidate_cells",
     "rule_version", "config_hash",
 ]
+# 判定機会の有無と理由（仕様 v1.5 §5。参加者ごとの理由別の件数の列）
+DECISION_REASONS = (
+    "followup", "support_disabled_phase", "group_unset", "first_in_phase", "prev_intervened", "cap_reached",
+    "pending_hs", "pending_ru", "off_task", "contamination", "non_candidate", "candidate", "uniform",
+)
 
 
 def _cell(v):

@@ -10,7 +10,7 @@ import json
 from typing import Any
 
 DEFAULT_CONFIG: dict[str, Any] = {
-    "rule_version": "v1.4-dev.1",
+    "rule_version": "v1.5-dev.1",
     "thresholds": {
         # RU（仕様 §4）
         "D_active": 0.10,          # D（v1.4 では D_adapt）>= これで Active の根拠
@@ -42,7 +42,17 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "support_enabled_phases": ["main"],
         # §13-9: "flag_only"（案A：記録のみ）/ "hold"（案B：疑いのあるサイクルは学習目標外として適応群の介入を保留）
         "contamination_policy": "flag_only",
+        # v1.5（2026-12-03）：介入判定の規則
+        #   "hs_now_ru_prev"  ：判定状態＝HS(質問 n)×RU(直前の完了サイクル n−1)（v1.5。本番はこれだけ）
+        #   "window2_cooldown"：介入していない直近2サイクルの窓＋クールダウン（v1.4 までの規則。再生比較用）
+        "decision_rule": "hs_now_ru_prev",
+        # 1課題あたりの支援の提示回数（SUPPORT_SHOWN）の上限。None＝無効。両群に同じ上限をかける。予備実験の後に決める
+        "max_supports_per_task": None,
     },
+    # v1.5：RU(n−1) の確定にかける時間の上限（ミリ秒。仮の値）。送信は止めない。
+    # 今の構造では送信時に LLM を待たない（Q の材料は追加の質問の送信時に保存済み）ため、実際の待ちは生じない。
+    # 確定にかかった時間（ru_finalize_ms）はサーバが測って DECISION に記録する。
+    "ru_finalize_timeout_ms": 3000,
     # 本番は "tree_sitter_c"。"lexer_approx" は開発用の近似（仕様外）。
     "structure_analyzer": "tree_sitter_c",
     # Tree-sitter 本体と C 文法の版（requirements.txt と一致させる。違う版が入っていると判定エンジンが起動しない）
@@ -59,7 +69,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
 }
 
 # 規則の版ごとの設定。v1.3 は判定規則を変えていないので v1.2-dev.2 と同じ（config_hash も同じになる）。
-RULE_VERSION_ALIASES = {"v1.3": "v1.2-dev.2", "v1.4": "v1.4-dev.1"}
+RULE_VERSION_ALIASES = {"v1.3": "v1.2-dev.2", "v1.4": "v1.4-dev.1", "v1.5": "v1.5-dev.1"}
 _V14_ONLY_KEYS = ("D_rule", "T_rule", "E_run_rule")
 
 
@@ -67,10 +77,16 @@ def config_for_rule_version(version: str, overrides: dict[str, Any] | None = Non
     """指定した規則の版の設定（仕様 v1.4 §10：v1.3 の規則でも同じログを再生できること）。"""
     v = RULE_VERSION_ALIASES.get(version, version)
     cfg = copy.deepcopy(DEFAULT_CONFIG)
-    if v == "v1.2-dev.2":
-        for k in _V14_ONLY_KEYS:
-            cfg.pop(k)
+    if v in ("v1.2-dev.2", "v1.4-dev.1"):
+        # v1.4 までの介入判定（2サイクル窓＋クールダウン）。サイクル状態の規則は v1.5 でも v1.4 と同じ。
+        # decision_rule のない設定は "window2_cooldown" として動く（v1.4 までの設定と config_hash が一致する）
+        cfg["policy"].pop("decision_rule")
+        cfg["policy"].pop("max_supports_per_task")
+        cfg.pop("ru_finalize_timeout_ms")
         cfg["rule_version"] = v
+        if v == "v1.2-dev.2":
+            for k in _V14_ONLY_KEYS:
+                cfg.pop(k)
     elif v != DEFAULT_CONFIG["rule_version"]:
         raise ValueError(f"unknown rule_version: {version}（使えるもの: v1.3, v1.4, "
                          f"{', '.join(sorted(set(RULE_VERSION_ALIASES.values())))}）")

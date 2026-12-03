@@ -3,9 +3,16 @@
     python -m server.compare_rules --zip export.zip [--versions v1.3,v1.4] [--csv changed.csv]
     python -m server.compare_rules --sqlite data/events.sqlite3
     python -m server.compare_rules --jsonl examples/sample_events.jsonl
+    python -m server.compare_rules --zip export.zip --decision-rules     # v1.5：介入判定の規則の比較
 
 LLM は呼ばない（保存済みの特徴抽出の結果で再生する）。サイクルの区切りは規則の版に依存しないので、cycle_id で対応づける。
 介入判断（decisions）は「その版の規則ならどうしたか」を再計算したもの。実際に出た支援はログのとおり。
+
+--decision-rules（仕様 v1.5 §5）：同じログを介入判定の 2 つの規則（hs_now_ru_prev／window2_cooldown）で再生し、
+参加者ごと・全体の介入回数（支援を選んだ回数）と支援の種類を出す。サイクル状態の規則は同じ。
+注意：ログに残っている支援の提示（SUPPORT_SHOWN）は実際の規則で出たもので、どちらの再生でも「介入したサイクル」は
+ログのとおりになる（別の規則なら出ていたはずの支援の影響は再現できない）。比べられるのは「同じ行動列に対して各規則が
+どの機会に何を選ぶか」まで。
 """
 from __future__ import annotations
 
@@ -17,7 +24,7 @@ import sqlite3
 from collections import Counter
 from typing import Any, Iterable
 
-from engine.config import config_for_rule_version
+from engine.config import config_for_rule_version, make_config
 from engine.core import replay
 from engine.events import Event, load_jsonl
 
@@ -62,6 +69,36 @@ def compare(sources: dict[str, list[Event]], versions: tuple[str, str] = ("v1.3"
         "decisions": n_dec, "decisions_with_different_support": n_dec_changed,
         "changed": changed,
     }
+
+
+DECISION_RULES = ("hs_now_ru_prev", "window2_cooldown")
+
+
+def _decision_summary(decs) -> dict[str, Any]:
+    return {
+        "new_questions": sum(1 for d in decs if d.reason != "followup"),
+        "opportunities": sum(1 for d in decs if d.eligible),
+        "interventions": sum(1 for d in decs if d.support_type),
+        "support_types": dict(Counter(d.support_type for d in decs if d.support_type).most_common()),
+        "reasons": dict(Counter(d.reason for d in decs).most_common()),
+    }
+
+
+def compare_decision_rules(sources: dict[str, list[Event]],
+                           rules: tuple[str, str] = DECISION_RULES) -> dict[str, Any]:
+    """同じログを介入判定の 2 つの規則で再生し、介入回数と支援の種類を比べる（v1.5 §5）。"""
+    per: list[dict[str, Any]] = []
+    total: dict[str, list] = {r: [] for r in rules}
+    for label, evs in sources.items():
+        row: dict[str, Any] = {"source": label, "participant_id": evs[0].participant_id if evs else ""}
+        for r in rules:
+            eng = replay(evs, make_config({"policy": {"decision_rule": r}}))
+            row["group"] = eng.group
+            row[r] = _decision_summary(eng.decisions)
+            total[r].extend(eng.decisions)
+        per.append(row)
+    return {"rules": list(rules), "sources": len(sources),
+            "total": {r: _decision_summary(total[r]) for r in rules}, "per_source": per}
 
 
 def from_sqlite(path: str, include_loadtest: bool = False) -> dict[str, list[Event]]:
@@ -111,6 +148,8 @@ def main(argv=None) -> None:
     ap.add_argument("--versions", default="v1.3,v1.4")
     ap.add_argument("--include-loadtest", action="store_true")
     ap.add_argument("--csv", help="変わったサイクルを CSV に保存する")
+    ap.add_argument("--decision-rules", action="store_true",
+                    help="介入判定の規則（hs_now_ru_prev と window2_cooldown）で介入回数と支援の種類を比べる")
     a = ap.parse_args(argv)
     src: dict[str, list[Event]] = {}
     if a.zip:
@@ -121,6 +160,19 @@ def main(argv=None) -> None:
         src.update(from_jsonl(a.jsonl))
     if not src:
         ap.error("--zip / --sqlite / --jsonl のどれかを指定してください")
+    if a.decision_rules:
+        res_d = compare_decision_rules(src)
+        if a.csv:
+            write_csv(a.csv, [{"source": r["source"], "participant_id": r["participant_id"], "group": r["group"],
+                               **{f"{k}_{x}": json.dumps(r[k][x], ensure_ascii=False) if isinstance(r[k][x], dict)
+                                  else r[k][x] for k in res_d["rules"] for x in r[k]}}
+                              for r in res_d["per_source"]])
+        print(json.dumps({k: v for k, v in res_d.items() if k != "per_source"}, ensure_ascii=False, indent=2))
+        for r in res_d["per_source"]:
+            print(f"  {r['source']}（{r['group']}）: " + " / ".join(
+                f"{k} 介入 {r[k]['interventions']}・機会 {r[k]['opportunities']} {r[k]['support_types']}"
+                for k in res_d["rules"]))
+        return
     vs = tuple(v.strip() for v in a.versions.split(","))
     if len(vs) != 2:
         ap.error("--versions は2つ（例 v1.3,v1.4）")

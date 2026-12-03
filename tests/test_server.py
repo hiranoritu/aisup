@@ -21,7 +21,7 @@ from server.llm import FuncLLM
 from server.session import BadRequest
 from server.settings import make_server_config
 
-from server_helpers import (F, PC_INFO, PROG_A, QUALITY_ANSWERS, Clock, FakeSandbox, Script, cev, close_cycle, code_block, make_app,
+from server_helpers import (OLD_RULE, F, PC_INFO, PROG_A, QUALITY_ANSWERS, Clock, FakeSandbox, Script, cev, close_cycle, code_block, make_app,
                             paste_from_response, start, to_phase, type_at)
 
 SELF_EXPLAIN = json.dumps({"lines": [4, 5], "question": "4〜5行目の役割を説明してください。",
@@ -163,7 +163,7 @@ def test_llm_calls_are_logged_with_prompt_version(tmp_path):
 # ---------------------------------------------------------------- 介入フロー
 def test_PA_pre_send_before_ai(tmp_path):
     script = Script()
-    app = make_app(tmp_path, script)
+    app = make_app(tmp_path, script, engine_cfg=OLD_RULE)
     s = start(app, "adaptive")
     active_cycle(s, "q1", F(), script)       # HS=Passive（原文）, RU=Active → P-A 候補
     active_cycle(s, "q2", F(), script)
@@ -194,7 +194,7 @@ def test_AP_self_explain_post_response_and_grading(tmp_path):
     script.support = lambda sysmsg, msgs: SELF_EXPLAIN
     script.grade = lambda u: json.dumps({"criteria": [{"index": 0, "met": 1, "evidence": "アドレス"},
                                                       {"index": 1, "met": 1, "evidence": "値"}], "feedback": ""})
-    app = make_app(tmp_path, script)
+    app = make_app(tmp_path, script, engine_cfg=OLD_RULE)
     s = start(app, "adaptive")
     passive_cycle(s, "q1", F(h2=1), script)
     passive_cycle(s, "q2", F(h2=1), script)
@@ -242,7 +242,7 @@ def test_wrong_answer_hint_retry_then_done(tmp_path):
     script.support = lambda sysmsg, msgs: SELF_EXPLAIN
     script.grade = lambda u: json.dumps({"criteria": [{"index": 0, "met": 0, "evidence": ""},
                                                       {"index": 1, "met": 1, "evidence": "値"}], "feedback": "アドレスは？"})
-    app = make_app(tmp_path, script)
+    app = make_app(tmp_path, script, engine_cfg=OLD_RULE)
     s = start(app, "adaptive")
     passive_cycle(s, "q1", F(h2=1), script)
     passive_cycle(s, "q2", F(h2=1), script)
@@ -269,7 +269,7 @@ def test_wrong_answer_hint_retry_then_done(tmp_path):
 def test_generation_failure_is_infeasible_without_cooldown(tmp_path):
     script = Script()
     script.support = lambda sysmsg, msgs: "これはJSONではない"
-    app = make_app(tmp_path, script)
+    app = make_app(tmp_path, script, engine_cfg=OLD_RULE)
     s = start(app, "adaptive")
     passive_cycle(s, "q1", F(h2=1), script)
     passive_cycle(s, "q2", F(h2=1), script)
@@ -311,7 +311,7 @@ def test_uniform_trace_predict_answer_from_execution(tmp_path):
         "program": PROG_A, "stdin": "", "question": "何が出力されますか", "expected_output": "999",
         "distractors": ["0", "3", "&a", "999"], "hint": "p は何を指す？"})
     sb = FakeSandbox({"": "3\n"})
-    app = make_app(tmp_path, script, sandbox=sb)
+    app = make_app(tmp_path, script, engine_cfg=OLD_RULE, sandbox=sb)
     s = start(app, "uniform")
     passive_cycle(s, "q1", F(h2=1), script)
     passive_cycle(s, "q2", F(h2=1), script)
@@ -337,7 +337,7 @@ def test_support_run_is_in_support_and_excluded_from_T(tmp_path):
         "task": "rotate を作る", "starter_code": PROG_A, "reference_solution": PROG_A, "tests": ["1 2 3\n"],
         "hint": "h"}) if "条件変更" in sysmsg else json.dumps({
         "program": PROG_A, "stdin": "", "question": "出力は？", "distractors": ["1", "2"], "hint": "h"})
-    app = make_app(tmp_path, script, sandbox=FakeSandbox({"": "3\n"}))
+    app = make_app(tmp_path, script, engine_cfg=OLD_RULE, sandbox=FakeSandbox({"": "3\n"}))
     s = start(app, "adaptive")
     passive_cycle(s, "q1", F(h3=1), script)
     passive_cycle(s, "q2", F(h3=1), script)
@@ -360,7 +360,7 @@ def test_apply_variation_support_run_and_grading(tmp_path):
         "task": "合計も表示する", "starter_code": PROG_A, "reference_solution": PROG_A + "\n", "tests": ["1\n", "2\n"],
         "hint": "h"})
     sb = FakeSandbox({"1\n": "A\n", "2\n": "B\n"})
-    app = make_app(tmp_path, script, sandbox=sb)
+    app = make_app(tmp_path, script, engine_cfg=OLD_RULE, sandbox=sb)
     s = start(app, "adaptive")
     # C-A 候補：HS=Constructive（h4）, RU=Active（D）, E=0（h3 の仮説なし・入力1種類）
     script.features.clear()
@@ -386,7 +386,7 @@ def test_support_timeout_closes(tmp_path):
     script = Script()
     script.support = lambda sysmsg, msgs: SELF_EXPLAIN
     clock = Clock()
-    app = make_app(tmp_path, script, clock=clock)
+    app = make_app(tmp_path, script, engine_cfg=OLD_RULE, clock=clock)
     s = start(app, "adaptive")
     passive_cycle(s, "q1", F(h2=1), script)
     passive_cycle(s, "q2", F(h2=1), script)
@@ -401,7 +401,7 @@ def test_support_timeout_closes(tmp_path):
 def test_skip_respects_setting(tmp_path):
     script = Script()
     script.support = lambda sysmsg, msgs: SELF_EXPLAIN
-    app = make_app(tmp_path, script, server_overrides={"support": {"allow_skip": False}})
+    app = make_app(tmp_path, script, engine_cfg=OLD_RULE, server_overrides={"support": {"allow_skip": False}})
     s = start(app, "adaptive")
     passive_cycle(s, "q1", F(h2=1), script)
     passive_cycle(s, "q2", F(h2=1), script)
@@ -414,7 +414,7 @@ def test_skip_respects_setting(tmp_path):
 def test_force_next_phase_aborts_support_and_session_completes(tmp_path):
     script = Script()
     script.support = lambda sysmsg, msgs: SELF_EXPLAIN
-    app = make_app(tmp_path, script)
+    app = make_app(tmp_path, script, engine_cfg=OLD_RULE)
     s = start(app, "adaptive")
     passive_cycle(s, "q1", F(h2=1), script)
     passive_cycle(s, "q2", F(h2=1), script)
@@ -448,7 +448,7 @@ def test_post_phase_has_no_support(tmp_path):
 def test_restart_restores_state_and_replay_matches_without_llm(tmp_path):
     script = Script()
     script.support = lambda sysmsg, msgs: SELF_EXPLAIN
-    app = make_app(tmp_path, script)
+    app = make_app(tmp_path, script, engine_cfg=OLD_RULE)
     s = start(app, "adaptive")
     passive_cycle(s, "q1", F(h2=1), script)
     passive_cycle(s, "q2", F(h2=1), script)
@@ -461,7 +461,7 @@ def test_restart_restores_state_and_replay_matches_without_llm(tmp_path):
     def no_llm(role, messages):
         raise AssertionError("LLM must not be called on restore/replay")
     cfg = app.server_cfg
-    app2 = App(cfg, str(tmp_path), llm=FuncLLM(no_llm), sandbox=FakeSandbox(), admin_token="t")
+    app2 = App(cfg, str(tmp_path), engine_cfg=OLD_RULE, llm=FuncLLM(no_llm), sandbox=FakeSandbox(), admin_token="t")
     s2 = app2.session(s.pid)
     after = s2.state()
     for k in ("task", "code", "chat", "version"):
