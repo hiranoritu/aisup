@@ -1,13 +1,15 @@
-# 生成AI利用 C プログラミング学習支援システム（仕様 v1.4 準拠・開発版）
+# 生成AI利用 C プログラミング学習支援システム（仕様 v1.5 準拠・開発版）
 
 ログから HS×RU の状態を判定して介入を決める**判定エンジン**（`engine/`）と、遠隔・完全非同期で実験を行う**学習環境**（`server/`, `web/`）。
-仕様の正は `docs/spec_v1.4.md`（v1.1・v1.2 は履歴。v1.3 は v1.4 に含まれる）。Python 3.10 以上。サーバは標準ライブラリのみで、依存は `tree-sitter` / `tree-sitter-c`（S 特徴）と pytest（版は `requirements.txt` で固定）。
+仕様の正は `docs/spec_v1.5.md`（v1.1・v1.2・v1.4 は履歴。v1.3 は v1.4 に含まれる）。Python 3.10 以上。サーバは標準ライブラリのみで、依存は `tree-sitter` / `tree-sitter-c`（S 特徴）と pytest（版は `requirements.txt` で固定）。
 
 ```
-docs/spec_v1.4.md        仕様書（正）。spec_v1.1.md・spec_v1.2.md は履歴
+docs/spec_v1.5.md        仕様書（正）。spec_v1.1.md・spec_v1.2.md・spec_v1.4.md は履歴
+docs/state_estimation.md 状態推定の説明：サイクル状態と判定状態
+docs/data_dictionary.md  データ辞書（記録している全項目と分析用の表の列）
 engine/                  判定エンジン（LLM・ネットワーク・時計・乱数に依存しない）
   config.py              規則・閾値（rule_version と config_hash を全判定に記録）。config_for_rule_version で v1.3 の規則も使える
-  core.py                Engine：サイクル分割・判定窓・クールダウン・介入判断・v1.2 の補助特徴
+  core.py                Engine：サイクル分割・判定状態 HS(n)×RU(n−1) による介入判断（旧規則の判定窓・クールダウンも再生比較用に保持）・v1.2 の補助特徴
   ru.py / hs.py / policy.py / structure.py / document.py / clex.py / codeblocks.py / export.py / events.py
 server/                  サーバ（標準ライブラリのみ）
   app.py                 HTTP・管理・エクスポート・バックアップ・定期処理（python -m server）
@@ -22,7 +24,7 @@ server/                  サーバ（標準ライブラリのみ）
   loadtest.py            負荷試験（python -m server.loadtest）
   support_load.py        支援生成の同時実行試験（python -m server.support_load --n 10）
   labeling.py            RQ1 の人手ラベル付け用の資料と集計（python -m server.labeling make / score）
-  compare_rules.py       同じログを2つの規則の版で再生し、判定が変わったサイクルを一覧にする（python -m server.compare_rules）
+  compare_rules.py       同じログを2つの規則の版で再生し、判定が変わったサイクルを一覧にする（python -m server.compare_rules）。--decision-rules で介入判定の新旧規則の介入回数を比べる
 web/                     学習者画面（index.html, net.js, phases.js, app.js, highlight.js, materials.js）・管理画面
 sandbox/                 実行用 Docker イメージ（gcc＋ASan/UBSan）
 tasks/                   課題（練習1・主課題4・後続課題2。題材は「関数・配列とポインタ」）。採点用の公開・非公開入力、想定所要時間つき
@@ -96,7 +98,8 @@ OpenAI の確認（モデル変更時も実行）：`OPENAI_API_KEY=... python -
 ```
 学習者が送信
  → PROMPT_DRAFT_SUBMIT → LLM で質問特徴 → PROMPT_FEATURES（失敗時も ok:false で保存）
- → engine.ingest(PROMPT_FEATURES) が Decision を返す（確認質問なら None）→ DECISION を保存
+ → engine.ingest(PROMPT_FEATURES)：n−1 を閉じて RU(n−1) を確定 → 判定状態 HS(n)×RU(n−1) で Decision（確認質問も followup として返す）
+ → DECISION を保存（ru_finalize_ms を付ける）。条件付き支援の条件を満たさなければ SUPPORT_INFEASIBLE(condition_unmet)
      pre_send      : AI に送る前に質問の具体化（P-A）→ PROMPT_SENT
      post_response : AI 回答を読み取り専用で表示 → 支援問題を生成・検証 → SUPPORT_SHOWN…END／SUPPORT_INFEASIBLE
      None          : そのまま送信・表示して編集可能
@@ -104,7 +107,7 @@ OpenAI の確認（モデル変更時も実行）：`OPENAI_API_KEY=... python -
 
 - **連番（v1.2 §2）**：画面のイベントは `client_seq`・`client_t`（ページ読込からの ms）・`page_id` を持ち、約1秒ごとにまとめて送る。サーバは連番の順にだけ適用し（`event_id = c<連番>`）、重複は捨て、欠落が30秒埋まらなければ `CLIENT_GAP` を記録して先へ進む。画面は適用済み（`acked`）になるまで localStorage に保持して再送する。
 - **操作の同期**：実行・質問・提出・支援の操作は `after_seq`（その時点の最後の連番）と `page_id` を付け、未適用のイベントがあればサーバが 409 `not_synced` を返す（画面は送り切ってから再試行）。別のタブで開き直すと古いタブからの送信は 409 `other_page`。
-- `SUPPORT_SHOWN` で「介入あり」になり判定窓から外れ、次の適格機会がクールダウン。`SUPPORT_INFEASIBLE` ではどちらも起きない。支援中の RUN・AI_RESPONSE・編集は RU に入らない。
+- `SUPPORT_SHOWN` でそのサイクルが「介入あり」になり、次の新しい質問は `prev_intervened`（判定機会なし）。`SUPPORT_INFEASIBLE` では起きない。支援中の RUN・AI_RESPONSE・編集は RU に入らない。
 - `CODE_EDIT` の由来はサーバが決める：直前の `COPY_FROM_AI` と一致→`ai`、エディタ内のコピー（`COPY_IN_EDITOR`）と一致→`editor`（元の文字の由来を引き継ぐ）、それ以外→`external`（画面で遮断されるはずのものが届いた印 `unblocked_external`）。
 
 ## 実装時に置いた解釈（仕様に明記がなく、予備実験で見直す点）
@@ -115,9 +118,9 @@ OpenAI の確認（モデル変更時も実行）：`OPENAI_API_KEY=... python -
 2. **T**：（実行時のコード, 標準入力）の組の種類数。生の実行回数は `T_runs`。課題の「提出」は T に数えない（システムの採点で、学習者自身のテストではないため）。
 3. **E の「修正」**（v1.2-dev.2）：コードの中身が変わった編集だけ（置き換え前後の文字列が同じ編集は数えない。`config.py` の `E_edit_rule`。`"any"` で v1.2-dev.1 の規則）。①は h3=1 の質問の後にそうした編集があり、その後に実行があれば1。「仮説に対応する変更か」は見ていない。
 4. **I の「新規作成」**：関数単位で対応付いたらサイクル開始時にその関数がなかったこと。断片なら対象範囲の80%以上がそのサイクル中の入力。
-5. **C-A の追加条件**：D か S で Active、E=0 確定、同じ判定範囲で I=1 が未観察。課題の「重要概念」はまだ使っていない。
-6. **P-A の追加条件**：h2=0 かつ D か S で Active（Q だけ・改名だけは除く）。
-7. **判定窓の範囲**：同じフェーズ（`main`）内。課題をまたいでも続く（`policy.window_scope: "task"` で課題内）。
+5. **C-A の追加条件**（v1.5）：n−1 が D か S で Active、n−1 の E=0 確定、同じフェーズで I=1 が未観察。課題の「重要概念」はまだ使っていない。満たさなければ実施不能（condition_unmet）。
+6. **P-A の追加条件**（v1.5）：質問 n の h2=0 かつ n−1 が D か S で Active（Q だけ・改名だけは除く）。HS(n)=Passive なら h2=0 は必ず成り立つので、実質は n−1 の条件だけ。
+7. **直前の完了サイクルの範囲**（v1.5）：同じフェーズ内。課題をまたいでも続く。旧規則の判定窓は `policy.window_scope` に従う。
 8. **記録の欠落**（v1.2）：CLIENT_GAP・編集の適用失敗・スナップショット不一致・再開時の不一致のあるサイクルは C・I・E を Unknown（I も含める）。
 9. **外部AI利用の疑い**（v1.2 §15.2。基準値は `config.py`）：サイクル内の PASTE_BLOCKED（エディタ・チャット欄・小エディタ・テストのコード欄のどれでも）が1回以上、または「10秒以上の離脱から戻って60秒以内に150文字以上の打鍵」。離脱は「タブ非表示またはウィンドウのフォーカス喪失」、長さは端末の単調時刻で測る（離脱中にページを読み直した離脱は長さ不明として数える）。
 
@@ -213,6 +216,19 @@ OpenAI の確認（モデル変更時も実行）：`OPENAI_API_KEY=... python -
 - サイクルを選ぶと、そのサイクルの項目を強調し、右に HS の規則と h1〜h4、RU の規則 1〜4 をこのサイクルの値で評価した表（✓・✗・？＝Unknown で決まらない。実際に使われた規則に色）、保留（Pending）の理由、Unknown の特徴量、人手確認の印、全特徴量を出す。
 - 判定は保存済みのログを今の規則の版で再生して作り、保存済みの介入判断（DECISION）と一致するかを画面上部に出す（一致しなければ件数と項目）。記録は増やさない。学習者の文字列は textContent で表示する。
 
+## 2026-12-03 の決定（仕様 v1.5。介入判定）
+
+- 介入判定を「**判定状態＝HS(質問 n)×RU(直前の完了サイクル n−1)**」に変更（`policy.decision_rule="hs_now_ru_prev"`、rule_version `v1.5-dev.1`）。説明は `docs/state_estimation.md`。サイクル状態の計算・規則は v1.4-dev.1 と同じ。
+- 判定機会なし（両群同じ）：`followup`・`first_in_phase`・`prev_intervened`・`cap_reached`（と `support_disabled_phase`・`group_unset`）。判定機会あり：`pending_hs`・`pending_ru`・`off_task`・`contamination`・`non_candidate`・`candidate`（適応群）・`uniform`（一律群。毎回 Trace-and-Predict、`shadow_support_type` を記録）。
+- 置いた解釈（2026-12-03 了承）：
+  - P-A・C-A の条件を満たさないときは `outcome=infeasible`・SUPPORT_INFEASIBLE(`condition_unmet`)。
+  - 学習目標外の質問は `off_task`、外部 AI 利用の疑いの保留（§13-9 案B のとき）は `contamination`、`enable_PA/CA=false` は `non_candidate`。
+  - 上限は同じ課題の SUPPORT_SHOWN の数（質問の明確化を含み、実施不能は含まない）。
+  - DECISION は判定時の内容のまま。生成の失敗など後から分かる実施不能は、判定の表の `final_outcome` に反映する。
+- RU(n−1) の確定：Q の材料は追加の質問の送信時に保存済みなので、送信時に LLM を待たない。`ru_finalize_ms` はサーバが測って DECISION に記録する（再生では null）。`ru_finalize_timeout_ms`（仮 3000）は設定として置いたが、待つ処理は今の構造では通らないので入れていない。
+- 同じサイクルが開いている間に特徴抽出が失敗した質問は、これまでどおり確認の質問として扱う（サイクルの区切りは変えない）。そのため `pending_hs` が起きるのは、主に課題が変わった直後の質問である。
+- 旧規則（2サイクル窓＋クールダウン）は `decision_rule="window2_cooldown"` として残す（`config_for_rule_version("v1.4")` も同じ。v1.4 の config_hash `1e4830b6240290fe` を再現する）。比較は `python -m server.compare_rules --decision-rules`。旧規則に依存するテストは `OLD_RULE` を明示。
+
 ## 2026-11-30 の決定（仕様 v1.4）
 
 - RU の規則を v1.4 に（rule_version `v1.4-dev.1`）：規則 2・3 は D_adapt、規則 1 は T_test、E の実行は実際に動いたものだけ。response_latency を補助特徴として記録（上記 27〜31）。
@@ -228,4 +244,5 @@ OpenAI の確認（モデル変更時も実行）：`OPENAI_API_KEY=... python -
 - [ ] **質問特徴抽出の人手ラベルとの一致確認**（`prompts/prompt_features.md`）。
 - [x] **人手ラベル付け用の出力**（RQ1。上記 25）。記入の手引き（`for_raters/guide.md`）の HS・RU の定義の部分は下書きなので研究者が確定させる。
 - [ ] **割付表の作成**：本番サーバで種 20041207・`--blocks 10` で作り、ハッシュが上の値と一致することを確かめる（予備実験は別の表・別のデータディレクトリで）。
-- [ ] **本実験前の凍結**（予備実験の後）：`rule_version`（現在 `v1.4-dev.1`）、`server_config` のハッシュ、プロンプト・教材・同意書・テストの版、割付表のハッシュ、サンドボックスイメージを記録して固定する。
+- [ ] **予備実験の後に研究者が決める設定**（v1.5）：`max_supports_per_task`（既定は無効。新しい規則では両群とも 2 回目の質問から、実質 1 回おきに支援が出うる）、`ru_finalize_timeout_ms`（仮 3000。予備実験の `ru_finalize_ms` を見て決める）。
+- [ ] **本実験前の凍結**（予備実験の後）：`rule_version`（現在 `v1.5-dev.1`）、`server_config` のハッシュ、プロンプト・教材・同意書・テストの版、割付表のハッシュ、サンドボックスイメージを記録して固定する。

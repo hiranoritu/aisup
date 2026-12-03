@@ -148,12 +148,21 @@
 | | tokens | object | そろえたトークン数 {input, output, cached_input, reasoning, total}。ないものは null | 費 |
 | | cost_usd | float | 費用の見積もり（USD）。記録した時点の料金表で計算します（キャッシュ・推論の割引や内訳は反映せず、入力・出力の通常料金） | 費 |
 | | price_usd_per_mtok / price_source | list? / str | 使った料金 [入力, 出力]（100万トークンあたり USD）と出どころ（table：料金表 ／ max_fallback：表にないモデルを表で最も高い料金で見積もった ／ none：開発用の偽の LLM） | 費 |
-| DECISION | opportunity_id / prompt_event_id / cycle_id | str | 介入の機会の ID、送信された質問、その時点のサイクル | RQ1, RQ3 |
-| | group / phase_name | str | 群と実験フェーズ（main でだけ支援します） | RQ3 |
-| | eligible / cooldown | bool | 両群共通の適格性（判定窓がそろったか）と、間隔をあける規則に当たったか | RQ3 |
-| | window_cycle_ids / window_states / candidate_cells | list | 判定窓のサイクルとその状態、候補のセル | RQ1, RQ3 |
-| | support_type / timing | str? | 選んだ支援（null は非介入）と時機（pre_send・post_response） | RQ3 |
-| | reason | str | 判断の理由（例：`not_two_candidates:pending`） | RQ3 |
+| DECISION | opportunity_id / prompt_event_id / cycle_id | str | 判定の ID、送信された質問、質問 n のサイクル（確認の質問ではその時点で開いているサイクル）。v1.5 では確認の質問も 1 件記録します | RQ1, RQ3 |
+| | decision_rule | str | 判定の規則：`hs_now_ru_prev`（v1.5。本番）／`window2_cooldown`（v1.4 まで。再生比較用） | 再 |
+| | group / phase_name / task_id | str | 群、実験フェーズ（main でだけ支援します）、課題 | RQ3 |
+| | prev_cycle_id | str? | 直前の完了サイクル n−1（同じフェーズ内。課題はまたぐ）。なければ null | RQ1, RQ3 |
+| | hs_now / ru_prev | str? | HS(n) と RU(n−1)：P／A／C／Unknown | RQ1, RQ3 |
+| | decision_cell | str? | 判定状態（例 `P-A`）。どちらかが Unknown なら `Pending`。判定機会のない followup・first_in_phase では null | RQ1, RQ3 |
+| | prev_cycle_cell | str? | n−1 のサイクル状態（分析用。判定には使いません） | RQ1 |
+| | outcome | str | support ／ no_intervention ／ not_eligible（判定機会なし）／ infeasible（条件付き支援の条件を満たさない）。生成の失敗など後から分かる実施不能は SUPPORT_INFEASIBLE で記録し、分析用の表の `final_outcome` に反映します | RQ3 |
+| | reason | str | 判定機会なし：followup ／ first_in_phase ／ prev_intervened ／ cap_reached ／ support_disabled_phase ／ group_unset。判定機会あり：pending_hs ／ pending_ru ／ off_task ／ contamination ／ non_candidate ／ candidate（適応群）／ uniform（一律群） | RQ3 |
+| | support_type / timing | str? | 出す支援（null は非介入）と時機（pre_send・post_response） | RQ3 |
+| | shadow_support_type | str? | 一律群：適応群ならこの機会に選ばれた支援（選択には使いません） | RQ3 |
+| | infeasible_support_type / infeasible_reason | str? | 条件を満たさず実施不能にした支援と理由（`condition_unmet`） | RQ3 |
+| | ru_finalize_ms | float? | RU(n−1) の確定（n−1 を閉じて判定するまで）にかかったミリ秒。サーバの計測値で、再生では null | 費, 質 |
+| | eligible | bool | 判定機会があるか（両群で同じ） | RQ3 |
+| | cooldown / window_cycle_ids / window_states / candidate_cells | bool / list | 旧規則（window2_cooldown）で再生したときだけ埋まる：クールダウン、判定窓のサイクルと状態、候補のセル | 再 |
 | | rule_version / config_hash / t | str / str / float | 判定の版と時刻 | 再 |
 
 ## 6. エディタと実行
@@ -291,7 +300,11 @@
 | {task_id}_final_pointer_arith | 課題終了時のコードにポインタ演算があるか（構文エラーは空欄）。主課題3の確認に使います | RQ2 |
 | questions, questions_intro, questions_main, questions_post | 質問の数（PROMPT_DRAFT_SUBMIT） | RQ1, RQ3 |
 | ai_errors | 学習者用 AI の応答に失敗した回数 | 費, 質 |
-| opportunities_eligible | 両群共通の適格な介入の機会の数 | RQ3 |
+| decision_rule | 判定の規則（hs_now_ru_prev など） | 再 |
+| new_questions | 新しい質問の数（判定の数から確認の質問を除いたもの） | RQ1, RQ3 |
+| opportunities_eligible | 判定機会の数（両群で定義は同じ） | RQ3 |
+| interventions | 介入数（提示した支援。SUPPORT_SHOWN の数） | RQ3 |
+| reason_{理由} | 理由別の判定の件数（followup・first_in_phase・prev_intervened・cap_reached・support_disabled_phase・group_unset・pending_hs・pending_ru・off_task・contamination・non_candidate・candidate・uniform）。それ以外は reason_other | RQ3 |
 | supports_decided, supports_shown, supports_infeasible | 支援を選んだ回数・提示した回数・出せなかった回数 | RQ3 |
 | support_time_excl_rating_s | 提示した支援の所要時間の合計（必要性の評価の回答時間を除く） | RQ3 |
 | necessity_rating_mean, necessity_ratings_n | 支援ごとの必要性の評価（1〜4）の平均と件数 | RQ3 |
@@ -311,15 +324,15 @@
 
 `participant_id`、`group` と、§9 の `<ID>_cycles.csv` と同じ列（状態・HS・RU・特徴量・Unknown の理由など）です。
 
-### 10.3 介入の機会の表 `opportunities.csv`（1 行 = 介入の機会＝新規質問の送信時点の介入判断）
+### 10.3 判定の表 `opportunities.csv`（1 行 = 判定＝質問の送信ごと。v1.5 では確認の質問も reason=followup として 1 行）
 
-`participant_id`、`group`、DECISION と同じ列（§5）に、次を加えます。
+`participant_id`、`group`、DECISION と同じ列（§5。判定は再生で作り、`ru_finalize_ms` だけは保存済みの DECISION から取ります）に、次を加えます。
 
 | 列 | 意味 |
 |---|---|
-| task_id | 質問したときの課題 |
+| final_outcome | outcome に、後から分かった実施不能（支援の生成・検証の失敗など）を反映したもの |
 | shown | 支援を実際に提示したか |
-| infeasible_reason | 支援を出せなかった理由（出せた・選ばなかったときは空欄） |
+| infeasible_event_reason | SUPPORT_INFEASIBLE の理由（condition_unmet・生成の失敗など。なければ空欄） |
 | support_end_reason | 提示した支援の終わり方 |
 
 ### 10.4 支援表 `supports.csv`（1 行 = 提示した支援）
