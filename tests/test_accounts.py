@@ -57,12 +57,12 @@ def test_registration_requires_code_and_valid_input(tmp_path):
     app = _app(tmp_path)
     with pytest.raises(AccountError, match="参加登録コード"):
         app.register_account("learner_01", "password123", "wrong", "c1")
-    with pytest.raises(AccountError, match="ID は"):
+    with pytest.raises(AccountError, match="学籍番号"):
         app.register_account("山田", "password123", CODE, "c1")
     with pytest.raises(AccountError, match="パスワード"):
         app.register_account("learner_01", "short", CODE, "c1")
     app.register_account("learner_01", "password123", CODE, "c1")
-    with pytest.raises(AccountError, match="使えません"):
+    with pytest.raises(AccountError, match="すでに登録"):
         app.register_account("LEARNER_01", "password123", CODE, "c1")   # 大文字小文字だけの違いも重複
     app.registration_code = None
     with pytest.raises(AccountError, match="受け付けていません"):
@@ -100,7 +100,7 @@ def test_admin_ids_do_not_collide_with_accounts(tmp_path):
     assert p["participant_id"] == "P002"
     with pytest.raises(Exception):
         app.create_participant("p001", "adaptive")
-    with pytest.raises(AccountError, match="使えません"):
+    with pytest.raises(AccountError, match="すでに登録"):
         app.register_account("P002", "password123", CODE, "c1")   # 発行済みの参加者 ID は登録できない
 
 

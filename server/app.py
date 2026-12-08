@@ -331,9 +331,9 @@ class App:
         login_id = str(login_id or "").strip()
         validate_new_account(login_id, password)
         if any(p["participant_id"].lower() == login_id.lower() for p in self.store.participants()):
-            raise AccountError("この ID は使えません。別の ID にしてください。")
+            raise AccountError("この学籍番号はすでに登録されています。ログインしてください。")
         if not self.store.add_account(login_id, hash_password(password), self.clock()):
-            raise AccountError("この ID は使えません。別の ID にしてください。")
+            raise AccountError("この学籍番号はすでに登録されています。ログインしてください。")
         return self.logins.issue(login_id)
 
     def login_account(self, login_id: str, password: str) -> str:

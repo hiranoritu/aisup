@@ -28,6 +28,9 @@ function renderConsent(S) {
   $("consent-agree").disabled = true;
   chk.onchange = () => ($("consent-agree").disabled = !chk.checked);
   $("consent-agree").onclick = () => submitConsent(true);
+  // 同意する前だけ、開始画面（login.html）へ戻れる。ログインして始めた人だけ（研究者が発行した URL では出さない）
+  $("consent-back").hidden = !!URL_TOKEN;
+  $("consent-back").onclick = () => location.assign("/login.html");
   $("consent-decline").onclick = () => {
     const c = $("consent-decline-confirm");
     c.hidden = false;

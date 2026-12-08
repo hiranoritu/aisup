@@ -1,7 +1,8 @@
 """参加者アカウント（自分で登録してログインし、開始画面から始める。2026-12-08）。
 
 - 登録には参加登録コード（環境変数 REGISTRATION_CODE。研究者が募集時に伝える）が必要。
-- ログイン ID はそのまま参加者 ID になる（記録・書き出しにも出る）。英数字・-・_ の 3〜32 文字。
+- ログイン ID には学籍番号を使う（2026-12-08 研究者の決定）。そのまま参加者 ID になる（記録・書き出しにも出る）。
+  英数字・-・_ の 3〜32 文字。
 - パスワードは PBKDF2-SHA256（ソルトつき）で保存し、平文は保存しない。
 - ログインの状態はサーバのメモリにだけ持つ（再起動したらログインし直す）。学習画面に入った後は、
   これまでどおり参加者ごとの参加コード（token）で通信するので、再起動しても学習は続けられる。
@@ -51,7 +52,7 @@ def verify_password(password: str, stored: str) -> bool:
 
 def validate_new_account(login_id: str, password: str) -> None:
     if not LOGIN_ID_RE.match(login_id or ""):
-        raise AccountError("ID は半角英数字と - _ の 3〜32 文字にしてください。")
+        raise AccountError("ID（学籍番号）は半角英数字で入力してください（- と _ も使えます。3〜32 文字）。")
     if not isinstance(password, str) or not PASSWORD_MIN <= len(password) <= PASSWORD_MAX:
         raise AccountError(f"パスワードは {PASSWORD_MIN} 文字以上にしてください。")
     if password == login_id:

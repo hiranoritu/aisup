@@ -15,7 +15,7 @@
   <div class="page-card acct-card">
     <h2>ログイン</h2>
     <form id="login-form" class="acct-form">
-      <label>ID<input id="login-id" autocomplete="username" required></label>
+      <label>ID（学籍番号）<input id="login-id" autocomplete="username" required></label>
       <label>パスワード<input id="login-pw" type="password" autocomplete="current-password" required></label>
       <p id="login-err" class="acct-err" role="alert" hidden></p>
       <div class="acct-actions"><button class="primary" type="submit">ログイン</button></div>
@@ -30,8 +30,8 @@
     <form id="register-form" class="acct-form">
       <label>参加登録コード<input id="reg-code" autocomplete="off" required></label>
       <p class="acct-note">研究の案内で知らされたコードを入力してください。</p>
-      <label>ID<input id="reg-id" autocomplete="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_\-]{3,32}"></label>
-      <p class="acct-note">半角英数字と - _ の 3〜32 文字。<strong>氏名・学籍番号・メールアドレスは使わないでください。</strong>この ID は研究の記録に使われます。</p>
+      <label>ID（学籍番号）<input id="reg-id" autocomplete="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_\-]{3,32}"></label>
+      <p class="acct-note"><strong>ID には自分の学籍番号を半角で入力してください。</strong>学籍番号は、研究の記録で参加者を区別するために使います。</p>
       <label>パスワード<input id="reg-pw" type="password" autocomplete="new-password" required minlength="8"></label>
       <label>パスワード（確認）<input id="reg-pw2" type="password" autocomplete="new-password" required minlength="8"></label>
       <p class="acct-note">8 文字以上。途中で中断したときに、この ID とパスワードでログインして再開します。忘れないように控えてください。</p>
