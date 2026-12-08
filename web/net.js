@@ -4,7 +4,15 @@
 // - 操作（実行・質問・提出など）は after_seq を付け、未適用のイベントがあればサーバが断るので、送り切ってから再試行する。
 "use strict";
 
-const TOKEN = new URLSearchParams(location.search).get("t") || "";
+// 参加コード：研究者が発行した URL（?t=）か、ログインして開始したときに端末に保存したもの（login.html）
+const URL_TOKEN = new URLSearchParams(location.search).get("t") || "";
+let STORED_TOKEN = "";
+try { STORED_TOKEN = localStorage.getItem("aisup:session") || ""; } catch (_) { /* 使えない環境 */ }
+const TOKEN = URL_TOKEN || STORED_TOKEN;
+function toLogin() {
+  if (!URL_TOKEN) { try { localStorage.removeItem("aisup:session"); } catch (_) { /* 使えない環境 */ } }
+  location.replace("/login.html");
+}
 const PAGE_ID = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2)) + "";
 const $ = (id) => document.getElementById(id);
 const el = (tag, attrs = {}, ...kids) => {

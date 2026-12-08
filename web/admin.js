@@ -34,7 +34,11 @@ async function refresh() {
   $("meta").textContent = `LLM: ${data.llm_provider} ／ 規則: ${data.rule_version} ／ サーバ設定: ${data.server_config_hash}`;
   $("alloc").textContent = data.allocation.total
     ? `割付表: 残り ${data.allocation.remaining} / ${data.allocation.total} 枠（ハッシュ ${data.allocation.hash}）`
-    : "割付表がありません。サーバで python -m server.allocation を実行して作成してください（手動割付のみ可能）。";
+    : "割付表がありません。サーバで python -m server.allocation を実行して作成してください（手動割付のみ可能。参加者は登録しても開始できません）。";
+  const na = data.accounts_not_started || [];
+  $("accounts").textContent = na.length
+    ? `登録済み・未開始のアカウント（${na.length}）: ` + na.map((a) => a.login_id).join(", ")
+    : "登録済み・未開始のアカウントはありません。";
   $("sandbox").textContent = `実行中 ${data.sandbox.running}・待ち ${data.sandbox.waiting}`;
   const al = $("alerts"); al.textContent = "";
   for (const a of data.alerts.slice().reverse()) {

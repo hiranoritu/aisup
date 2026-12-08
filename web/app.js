@@ -15,7 +15,10 @@ async function load() {
   try {
     S = await api("/api/state");
   } catch (e) {
-    if (e.status === 403) $("end-msg").textContent = "URL が正しくありません。メールで届いた URL をそのまま開いてください。";
+    if (e.status === 403) {
+      if (!URL_TOKEN) { toLogin(); return; }
+      $("end-msg").textContent = "URL が正しくありません。メールで届いた URL をそのまま開いてください。";
+    }
     return;
   }
   render();
@@ -615,12 +618,13 @@ $("next-task").addEventListener("click", async () => {
 
 // ------------------------------------------------------------------ 起動
 async function boot() {
-  if (!TOKEN) { $("end-msg").textContent = "URL に参加コードがありません。メールで届いた URL をそのまま開いてください。"; return; }
+  if (!TOKEN) { toLogin(); return; }           // ログインして開始する（login.html）
   await flushPrevious();                       // 前回送れなかった記録を先に送る（§15.4）
   try {
     const r = await api("/api/hello", { page_id: PAGE_ID, info: clientInfo() });
     S = r.state;
   } catch (e) {
+    if (e.status === 403 && !URL_TOKEN) { toLogin(); return; }
     $("end-msg").textContent = e.status === 403 ? "URL が正しくありません。メールで届いた URL をそのまま開いてください。"
       : "接続できません。時間をおいて開き直してください。";
     return;

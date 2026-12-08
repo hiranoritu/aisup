@@ -32,6 +32,16 @@ CREATE TABLE IF NOT EXISTS participants (
     note TEXT NOT NULL DEFAULT '',
     slot INTEGER
 );
+CREATE TABLE IF NOT EXISTS accounts (
+    login_id TEXT PRIMARY KEY,
+    login_id_lower TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    created_t REAL NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS accounts_no_update BEFORE UPDATE ON accounts
+    BEGIN SELECT RAISE(ABORT, 'accounts is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS accounts_no_delete BEFORE DELETE ON accounts
+    BEGIN SELECT RAISE(ABORT, 'accounts is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events
     BEGIN SELECT RAISE(ABORT, 'events is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events
@@ -80,6 +90,29 @@ class EventStore:
             rows = self._db.execute(
                 "SELECT participant_id, token, grp, created_t, note, slot FROM participants ORDER BY created_t").fetchall()
         return [dict(participant_id=r[0], token=r[1], group=r[2], created_t=r[3], note=r[4], slot=r[5]) for r in rows]
+
+    # 参加者アカウント（自分で登録する。ログイン ID＝参加者 ID）。追記のみ
+    def add_account(self, login_id: str, password_hash: str, t: float) -> bool:
+        """登録できたら True。同じ ID（大文字小文字を区別しない）があれば False。"""
+        with self._lock:
+            try:
+                self._db.execute("INSERT INTO accounts (login_id, login_id_lower, password_hash, created_t)"
+                                 " VALUES (?,?,?,?)", (login_id, login_id.lower(), password_hash, t))
+            except sqlite3.IntegrityError:
+                return False
+        return True
+
+    def account(self, login_id: str) -> Optional[dict[str, Any]]:
+        with self._lock:
+            r = self._db.execute("SELECT login_id, password_hash, created_t FROM accounts WHERE login_id_lower=?",
+                                 (login_id.lower(),)).fetchone()
+        return None if r is None else dict(login_id=r[0], password_hash=r[1], created_t=r[2])
+
+    def accounts(self) -> list[dict[str, Any]]:
+        """パスワードのハッシュは返さない。"""
+        with self._lock:
+            rows = self._db.execute("SELECT login_id, created_t FROM accounts ORDER BY created_t").fetchall()
+        return [dict(login_id=r[0], created_t=r[1]) for r in rows]
 
     def participant_by_token(self, token: str) -> Optional[dict[str, Any]]:
         return next((p for p in self.participants() if p["token"] == token), None)

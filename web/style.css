@@ -185,3 +185,14 @@ fieldset.item legend { font-weight: 600; padding: 0 4px; white-space: pre-wrap; 
   .workspace { grid-template-columns: 1fr; height: auto; }
   .chat { min-height: 300px; }
 }
+
+/* 参加者の入口（login.html） */
+.acct-card { max-width: 440px; margin-top: 32px; }
+.acct-form { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.acct-form label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
+.acct-form input { font: inherit; font-weight: normal; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; }
+.acct-note { margin: -4px 0 4px; color: var(--muted); font-size: 13px; }
+.acct-err { margin: 0; color: var(--ng); }
+.acct-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+.acct-switch { margin: 16px 0 0; font-size: 14px; color: var(--muted); }
+button.linklike { border: none; background: none; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; }

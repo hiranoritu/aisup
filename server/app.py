@@ -33,6 +33,7 @@ from engine.core import replay
 from engine.events import dump_jsonl
 from engine.export import export
 
+from .accounts import AccountError, LoginSessions, hash_password, validate_new_account, verify_password
 from .analysis import build_tables
 from .timeline import build_timeline
 from .fake_llm import make_fake_llm
@@ -86,7 +87,8 @@ def _sha(text: str) -> str:
 class App:
     def __init__(self, server_cfg: dict, data_dir: str, engine_cfg: Optional[dict] = None,
                  llm: Optional[LLMClient] = None, sandbox: Optional[DockerSandbox] = None,
-                 admin_token: Optional[str] = None, clock=time.time) -> None:
+                 admin_token: Optional[str] = None, clock=time.time,
+                 registration_code: Optional[str] = None) -> None:
         self.server_cfg = server_cfg
         self.server_cfg_hash = server_config_hash(server_cfg)
         self.engine_cfg = engine_cfg or make_config()
@@ -136,6 +138,10 @@ class App:
         self.sandbox = sandbox or DockerSandbox(SandboxConfig(**server_cfg["sandbox"]))
         self.generator = SupportGenerator(self.llm, self.prompts, self.sandbox, server_cfg)
         self.admin_token = admin_token
+        # 参加者の自己登録（2026-12-08）。参加登録コードがなければ登録を受け付けない
+        self.registration_code = registration_code or None
+        self.logins = LoginSessions(clock)
+        self._create_lock = threading.RLock()
         # 教材（内容のハッシュを版として閲覧イベントとエクスポートに記録する）
         self.materials = []
         for m in server_cfg.get("materials", []):
@@ -272,8 +278,13 @@ class App:
         self._stop.set()
 
     # ---------------------------------------------------------------- 管理
-    def create_participant(self, pid: Optional[str], group: str = "auto", note: str = "") -> dict[str, Any]:
+    def create_participant(self, pid: Optional[str], group: str = "auto", note: str = "",
+                           from_account: bool = False) -> dict[str, Any]:
         """参加コードの発行。group="auto" は割付表の次の枠（ブロック無作為化）を使う。"""
+        with self._create_lock:            # 同時に開始しても同じ枠を2人に割り付けない
+            return self._create_participant(pid, group, note, from_account)
+
+    def _create_participant(self, pid: Optional[str], group: str, note: str, from_account: bool) -> dict[str, Any]:
         existing = self.store.participants()
         slot = None
         if group == "auto":
@@ -289,12 +300,15 @@ class App:
         if group not in ("adaptive", "uniform"):
             raise BadRequest("group must be auto|adaptive|uniform")
         ids = {p["participant_id"] for p in existing}
+        # 研究者が発行する ID は、参加者が登録したアカウントの ID とも重ならないようにする
+        taken = {i.lower() for i in ids} | ({a["login_id"].lower() for a in self.store.accounts()}
+                                            if not from_account else set())
         if not pid:
             k = len(ids) + 1
-            while f"P{k:03d}" in ids:
+            while f"P{k:03d}".lower() in taken:
                 k += 1
             pid = f"P{k:03d}"
-        if pid in ids:
+        if pid.lower() in taken:
             raise BadRequest("participant exists")
         if not all(c.isalnum() or c in "-_" for c in pid):
             raise BadRequest("participant_id: alnum, - and _ only")
@@ -303,6 +317,66 @@ class App:
         s = self.session(pid)
         s.start_session(assignment, slot)
         return {"participant_id": pid, "group": group, "token": token, "assignment": assignment, "slot": slot}
+
+    # ---------------------------------------------------------------- 参加者アカウント（2026-12-08）
+    def register_account(self, login_id: str, password: str, code: str, client: str) -> str:
+        """アカウントを作り、ログインの鍵を返す。群の割付はまだしない（開始ボタンで行う）。"""
+        if not self.registration_code:
+            raise AccountError("現在、参加の登録を受け付けていません。")
+        if self.logins.code_locked(client):
+            raise AccountError("参加登録コードの誤りが続いたため、しばらく登録できません。時間をおいて試してください。")
+        if not secrets.compare_digest(str(code or "").strip().encode(), self.registration_code.encode()):
+            self.logins.code_failed(client)
+            raise AccountError("参加登録コードが正しくありません。")
+        login_id = str(login_id or "").strip()
+        validate_new_account(login_id, password)
+        if any(p["participant_id"].lower() == login_id.lower() for p in self.store.participants()):
+            raise AccountError("この ID は使えません。別の ID にしてください。")
+        if not self.store.add_account(login_id, hash_password(password), self.clock()):
+            raise AccountError("この ID は使えません。別の ID にしてください。")
+        return self.logins.issue(login_id)
+
+    def login_account(self, login_id: str, password: str) -> str:
+        login_id = str(login_id or "").strip()
+        if self.logins.login_locked(login_id):
+            raise AccountError("ログインの失敗が続いたため、しばらくログインできません。5 分ほど待ってから試してください。")
+        acc = self.store.account(login_id) if login_id else None
+        if acc is None or not verify_password(str(password or ""), acc["password_hash"]):
+            if login_id:
+                self.logins.login_failed(login_id)
+            raise AccountError("ID またはパスワードが正しくありません。")
+        self.logins.login_ok(login_id)
+        return self.logins.issue(acc["login_id"])
+
+    def _participant_of(self, login_id: str) -> Optional[dict[str, Any]]:
+        return next((p for p in self.store.participants() if p["participant_id"] == login_id), None)
+
+    def account_status(self, login_id: str) -> dict[str, Any]:
+        p = self._participant_of(login_id)
+        status = None
+        if p is not None:
+            s = self.session(login_id)
+            with s.lock:
+                status = s.status
+        return {"login_id": login_id, "started": p is not None, "status": status}
+
+    def account_start(self, login_id: str) -> dict[str, Any]:
+        """開始ボタン。初回はここで群を割り付ける（割付表の次の枠）。2回目以降は同じ参加コードを返す。"""
+        with self._create_lock:            # 開始ボタンの二度押しでも参加者は1人
+            return self._account_start(login_id)
+
+    def _account_start(self, login_id: str) -> dict[str, Any]:
+        p = self._participant_of(login_id)
+        if p is None:
+            try:
+                self.create_participant(login_id, "auto", note="self_registered", from_account=True)
+            except BadRequest as e:
+                if "割付表" in str(e):
+                    self.notify(f"{login_id}: 開始できない（割付表がない、または使い切った）")
+                    raise AccountError("現在、参加を受け付けていません。研究の担当者に連絡してください。")
+                raise
+            p = self._participant_of(login_id)
+        return {"token": p["token"], "status": self.account_status(login_id)["status"]}
 
     def overview(self) -> list[dict[str, Any]]:
         out = []
@@ -565,6 +639,44 @@ class Handler(BaseHTTPRequestHandler):
         self._json(200, {"ok": True, "sandbox_running": self.app.sandbox.running,
                          "sandbox_waiting": self.app.sandbox.waiting})
 
+    # -------------------------------------------------------------- 参加者アカウント（2026-12-08）
+    def _account(self) -> str:
+        login_id = self.app.logins.resolve(self.headers.get("X-Account-Token", ""))
+        if login_id is None:
+            raise PermissionError("login required")
+        return login_id
+
+    def _account_call(self, fn) -> None:
+        try:
+            self._json(200, fn())
+        except AccountError as e:
+            self._json(400, {"error": "account", "message": str(e)})
+
+    def api_account_register(self, _q):
+        b = self._body()
+        client = self.client_address[0] if self.client_address else ""
+        self._account_call(lambda: {"account_token": self.app.register_account(
+            b.get("login_id"), b.get("password"), b.get("registration_code"), client)})
+
+    def api_account_login(self, _q):
+        b = self._body()
+        self._account_call(lambda: {"account_token": self.app.login_account(b.get("login_id"), b.get("password"))})
+
+    def api_account_me(self, _q):
+        self._json(200, self.app.account_status(self._account()))
+
+    def api_account_start(self, _q):
+        login_id = self._account()
+        self._account_call(lambda: self.app.account_start(login_id))
+
+    def api_account_logout(self, _q):
+        self.app.logins.revoke(self.headers.get("X-Account-Token", ""))
+        self._json(200, {"ok": True})
+
+    def api_account_config(self, _q):
+        """登録画面の表示用（登録を受け付けているか）。"""
+        self._json(200, {"registration_open": bool(self.app.registration_code)})
+
     # -------------------------------------------------------------- 学習者 API
     def api_state(self, _q):
         self._json(200, self._participant().state())
@@ -676,6 +788,10 @@ class Handler(BaseHTTPRequestHandler):
                                         "remaining": sum(1 for r in self.app.allocation if int(r["slot"]) not in used),
                                         "hash": self.app.allocation_hash},
                          "alerts": self.app.alerts[-20:],
+                         # 登録しただけでまだ開始していないアカウント（パスワードは返さない）
+                         "accounts_not_started": [
+                             a for a in self.app.store.accounts()
+                             if a["login_id"] not in {p["participant_id"] for p in self.app.store.participants()}],
                          "sandbox": {"running": self.app.sandbox.running, "waiting": self.app.sandbox.waiting},
                          "rule_version": self.app.engine_cfg["rule_version"],
                          "server_config_hash": self.app.server_cfg_hash,
@@ -749,6 +865,12 @@ class Handler(BaseHTTPRequestHandler):
 ROUTES = {
     ("GET", "/healthz"): Handler.api_healthz,
     ("GET", "/api/state"): Handler.api_state,
+    ("GET", "/api/account/config"): Handler.api_account_config,
+    ("POST", "/api/account/register"): Handler.api_account_register,
+    ("POST", "/api/account/login"): Handler.api_account_login,
+    ("GET", "/api/account/me"): Handler.api_account_me,
+    ("POST", "/api/account/start"): Handler.api_account_start,
+    ("POST", "/api/account/logout"): Handler.api_account_logout,
     ("POST", "/api/hello"): Handler.api_hello,
     ("POST", "/api/events"): Handler.api_events,
     ("POST", "/api/consent"): Handler.api_consent,
@@ -801,18 +923,24 @@ def main(argv: Optional[list[str]] = None) -> None:
     if not admin or len(admin) < 8:
         sys.exit("環境変数 ADMIN_TOKEN を設定してください（管理画面の認証。8文字以上）")
     ecfg = load_config(a.engine_config) if a.engine_config else make_config()
-    app = App(cfg, a.data, ecfg, admin_token=admin)
+    reg = os.environ.get("REGISTRATION_CODE") or None
+    if reg is not None and len(reg) < 6:
+        sys.exit("環境変数 REGISTRATION_CODE は 6 文字以上にしてください（参加登録コード）")
+    app = App(cfg, a.data, ecfg, admin_token=admin, registration_code=reg)
     if not app.sandbox.available():
         sys.exit(f"サンドボックスのイメージ {cfg['sandbox']['image']} がない。"
                  f" `docker build -t {cfg['sandbox']['image']} sandbox/` を実行してください。")
     for t in app.tasks:            # 参照解を起動時に検証（採点の期待出力を用意）
         app.judge_inputs(t)
     if not app.allocation:
-        print("注意: 割付表がありません（python -m server.allocation で作成。手動割付のみ可能）", file=sys.stderr)
+        print("注意: 割付表がありません（python -m server.allocation で作成。手動割付のみ可能。"
+              "参加者は登録しても開始できません）", file=sys.stderr)
+    if not reg:
+        print("注意: 環境変数 REGISTRATION_CODE がないため、参加者の登録を受け付けません", file=sys.stderr)
     app.start_ticker()
     srv = make_server(app, a.host, a.port)
     print(f"llm={cfg['llm_provider']} rule_version={ecfg['rule_version']} server_config={app.server_cfg_hash}")
-    print(f"学習者画面: http://{a.host}:{a.port}/?t=<参加コード>   管理画面: http://{a.host}:{a.port}/admin")
+    print(f"参加者の入口（登録・ログイン）: http://{a.host}:{a.port}/   管理画面: http://{a.host}:{a.port}/admin")
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
