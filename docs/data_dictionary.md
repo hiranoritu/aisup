@@ -128,7 +128,7 @@
 | | features.h1〜h4 | int | 完成コード要求・具体的指示・仮説の提示・支援形式の指定（0/1） | RQ1 |
 | | features.is_followup / followup_confidence | int / float | 確認質問か（直前の回答に続く質問か）と、その確からしさ | RQ1 |
 | | features.asks_about_answer | int | 直前の回答の内容・正しさ・理由・適用範囲を問うか（RU の Q） | RQ1 |
-| | features.off_task | int | 課題と無関係な質問か | RQ1, 質 |
+| | features.off_task | int | 課題と無関係な質問か（LLM の生出力。1 には spans.off_task が必須。v1.5-dev.2 で根拠がなければ、エンジンは off_task を不明として扱う） | RQ1, 質 |
 | | features.spans | object | h2〜h4 の根拠となる原文の抜き出し | RQ1 |
 | | model / prompt_version / llm_call_id / raw | str | 使ったモデル、プロンプトの版、LLM_CALL への参照、モデルの出力 | 再 |
 | PROMPT_FEATURES_SHADOW | （PROMPT_FEATURES と同じ） | | 比較用のモデル（features_shadow）による抽出。判定には使いません | RQ1 |
@@ -156,7 +156,7 @@
 | | decision_cell | str? | 判定状態（例 `P-A`）。どちらかが Unknown なら `Pending`。判定機会のない followup・first_in_phase では null | RQ1, RQ3 |
 | | prev_cycle_cell | str? | n−1 のサイクル状態（分析用。判定には使いません） | RQ1 |
 | | outcome | str | support ／ no_intervention ／ not_eligible（判定機会なし）／ infeasible（条件付き支援の条件を満たさない）。生成の失敗など後から分かる実施不能は SUPPORT_INFEASIBLE で記録し、分析用の表の `final_outcome` に反映します | RQ3 |
-| | reason | str | 判定機会なし：followup ／ first_in_phase ／ prev_intervened ／ cap_reached ／ support_disabled_phase ／ group_unset。判定機会あり：pending_hs ／ pending_ru ／ off_task ／ contamination ／ non_candidate ／ candidate（適応群）／ uniform（一律群） | RQ3 |
+| | reason | str | 判定機会なし：followup ／ off_task（v1.5-dev.2。dev.1 では判定機会ありの側） ／ first_in_phase ／ prev_intervened ／ cap_reached ／ support_disabled_phase ／ group_unset。判定機会あり：pending_hs ／ pending_ru ／ contamination ／ non_candidate ／ candidate（適応群）／ uniform（一律群） | RQ3 |
 | | support_type / timing | str? | 出す支援（null は非介入）と時機（pre_send・post_response） | RQ3 |
 | | shadow_support_type | str? | 一律群：適応群ならこの機会に選ばれた支援（選択には使いません） | RQ3 |
 | | infeasible_support_type / infeasible_reason | str? | 条件を満たさず実施不能にした支援と理由（`condition_unmet`） | RQ3 |

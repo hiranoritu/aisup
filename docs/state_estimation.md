@@ -41,16 +41,19 @@
 |---|---|---|---|
 | 1 | 確認の質問か | followup（サイクル n−1 は閉じない） | not_eligible |
 | 1 | 支援しないフェーズか（練習・後続課題） | support_disabled_phase | not_eligible |
+| 1 | 質問 n が学習目標外か（off_task=1 で根拠の箇所あり。v1.5-dev.2） | off_task | not_eligible |
 | 1 | 同じフェーズに完了サイクルがあるか | first_in_phase | not_eligible |
 | 1 | n−1 で支援を提示したか（SUPPORT_SHOWN。実施不能だけなら当たらない） | prev_intervened | not_eligible |
 | 1 | 課題ごとの上限 `max_supports_per_task` に達したか（既定は無効） | cap_reached | not_eligible |
 | 2 | HS(n) が Unknown か | pending_hs | no_intervention |
 | 2 | RU(n−1) が Unknown か | pending_ru | no_intervention |
-| 2 | 質問 n が学習目標外か／n−1 が外部 AI 利用の疑いで保留の対象か（§13-9 案B のときだけ） | off_task／contamination | no_intervention |
+| 2 | n−1 が外部 AI 利用の疑いで保留の対象か（§13-9 案B のときだけ） | contamination | no_intervention |
 | 3 | 判定状態が非候補（P-C, A-A, A-C, C-C）か | non_candidate | no_intervention |
 | 3・4 | 候補（P-P, P-A, A-P, C-P, C-A）か。P-A・C-A は追加条件も満たすか | candidate | support（条件を満たさなければ infeasible） |
 
-手順1（判定機会があるか）は、両群で同じである。
+手順1（判定機会があるか）は、両群で同じである。理由が複数当たるときは、表の上から順に最初のものを記録する。
+
+学習目標外（off_task）は、質問特徴の LLM が 0/1 で出す。1 にするときは原文の根拠の箇所が必須で、根拠がなければ off_task は不明（null。人手確認の印 `off_task_missing_span`）として記録し、判定では off_task ではないとして扱う。v1.5-dev.1 では off_task を手順2で扱い、適応群だけ介入しなかった（一律群は支援を出していた）。
 
 ### 3.2 判定状態と支援（§6 の表。行は HS(n)、列は RU(n−1)）
 
@@ -69,7 +72,7 @@
 
 ### 3.3 一律支援群
 
-判定機会があれば、判定状態に関係なく、毎回 Trace-and-Predict を回答の後に出す（pending・non_candidate の場合も出す。reason は `uniform`）。
+判定機会があれば（学習目標外の質問は判定機会ではない）、判定状態に関係なく、毎回 Trace-and-Predict を回答の後に出す（pending・non_candidate の場合も出す。reason は `uniform`）。
 
 判定状態と、適応群ならこの機会に選ばれた支援（`shadow_support_type`）は計算して記録するが、支援の選択には使わない。
 

@@ -117,7 +117,8 @@ class Engine:
             self._anomaly(ev, "features_without_draft")
             return None
         if ev.payload.get("ok", False):
-            feats, err = parse_prompt_features(ev.payload.get("features"))
+            feats, err = parse_prompt_features(ev.payload.get("features"),
+                                               bool(self.cfg.get("off_task_span_required", False)))
         else:
             feats, err = None, ev.payload.get("error", "llm_failed")
         th = self.cfg["thresholds"]
@@ -403,7 +404,10 @@ class Engine:
         review = list(oc.review) + list(ru.review)
         if hs.conflict:
             review.append("hs_conflict_h1_with_h3h4")
-        off_task = None if first.features is None else bool(first.features.off_task)
+        # off_task：None＝不明（特徴抽出の失敗、または v1.5-dev.2 で根拠の箇所がない）。0 にしない
+        off_task = None if first.features is None or first.features.off_task is None else bool(first.features.off_task)
+        if first.features is not None and first.features.off_task_unknown_reason:
+            review.append("off_task_" + first.features.off_task_unknown_reason.replace("_off_task", ""))
         unknown = list(ru.unknown_reasons)
         if hs.label is None:
             unknown.insert(0, "HS:" + hs.reason)
@@ -475,6 +479,10 @@ class Engine:
             prev_cycle_cell=None if prev is None else prev.state,
         )
         cap = pol.get("max_supports_per_task")
+        # off_task：不明（None）は off_task ではないとして扱う（v1.5-dev.2）
+        off = None if rec.features is None or rec.features.off_task is None else bool(rec.features.off_task)
+        # v1.5-dev.2："not_eligible" は off_task を手順1で扱う（両群）。キーがない設定（dev.1）は手順2で適応群だけ
+        off_not_eligible = pol.get("off_task_rule", "hold_adaptive") == "not_eligible"
         # 手順1：判定機会があるか（両群で同じ）
         if followup:
             not_eligible = "followup"
@@ -482,6 +490,8 @@ class Engine:
             not_eligible = "support_disabled_phase"
         elif group not in ("adaptive", "uniform"):
             not_eligible = "group_unset"
+        elif off_not_eligible and off:
+            not_eligible = "off_task"
         elif prev is None:
             not_eligible = "first_in_phase"
         elif prev.intervened:
@@ -492,8 +502,8 @@ class Engine:
             not_eligible = None
         if prev is not None and not followup:
             hs_feats = None if rec.features is None else {k: getattr(rec.features, k) for k in ("h1", "h2", "h3", "h4")}
-            off = None if rec.features is None else bool(rec.features.off_task)
-            cell, adaptive, why, infeasible = choose_by_decision_state(hs.label, hs_feats, off, prev, scoped, self.cfg)
+            cell, adaptive, why, infeasible = choose_by_decision_state(
+                hs.label, hs_feats, None if off_not_eligible else off, prev, scoped, self.cfg)
             base["decision_cell"] = cell
         else:
             adaptive, why, infeasible = None, "", None

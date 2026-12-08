@@ -21,12 +21,17 @@ class PromptFeatures:
     is_followup: int          # 直前の AI 回答・同じ問題への確認質問か
     followup_confidence: float
     asks_about_answer: int    # 回答の内容・正しさを問う（Q 用。確認質問のときのみ意味を持つ）
-    off_task: int             # 学習目標外（課題と無関係な雑談・環境設定など）
+    off_task: Optional[int]   # 学習目標外（課題と無関係な雑談・環境設定など）。None＝不明（根拠の箇所がない。v1.5-dev.2）
     spans: dict[str, list[str]] = field(default_factory=dict)
+    off_task_unknown_reason: str = ""   # off_task が不明になった理由（"missing_span_off_task"）
 
 
-def parse_prompt_features(raw: Any) -> tuple[Optional[PromptFeatures], str]:
-    """LLM の生出力（str か dict）を検証する。失敗時は (None, 理由)。"""
+def parse_prompt_features(raw: Any, off_task_span_required: bool = False) -> tuple[Optional[PromptFeatures], str]:
+    """LLM の生出力（str か dict）を検証する。失敗時は (None, 理由)。
+
+    off_task_span_required（v1.5-dev.2）：off_task=1 に根拠の箇所がなければ、特徴全体は捨てずに
+    off_task だけを不明（None）にする（判定では off_task ではないとして扱う）。
+    """
     try:
         obj = json.loads(raw) if isinstance(raw, str) else dict(raw)
     except (ValueError, TypeError) as e:
@@ -53,7 +58,12 @@ def parse_prompt_features(raw: Any) -> tuple[Optional[PromptFeatures], str]:
     for k in ("h1", "h2", "h3", "h4"):
         if vals[k] == 1 and not spans.get(k):
             return None, f"missing_span_{k}"
-    return PromptFeatures(followup_confidence=conf, spans={k: list(v) for k, v in spans.items()}, **vals), ""
+    off_reason = ""
+    if off_task_span_required and vals["off_task"] == 1 and not spans.get("off_task"):
+        vals["off_task"] = None
+        off_reason = "missing_span_off_task"
+    return PromptFeatures(followup_confidence=conf, spans={k: list(v) for k, v in spans.items()},
+                          off_task_unknown_reason=off_reason, **vals), ""
 
 
 @dataclass(frozen=True)

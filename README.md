@@ -216,6 +216,13 @@ OpenAI の確認（モデル変更時も実行）：`OPENAI_API_KEY=... python -
 - サイクルを選ぶと、そのサイクルの項目を強調し、右に HS の規則と h1〜h4、RU の規則 1〜4 をこのサイクルの値で評価した表（✓・✗・？＝Unknown で決まらない。実際に使われた規則に色）、保留（Pending）の理由、Unknown の特徴量、人手確認の印、全特徴量を出す。
 - 判定は保存済みのログを今の規則の版で再生して作り、保存済みの介入判断（DECISION）と一致するかを画面上部に出す（一致しなければ件数と項目）。記録は増やさない。学習者の文字列は textContent で表示する。
 
+## 2026-12-08 の決定（学習目標外の質問。rule_version v1.5-dev.2）
+
+- 学習目標外（off_task）の質問は、両群で判定機会なし（手順1、`outcome=not_eligible`、`reason=off_task`）。一律群でも支援を出さない。判定状態（`decision_cell`）は記録する。理由の優先順は followup → support_disabled_phase → group_unset → off_task → first_in_phase → prev_intervened → cap_reached。
+- off_task=1 には原文の根拠の箇所（`spans.off_task`）を必須にする。根拠がなければ off_task は不明（None。0 にしない）として記録し、人手確認の印 `off_task_missing_span` を付け、判定では off_task ではないとして扱う。HS は影響を受けない。
+- 質問特徴のプロンプトを features-v6 に（off_task の例：雑談・エディタの操作方法。境目の例：エラーメッセージの意味・課題文の条件を問う質問は 0）。予備実験の前に人手ラベルとの一致を確かめ直す。
+- 設定：`policy.off_task_rule`（`"not_eligible"`／dev.1 の `"hold_adaptive"`）、`off_task_span_required`。`config_for_rule_version("v1.5-dev.1")` で dev.1 の動きと config_hash `953a14554fdaf793` を再現する。旧規則（v1.4・v1.3）の扱いは変えない。
+
 ## 2026-12-03 の決定（仕様 v1.5。介入判定）
 
 - 介入判定を「**判定状態＝HS(質問 n)×RU(直前の完了サイクル n−1)**」に変更（`policy.decision_rule="hs_now_ru_prev"`、rule_version `v1.5-dev.1`）。説明は `docs/state_estimation.md`。サイクル状態の計算・規則は v1.4-dev.1 と同じ。
@@ -245,4 +252,4 @@ OpenAI の確認（モデル変更時も実行）：`OPENAI_API_KEY=... python -
 - [x] **人手ラベル付け用の出力**（RQ1。上記 25）。記入の手引き（`for_raters/guide.md`）の HS・RU の定義の部分は下書きなので研究者が確定させる。
 - [ ] **割付表の作成**：本番サーバで種 20041207・`--blocks 10` で作り、ハッシュが上の値と一致することを確かめる（予備実験は別の表・別のデータディレクトリで）。
 - [ ] **予備実験の後に研究者が決める設定**（v1.5）：`max_supports_per_task`（既定は無効。新しい規則では両群とも 2 回目の質問から、実質 1 回おきに支援が出うる）、`ru_finalize_timeout_ms`（仮 3000。予備実験の `ru_finalize_ms` を見て決める）。
-- [ ] **本実験前の凍結**（予備実験の後）：`rule_version`（現在 `v1.5-dev.1`）、`server_config` のハッシュ、プロンプト・教材・同意書・テストの版、割付表のハッシュ、サンドボックスイメージを記録して固定する。
+- [ ] **本実験前の凍結**（予備実験の後）：`rule_version`（現在 `v1.5-dev.2`）、`server_config` のハッシュ、プロンプト・教材・同意書・テストの版、割付表のハッシュ、サンドボックスイメージを記録して固定する。

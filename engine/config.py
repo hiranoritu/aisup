@@ -10,7 +10,7 @@ import json
 from typing import Any
 
 DEFAULT_CONFIG: dict[str, Any] = {
-    "rule_version": "v1.5-dev.1",
+    "rule_version": "v1.5-dev.2",
     "thresholds": {
         # RU（仕様 §4）
         "D_active": 0.10,          # D（v1.4 では D_adapt）>= これで Active の根拠
@@ -48,7 +48,14 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "decision_rule": "hs_now_ru_prev",
         # 1課題あたりの支援の提示回数（SUPPORT_SHOWN）の上限。None＝無効。両群に同じ上限をかける。予備実験の後に決める
         "max_supports_per_task": None,
+        # v1.5-dev.2（2026-12-08）：学習目標外（off_task）の質問の扱い
+        #   "not_eligible" ：両群で判定の機会にしない（手順1。reason=off_task。一律群でも支援を出さない）
+        #   "hold_adaptive"：手順2で適応群だけ介入しない（v1.5-dev.1。キーがない設定もこれ）
+        "off_task_rule": "not_eligible",
     },
+    # v1.5-dev.2：off_task=1 にも原文の根拠の箇所（spans.off_task）を必須にする。根拠がなければ off_task は不明（None）
+    # として記録し、判定では off_task ではないとして扱う。キーがない設定（v1.5-dev.1 まで）は根拠を求めない
+    "off_task_span_required": True,
     # v1.5：RU(n−1) の確定にかける時間の上限（ミリ秒。仮の値）。送信は止めない。
     # 今の構造では送信時に LLM を待たない（Q の材料は追加の質問の送信時に保存済み）ため、実際の待ちは生じない。
     # 確定にかかった時間（ru_finalize_ms）はサーバが測って DECISION に記録する。
@@ -69,14 +76,23 @@ DEFAULT_CONFIG: dict[str, Any] = {
 }
 
 # 規則の版ごとの設定。v1.3 は判定規則を変えていないので v1.2-dev.2 と同じ（config_hash も同じになる）。
-RULE_VERSION_ALIASES = {"v1.3": "v1.2-dev.2", "v1.4": "v1.4-dev.1", "v1.5": "v1.5-dev.1"}
+RULE_VERSION_ALIASES = {"v1.3": "v1.2-dev.2", "v1.4": "v1.4-dev.1", "v1.5": "v1.5-dev.2"}
 _V14_ONLY_KEYS = ("D_rule", "T_rule", "E_run_rule")
+_V15_DEV2_POLICY_KEYS = ("off_task_rule",)
+_V15_DEV2_KEYS = ("off_task_span_required",)
 
 
 def config_for_rule_version(version: str, overrides: dict[str, Any] | None = None) -> dict[str, Any]:
     """指定した規則の版の設定（仕様 v1.4 §10：v1.3 の規則でも同じログを再生できること）。"""
     v = RULE_VERSION_ALIASES.get(version, version)
     cfg = copy.deepcopy(DEFAULT_CONFIG)
+    if v in ("v1.2-dev.2", "v1.4-dev.1", "v1.5-dev.1"):
+        # v1.5-dev.2 で足した off_task の項目を外す（v1.5-dev.1 の config_hash と一致する）
+        for k in _V15_DEV2_POLICY_KEYS:
+            cfg["policy"].pop(k)
+        for k in _V15_DEV2_KEYS:
+            cfg.pop(k)
+        cfg["rule_version"] = v
     if v in ("v1.2-dev.2", "v1.4-dev.1"):
         # v1.4 までの介入判定（2サイクル窓＋クールダウン）。サイクル状態の規則は v1.5 でも v1.4 と同じ。
         # decision_rule のない設定は "window2_cooldown" として動く（v1.4 までの設定と config_hash が一致する）
@@ -87,7 +103,7 @@ def config_for_rule_version(version: str, overrides: dict[str, Any] | None = Non
         if v == "v1.2-dev.2":
             for k in _V14_ONLY_KEYS:
                 cfg.pop(k)
-    elif v != DEFAULT_CONFIG["rule_version"]:
+    elif v not in (DEFAULT_CONFIG["rule_version"], "v1.5-dev.1"):
         raise ValueError(f"unknown rule_version: {version}（使えるもの: v1.3, v1.4, "
                          f"{', '.join(sorted(set(RULE_VERSION_ALIASES.values())))}）")
     if overrides:

@@ -222,6 +222,9 @@ def _scenarios(group):
     log = Log(group=group); log.task("i1", phase="intro"); log.cycle_passive_adopt(F(h2=1)); log.end_task()
     log.task("m1"); log.ask("1", F()); out["phase"] = log
     log = Log(group=group); log.task("t1"); log.cycle_active_modify(F(h2=1)); log.ask("2", F()); out["PA"] = log
+    # v1.5-dev.2：学習目標外の質問（P-P の場面）。両群で判定の機会にしない
+    log = Log(group=group); log.task("t1"); log.cycle_passive_adopt(F(h2=1)); log.ask("2", F(off=1))
+    out["off_task"] = log
     return out
 
 
@@ -380,3 +383,83 @@ def test_server_uniform_supports_from_second_question(tmp_path):
     d = events_of(app, s, "DECISION")[-1].payload
     assert (d["support_type"], d["reason"], d["shadow_support_type"], d["group"]) == \
         ("trace_predict", "uniform", "self_explain", "uniform")
+
+
+# ---------------------------------------------------------------- v1.5-dev.2：学習目標外（off_task）
+def _off_task_log(group, off_feats):
+    """c1：A-P → 質問2（学習目標外かどうかを off_feats で変える） → 質問3（P-P になる新しい質問）。"""
+    log = Log(group=group)
+    log.task("t1")
+    log.cycle_passive_adopt(F(h2=1))
+    p = log.ask("今日の昼ごはん何にしようかな", off_feats)
+    r = log.respond(code_block(PROG_A), p)
+    log.paste_replace_all(PROG_A, r)
+    log.run("")
+    log.ask("3", F())
+    return log
+
+
+def test_off_task_not_eligible_in_both_groups():
+    da, du = decs(_off_task_log("adaptive", F(off=1))), decs(_off_task_log("uniform", F(off=1)))
+    # 判定の機会は両群で一致し、off_task の質問はどちらの群でも支援なし
+    assert [(d.eligible, d.reason if not d.eligible else "") for d in da] == \
+        [(d.eligible, d.reason if not d.eligible else "") for d in du]
+    for d in (da[1], du[1]):
+        assert (d.outcome, d.reason, d.support_type, d.shadow_support_type) == \
+            ("not_eligible", "off_task", None, None)
+        assert d.decision_cell == "P-P"                   # 判定状態は記録する
+    # 支援を出していないので、次の質問は prev_intervened にならず判定の機会がある
+    assert (da[2].reason, da[2].support_type) == ("candidate", "decompose")
+    assert (du[2].reason, du[2].support_type) == ("uniform", "trace_predict")
+
+
+def test_off_task_without_span_is_unknown_and_treated_as_not_off_task():
+    log = _off_task_log("adaptive", F(off=1, off_span=False))
+    eng = replay(log.events, NEW)
+    c2 = eng.cycles[1]
+    assert c2.off_task is None                            # 0 にせず不明のまま記録
+    assert c2.hs_features["off_task"] is None
+    assert "off_task_missing_span" in c2.review
+    assert c2.hs == "Passive"                             # HS はそのまま判定する
+    d = eng.decisions[1]
+    assert d.eligible and (d.reason, d.support_type) == ("candidate", "decompose")
+    # 根拠があれば off_task
+    assert replay(_off_task_log("adaptive", F(off=1)).events, NEW).cycles[1].off_task is True
+
+
+def test_off_task_reason_order():
+    # 支援しないフェーズ・確認の質問は off_task より先に判定する。フェーズ最初の質問より off_task が先
+    log = Log(); log.task("i1", phase="intro"); log.cycle_passive_adopt(F(h2=1)); log.ask("x", F(off=1))
+    assert decs(log)[-1].reason == "support_disabled_phase"
+    log = Log(); log.task("t1"); log.cycle_passive_adopt(F(h2=1))
+    p = log.ask("2", F()); log.respond("…", p); log.ask("昼ごはん？", F(followup=1, off=1))
+    assert decs(log)[-1].reason == "followup"
+    log = Log(); log.task("t1"); log.ask("昼ごはん？", F(off=1))
+    assert decs(log)[0].reason == "off_task"
+
+
+def test_v15_dev1_keeps_previous_off_task_handling():
+    from engine.config import config_for_rule_version
+    dev1 = config_for_rule_version("v1.5-dev.1")
+    da = replay(_off_task_log("adaptive", F(off=1)).events, dev1).decisions
+    du = replay(_off_task_log("uniform", F(off=1)).events, dev1).decisions
+    assert (da[1].eligible, da[1].outcome, da[1].reason) == (True, "no_intervention", "off_task")
+    assert (du[1].support_type, du[1].reason) == ("trace_predict", "uniform")
+    # dev.1 は根拠を求めない
+    eng = replay(_off_task_log("adaptive", F(off=1, off_span=False)).events, dev1)
+    assert eng.cycles[1].off_task is True and eng.decisions[1].reason == "off_task"
+
+
+def test_server_uniform_off_task_gets_no_support(tmp_path):
+    from server_helpers import Script, make_app, start
+    from test_server import events_of, passive_cycle
+    script = Script()
+    app = make_app(tmp_path, script)
+    s = start(app, "uniform")
+    passive_cycle(s, "q1", F(h2=1), script)
+    script.features["今日の天気は？"] = F(off=1)
+    r = s.submit_prompt("今日の天気は？")
+    d = events_of(app, s, "DECISION")[-1].payload
+    assert (d["outcome"], d["reason"], d["support_type"]) == ("not_eligible", "off_task", None)
+    assert r["state"]["support"] is None and not events_of(app, s, "SUPPORT_SHOWN")
+    assert compare_decisions(replay(app.store.events(s.pid), app.engine_cfg), app.store.events(s.pid))["matches"]

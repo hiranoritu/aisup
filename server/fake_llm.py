@@ -31,10 +31,13 @@ def _features(text: str) -> dict:
     for k, v in (("h1", h1), ("h2", h2), ("h3", h3), ("h4", h4)):
         if v:
             spans[k] = v
+    off = hit("昼ごはん", "天気", "どのキー")
+    if off:
+        spans["off_task"] = off
     follow = hit("さっき", "この回答", "今のコード", "なぜそう", "本当に")
     return {"h1": int(bool(h1)), "h2": int(bool(h2)), "h3": int(bool(h3)), "h4": int(bool(h4)),
             "is_followup": int(bool(follow)), "followup_confidence": 0.9,
-            "asks_about_answer": int(bool(hit("なぜそう", "本当に", "正しい"))), "off_task": 0, "spans": spans}
+            "asks_about_answer": int(bool(hit("なぜそう", "本当に", "正しい"))), "off_task": int(bool(off)), "spans": spans}
 
 
 def make_fake_llm(tasks: list[Task]) -> FuncLLM:

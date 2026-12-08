@@ -299,9 +299,13 @@ def test_v13_rule_version_reproduces_previous_config():
     assert config_hash(V14) == "1e4830b6240290fe"     # v1.5 にする前の既定設定のハッシュ
     v15 = config_for_rule_version("v1.5")
     assert v15 == make_config() and v15["policy"]["decision_rule"] == "hs_now_ru_prev"
-    # サイクル状態の規則は v1.4 と同じ（違うのは介入判定の設定だけ）
-    strip = lambda c: {k: v for k, v in c.items() if k not in ("rule_version", "policy", "ru_finalize_timeout_ms")}
+    # サイクル状態の規則は v1.4 と同じ（違うのは介入判定の設定と、off_task の根拠の要否だけ。HS・RU には影響しない）
+    strip = lambda c: {k: v for k, v in c.items()
+                       if k not in ("rule_version", "policy", "ru_finalize_timeout_ms", "off_task_span_required")}
     assert strip(v15) == strip(V14)
+    # v1.5-dev.1（off_task を変える前）の設定も再現できる
+    v151 = config_for_rule_version("v1.5-dev.1")
+    assert config_hash(v151) == "953a14554fdaf793" and "off_task_rule" not in v151["policy"]
 
 
 def test_same_log_replays_under_both_rule_versions():
