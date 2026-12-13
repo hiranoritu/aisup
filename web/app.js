@@ -178,16 +178,12 @@ codeEl.addEventListener("input", (e) => {
   pendingSel = null;
   pendingPaste = null;
   if (edit.delete_len === 0 && edit.insert_text === "") return;
-  enqueue("CODE_EDIT", { ...edit, kind, input_type: e.inputType || "" });
+  const auto = codeAutoEdit ? { auto: codeAutoEdit } : {};     // 自動の字下げ（codekeys.js）
+  enqueue("CODE_EDIT", { ...edit, kind, input_type: e.inputType || "", ...auto });
   prevText = cur;
   updateGutter();
 });
-codeEl.addEventListener("keydown", (e) => {
-  if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !codeEl.readOnly) {
-    e.preventDefault();
-    document.execCommand("insertText", false, "    "); // input イベント（insertText）として記録される
-  }
-});
+attachCodeKeys(codeEl, { tab: true });   // 改行の字下げ・} の字下げ・Tab（input イベント insertText として記録される）
 codeEl.addEventListener("scroll", () => { $("gutter").scrollTop = codeEl.scrollTop; });
 
 function updateGutter() {
@@ -515,6 +511,7 @@ function renderCode(sp, body, act, last) {
   body.append(ed, el("div", { class: "note", text: "標準入力（試し実行用）" }), stdin);
   guardPaste(ed, "support_code");
   const edHL = attachHighlight(ed);
+  attachCodeKeys(ed);
   edHL.wrap.classList.add("mini");
   body.append(out);
   if (last) {

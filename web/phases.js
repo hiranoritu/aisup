@@ -186,6 +186,7 @@ function formItem(it, num, kind) {
     else if (it.type === "code") guardPaste(ta, "questionnaire_code");
     if (it.type === "code") {
       const hl = attachHighlight(ta);
+      attachCodeKeys(ta);
       hl.wrap.classList.add("mini");
     }
   }

@@ -1,5 +1,7 @@
 // C コードの色分け（表示専用）。エディタの入力・イベント記録には関与しない。
 // textarea の文字を透明にし、同じ位置に色付きの <pre> を重ねる方式。
+// 2026-12-13：かっこ ( ) [ ] { } を入れ子の深さで色分けし、エディタではカーソル位置のかっこと対になるかっこを強調する。
+// 対のない閉じかっこには波線を付ける。
 "use strict";
 
 const C_KEYWORDS = new Set(("if else for while do switch case default return break continue goto sizeof " +
@@ -17,6 +19,7 @@ const C_RULES = [
   ["number", /(?:0[xX][0-9a-fA-F]+|\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+)[uUlLfF]*/y],
   ["ident", /[A-Za-z_]\w*/y],
   ["ptr", /->|&&|\*|&/y],   // && は論理演算なので ptr にしない（下で戻す）
+  ["bracket", /[()[\]{}]/y],
   ["space", /\s+/y],
 ];
 
@@ -55,7 +58,7 @@ function tokenizeC(src) {
       if (text === "&&" || binary) cls = "plain";
     } else if (cls === "space") cls = "plain";
     const operand = hit[0] === "number" || hit[0] === "string" || (hit[0] === "ident" && cls === "plain");
-    out.push({ text, cls, operand });
+    out.push({ text, cls, operand, pos: i });
     i += text.length;
     if (text.includes("\n")) lineStart = /\n[ \t]*$/.test(text) || text.endsWith("\n");
     else if (cls !== "plain" || text.trim()) lineStart = false;
@@ -67,21 +70,44 @@ function tokenizeC(src) {
       while (j < out.length && !out[j].text.includes("\n")) { if (out[j].cls !== "comment") out[j].cls = "preproc"; j++; }
     }
   }
+  pairBrackets(out);
   return out;
+}
+
+// かっこの対応を付ける（文字列・コメントの中は数えない）。t.depth（入れ子の深さ）、t.match（対の字句）、
+// t.bad（対のない閉じかっこ）。戻り値は閉じていない開きかっこ（外側から順）。
+const BR_OPEN = { "(": ")", "[": "]", "{": "}" };
+function pairBrackets(toks) {
+  const stack = [];
+  for (const t of toks) {
+    if (t.cls !== "bracket") continue;
+    if (BR_OPEN[t.text]) { t.depth = stack.length; stack.push(t); continue; }
+    const top = stack[stack.length - 1];
+    if (top && BR_OPEN[top.text] === t.text) {
+      stack.pop();
+      t.depth = stack.length;
+      t.match = top;
+      top.match = t;
+    } else t.bad = true;
+  }
+  return stack;
 }
 
 function tokenSpan(t) {
   if (t.cls === "plain") return document.createTextNode(t.text);
   const s = document.createElement("span");
-  s.className = "tk-" + t.cls;
+  s.className = t.cls === "bracket" ? (t.bad ? "tk-br-bad" : "tk-br" + (t.depth % 3)) : "tk-" + t.cls;
   s.textContent = t.text;
+  if (t.cls === "bracket") t.el = s;
   return s;
 }
 
-// コード全体を色付きの要素列にする
+// コード全体を色付きの要素列にする。字句の列を返す（かっこは t.el に要素を持つ）
 function highlightInto(el, src) {
   el.textContent = "";
-  for (const t of tokenizeC(src)) el.append(tokenSpan(t));
+  const toks = tokenizeC(src);
+  for (const t of toks) el.append(tokenSpan(t));
+  return toks;
 }
 
 // 行ごとに分けた要素列（行番号付き表示用）。複数行のコメントも正しく色付けする。
@@ -91,7 +117,7 @@ function highlightLines(src) {
     const parts = t.text.split("\n");
     parts.forEach((p, idx) => {
       if (idx > 0) lines.push([]);
-      if (p) lines[lines.length - 1].push(tokenSpan({ text: p, cls: t.cls }));
+      if (p) lines[lines.length - 1].push(tokenSpan({ ...t, text: p }));
     });
   }
   return lines;
@@ -108,15 +134,33 @@ function attachHighlight(ta) {
   wrap.append(pre, ta);
   ta.classList.add("hl-input");
   let pending = false;
+  let brackets = new Map();     // 位置 → かっこの字句
+  let marked = [];
   const sync = () => { pre.scrollTop = ta.scrollTop; pre.scrollLeft = ta.scrollLeft; };
+  // カーソルの直前か直後のかっこと、その対を強調する
+  const updateMatch = () => {
+    marked.forEach((e) => e.classList.remove("tk-match"));
+    marked = [];
+    if (document.activeElement !== ta || ta.selectionStart !== ta.selectionEnd) return;
+    const c = ta.selectionStart;
+    const t = brackets.get(c - 1) || brackets.get(c);
+    if (!t || !t.match) return;
+    marked = [t.el, t.match.el];
+    marked.forEach((e) => e.classList.add("tk-match"));
+  };
   const refresh = () => {
     pending = false;
-    highlightInto(pre, ta.value + "\n");   // 末尾の改行でも高さを合わせる
+    const toks = highlightInto(pre, ta.value + "\n");   // 末尾の改行でも高さを合わせる
+    brackets = new Map(toks.filter((t) => t.cls === "bracket").map((t) => [t.pos, t]));
+    marked = [];
+    updateMatch();
     sync();
   };
   const schedule = () => { if (!pending) { pending = true; requestAnimationFrame(refresh); } };
   ta.addEventListener("input", schedule);
   ta.addEventListener("scroll", sync);
+  for (const ev of ["keyup", "mouseup", "focus", "blur", "select"]) ta.addEventListener(ev, updateMatch);
+  document.addEventListener("selectionchange", () => { if (document.activeElement === ta || marked.length) updateMatch(); });
   refresh();
   return { refresh, wrap };
 }

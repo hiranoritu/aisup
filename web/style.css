@@ -85,6 +85,12 @@ fieldset.item legend { font-weight: 600; padding: 0 4px; white-space: pre-wrap; 
 .tk-comment { color: #6b7280; font-style: italic; }
 .tk-preproc { color: #966000; }
 .tk-ptr { color: #c01d6f; font-weight: 700; }
+/* かっこの入れ子の深さ（3色の繰り返し）・カーソル位置の対・対のない閉じかっこ（字幅を変えない指定だけ） */
+.tk-br0 { color: #9a6b00; }
+.tk-br1 { color: #7b3fbf; }
+.tk-br2 { color: #0f7a9e; }
+.tk-br-bad { color: var(--ng); text-decoration: underline wavy var(--ng); }
+.tk-match { background: rgba(35, 87, 198, .18); outline: 1px solid rgba(35, 87, 198, .55); border-radius: 2px; }
 
 /* 色付き表示を重ねたエディタ */
 .hl-wrap { position: relative; flex: 1; min-width: 0; overflow: hidden; }
