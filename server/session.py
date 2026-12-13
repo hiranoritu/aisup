@@ -36,6 +36,9 @@ CLIENT_EVENT_TYPES = {"CODE_EDIT", "COPY_FROM_AI", "COPY_IN_EDITOR", "CODE_SNAPS
 # 研究用の比較・参考値の LLM 呼び出し（学習者の利用上限には数えない）
 RESEARCH_PURPOSES = {"features_shadow", "features_revised"}
 ANY_PHASE_TYPES = {"FOCUS_CHANGE", "CLIENT_INFO", "PASTE_BLOCKED"}
+# エディタ・AI 回答に結びつく記録。画面は task_id（その時に表示していた課題）を付けて送る（2026-12-13）。
+# 課題が切り替わった後に届いた前の課題の記録は、エディタの内容に反映せず CLIENT_INFO（stale_task）として残す
+TASK_BOUND_TYPES = {"CODE_EDIT", "CODE_SNAPSHOT", "COPY_IN_EDITOR", "COPY_FROM_AI"}
 EDIT_KINDS = {"typed", "paste", "undo", "redo", "other"}
 ACTIVE = "active"
 
@@ -745,6 +748,13 @@ class ParticipantSession:
         in_task = self.status == ACTIVE and self.task is not None
         if typ not in ANY_PHASE_TYPES and not in_task:
             p = {"client_seq": seq, "ignored_type": typ, "reason": "not_in_task", "page_id": p.get("page_id")}
+            typ = "CLIENT_INFO"
+        elif typ in TASK_BOUND_TYPES and isinstance(p.get("task_id"), str) and p["task_id"] != self.task.task_id:
+            # 例：フェーズの時間切れで次の課題に移った直後に、前の課題の定期スナップショットが届いた
+            orig = {k: v for k, v in p.items() if k not in ("client_seq", "client_t", "page_id", "server_recv_t")}
+            p = {"client_seq": seq, "ignored_type": typ, "reason": "stale_task", "client_task_id": p["task_id"],
+                 "current_task_id": self.task.task_id, "client_t": p.get("client_t"), "page_id": p.get("page_id"),
+                 "server_recv_t": p.get("server_recv_t"), "payload": orig}
             typ = "CLIENT_INFO"
         elif typ == "CODE_EDIT":
             p = self._normalize_edit(p)

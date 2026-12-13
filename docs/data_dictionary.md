@@ -86,7 +86,8 @@
 | ELIGIBILITY | eligible | bool? | 対象条件（「配列と関数を学んだ」が「はい」かつ「ポインタを学んだ」が「ない」）に合うか。未回答があれば null。条件に合わなくても参加は続けます | 質 |
 | | rule / answers | object | 判定に使った条件と回答（選択肢の番号） | 再 |
 | CLIENT_INFO | event | str? | `page_open`（ページを開いた） | 質 |
-| | ignored_type / reason | str? | 受け付けなかった端末イベントの種類と理由（not_in_task・bad_payload） | 質 |
+| | ignored_type / reason | str? | 受け付けなかった端末イベントの種類と理由（not_in_task・bad_payload・stale_task） | 質 |
+| | client_task_id / current_task_id / payload | str / str / object | stale_task のとき（2026-12-13）：画面が表示していた課題、サーバの今の課題、届いた記録の中身。課題の切替（時間切れなど）の直後に届いた前の課題の記録で、エディタの内容には反映しない | 質 |
 | | user_agent など | — | ENV_CHECK と同じ端末の情報 | 質 |
 | CLIENT_GAP | from_seq / to_seq / waited_s | int / int / float | 連番が欠けた範囲と、待った秒数。そのサイクルの C・I・E は Unknown になります | RQ1, 質 |
 | LIMIT_REACHED | limit / action | str | 上限の種類（questions・cost）と処置（notify・block） | 費, 質 |
@@ -177,6 +178,7 @@
 |---|---|---|---|---|
 | CODE_EDIT | offset / delete_len / insert_text | int / int / str | 変更した位置、削除した文字数、挿入した文字列 | RQ1, RQ2 |
 | | kind | str | typed ／ paste ／ undo ／ redo ／ other | RQ1, RQ2 |
+| | task_id | str? | 画面が表示していた課題（2026-12-13。CODE_EDIT・CODE_SNAPSHOT・COPY_IN_EDITOR・COPY_FROM_AI に付く）。今の課題と違えば CLIENT_INFO（stale_task）になる | 質 |
 | | auto | str? | 画面が自動で入れた字下げ（2026-12-13）：indent（改行で前の行の字下げを引き継ぐ。{ の後は1段深く）／ dedent（空白だけの行で } を打ち、対応する { の字下げにそろえた）／ tab（Tab キーで空白4つ）。kind は typed のまま。付いていなければ学習者が打った文字だけ | RQ1, 質 |
 | | source | object? | 貼り付けの由来：{type: ai, response_id, block_id} ／ {type: editor} ／ {type: external} | RQ1 |
 | | unblocked_external / claimed_source | bool / str | 画面で遮断されるはずの外部貼り付けが届いた印（質の確認用） | 質 |

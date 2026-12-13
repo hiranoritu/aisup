@@ -119,6 +119,11 @@ function setBusy(on, msg) {
 }
 
 // ------------------------------------------------------------------ エディタ
+// エディタ・AI 回答に結びつく記録には、表示している課題の ID を付ける。課題が切り替わった直後に前の課題の
+// 記録が届いても、サーバは新しい課題のエディタに反映しない（2026-12-13）
+function enqueueTask(type, payload) {
+  enqueue(type, S && S.task ? { ...payload, task_id: S.task.task_id } : payload);
+}
 const KIND = (t) => {
   if (!t) return "other";
   if (t === "insertFromPaste" || t === "insertFromPasteAsQuotation") return "paste";
@@ -148,7 +153,7 @@ guardPaste($("prompt"), "chat");         // チャット欄も同じ（2026-11-2
 const codeHL = attachHighlight(codeEl);
 function editorCopy(cut) {
   const a = codeEl.selectionStart, b = codeEl.selectionEnd;
-  if (b > a) enqueue("COPY_IN_EDITOR", { offset: a, length: b - a, cut });
+  if (b > a) enqueueTask("COPY_IN_EDITOR", { offset: a, length: b - a, cut });
 }
 codeEl.addEventListener("copy", () => editorCopy(false));
 codeEl.addEventListener("cut", () => editorCopy(true));
@@ -179,7 +184,7 @@ codeEl.addEventListener("input", (e) => {
   pendingPaste = null;
   if (edit.delete_len === 0 && edit.insert_text === "") return;
   const auto = codeAutoEdit ? { auto: codeAutoEdit } : {};     // 自動の字下げ（codekeys.js）
-  enqueue("CODE_EDIT", { ...edit, kind, input_type: e.inputType || "", ...auto });
+  enqueueTask("CODE_EDIT", { ...edit, kind, input_type: e.inputType || "", ...auto });
   prevText = cur;
   updateGutter();
 });
@@ -197,7 +202,7 @@ function updateGutter() {
 
 // 定期スナップショット（CODE_EDIT 欠損に備えた冗長記録）
 setInterval(() => {
-  if (S && S.task && S.phase && S.phase.kind === "tasks" && !locked()) enqueue("CODE_SNAPSHOT", { text: codeEl.value, reason: "interval" });
+  if (S && S.task && S.phase && S.phase.kind === "tasks" && !locked()) enqueueTask("CODE_SNAPSHOT", { text: codeEl.value, reason: "interval" });
 }, 10000);
 window.addEventListener("pagehide", () => {
   // 未送信のイベントは端末に保存済み（次に開いたとき送る）。ここでは届けば早く届くように送るだけ
@@ -278,13 +283,13 @@ function copyBlocked() { return !!(S && S.support && S.settings.block_copy_durin
 
 async function copyBlock(responseId, seg) {
   if (copyBlocked()) {
-    enqueue("COPY_FROM_AI", { response_id: responseId, block_id: seg.block_id, text: seg.code, method: "button" });
+    enqueueTask("COPY_FROM_AI", { response_id: responseId, block_id: seg.block_id, text: seg.code, method: "button" });
     toast("支援が終わるまでコピーできません");
     return;
   }
   const ok = await writeClipboard(seg.code);
   if (!ok) { toast("コピーできませんでした。コードを選択してコピーしてください。"); return; }
-  enqueue("COPY_FROM_AI", { response_id: responseId, block_id: seg.block_id, text: seg.code, method: "button" });
+  enqueueTask("COPY_FROM_AI", { response_id: responseId, block_id: seg.block_id, text: seg.code, method: "button" });
   toast("コピーしました");
 }
 
@@ -315,11 +320,11 @@ $("chat").addEventListener("copy", (e) => {
     block_id: preA && preA === preF ? preA.getAttribute("data-block-id") : null, text, method: "selection" };
   if (copyBlocked()) {
     e.preventDefault();
-    enqueue("COPY_FROM_AI", payload);
+    enqueueTask("COPY_FROM_AI", payload);
     toast("支援が終わるまでコピーできません");
     return;
   }
-  if (payload.response_id) enqueue("COPY_FROM_AI", payload);
+  if (payload.response_id) enqueueTask("COPY_FROM_AI", payload);
 });
 
 $("ask").addEventListener("submit", async (e) => {
