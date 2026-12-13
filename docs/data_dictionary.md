@@ -68,6 +68,12 @@
 | SESSION_END | reason | str | completed ／ declined | RQ3, 質 |
 | | phases_reached | list | 到達したフェーズ。謝礼の条件の確認に使います | 質 |
 | SESSION_EXPIRED | opened_t | float | 最初に開いた時刻（24 時間で無効） | 質 |
+| PAUSE_START | phase | str | 一時停止したフェーズ（2026-12-13） | RQ3, 質 |
+| | remaining_s | float | 停止した時点のフェーズの残り秒数 | 質 |
+| | pause_used_s, pause_left_s | float | それまでに使った停止の合計秒数と、残りの停止可能秒数（合計の上限は session.pause.max_total_s） | 質 |
+| PAUSE_END | phase | str | フェーズ ID | RQ3, 質 |
+| | paused_s | float | 停止していた秒数（この分だけフェーズの時間上限を後ろへずらす） | RQ3, 質 |
+| | by | str | participant（参加者が再開）／ limit（停止の合計が上限に達して自動で再開）／ phase_end ／ stopped ／ expired | 質 |
 | SESSION_RESUME | gap_s | float | 中断していた秒数 | RQ3, 質 |
 | | over_limit | bool | 30 分を超える中断だったか | 質 |
 | | text | str | 再開したときのエディタの全文 | 再 |
@@ -294,9 +300,11 @@
 | consent, env_ok, mobile | 同意、環境確認の結果、スマートフォンか | 質 |
 | eligible | 対象条件に合うか（ELIGIBILITY。未回答は空欄）。分析から除外するときに使います | 質 |
 | bg1, bg2, bg3 | 履修状況の回答（選択肢の番号。§8） | 質 |
-| {phase}_time_s, {phase}_end_reason | intro・pretest・main・post・posttest・questionnaire の所要秒数と終わり方（completed・timeout・admin など） | RQ3 |
+| {phase}_time_s, {phase}_end_reason | intro・pretest・main・post・posttest・questionnaire の所要秒数と終わり方（completed・timeout・admin など）。所要秒数は実時間で、一時停止した時間を含む | RQ3 |
+| {phase}_pause_s | そのフェーズで一時停止していた秒数（2026-12-13）。停止を除いた所要時間は {phase}_time_s − {phase}_pause_s | RQ3 |
 | {phase}_tasks_total, {phase}_tasks_passed | intro・main・post の課題数と合格した課題数 | RQ2, RQ3 |
 | {task_id}_reached, _passed, _time_s, _submits | 課題ごと：着手したか、合格したか（未着手は空欄）、TASK_START から TASK_END までの秒数、提出回数 | RQ2, RQ3 |
+| {task_id}_pause_s | その課題の途中で一時停止していた秒数（_time_s に含まれる） | RQ3 |
 | {task_id}_final_pointer_arith | 課題終了時のコードにポインタ演算があるか（構文エラーは空欄）。主課題3の確認に使います | RQ2 |
 | questions, questions_intro, questions_main, questions_post | 質問の数（PROMPT_DRAFT_SUBMIT） | RQ1, RQ3 |
 | ai_errors | 学習者用 AI の応答に失敗した回数 | 費, 質 |
@@ -316,6 +324,7 @@
 | away_count, away_s, away_unknown | タブ離脱の回数、合計秒数、長さが分からない離脱の数（再読込をまたいだものなど） | 質 |
 | pastes_blocked, unblocked_external_pastes | 外部からの貼り付けを遮断した回数と、遮断をすり抜けた貼り付けの回数 | 質 |
 | resumes, resume_gap_s, resumes_over_limit | 中断後の再開の回数・中断の合計秒数・30 分を超えた中断の数 | RQ3, 質 |
+| pauses, pause_s, pauses_auto_resumed | 一時停止の回数・停止の合計秒数・合計の上限で自動再開した数（2026-12-13） | RQ3, 質 |
 | client_gaps, page_opens, sandbox_errors | 連番の欠落、ページを開いた回数、実行環境の障害 | 質 |
 | llm_calls, llm_cost_usd, llm_cost_research_usd | LLM の呼び出し回数と費用（学習者の利用分・研究用の比較分） | 費 |
 | llm_tokens_input, llm_tokens_output | 入力・出力のトークン数の合計 | 費 |

@@ -389,6 +389,7 @@ class App:
                 out.append({
                     "participant_id": p["participant_id"], "group": p["group"], "token": p["token"],
                     "slot": p.get("slot"), "note": p["note"], "status": s.status,
+                    "paused": s.paused_t is not None, "pause_used_s": int(s.pause_used_s),
                     "phase": ph["id"] if ph else None, "task_id": s.task.task_id if s.task else None,
                     "remaining_s": None if dl is None or s.status != "active" else max(0, int(dl - now)),
                     "last_t": s.last_t, "idle_s": int(now - s.last_t) if s.last_t else None,
@@ -722,6 +723,14 @@ class Handler(BaseHTTPRequestHandler):
         b = self._body()
         self._json(200, self._synced(b).task_next())
 
+    def api_pause(self, _q):
+        b = self._body()
+        self._json(200, self._synced(b).pause())
+
+    def api_resume(self, _q):
+        self._body()
+        self._json(200, self._participant().resume())
+
     def api_material(self, q):
         self._participant()
         mid = (q.get("id") or [""])[0]
@@ -879,6 +888,8 @@ ROUTES = {
     ("POST", "/api/answers"): Handler.api_answers,
     ("POST", "/api/task/submit"): Handler.api_task_submit,
     ("POST", "/api/task/next"): Handler.api_task_next,
+    ("POST", "/api/pause"): Handler.api_pause,
+    ("POST", "/api/resume"): Handler.api_resume,
     ("GET", "/api/material"): Handler.api_material,
     ("POST", "/api/run"): Handler.api_run,
     ("POST", "/api/prompt"): Handler.api_prompt,

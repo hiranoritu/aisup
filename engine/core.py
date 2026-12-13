@@ -56,6 +56,7 @@ class Engine:
         self._last_intervened_idx = -1   # self.cycles 内の添字（§13-2 案B 用）
         # v1.2：離脱・復帰直後の打鍵・エディタ内コピー
         self._away: Optional[tuple[str, float]] = None      # (page_id, 離脱開始の client_t[ms])
+        self._paused = False                                # 参加者の一時停止中（2026-12-13）
         self._burst: Optional[dict] = None                  # 復帰直後の打鍵の集計中
         self._clip: Optional[tuple[str, list[str]]] = None  # エディタ内でコピーした (文字列, 由来ラベル列)
         self._last_compile: Optional[tuple[str, bool]] = None  # v1.4：(コードのハッシュ, 成功したか)
@@ -275,7 +276,8 @@ class Engine:
             return None
         dur = max(0.0, (float(ct) - start_ct) / 1000.0)
         self.open.away_s += dur
-        self._lat_away(ev, dur)
+        if not self._paused:      # 一時停止中の離脱は PAUSE_END の停止時間に含まれるので、二重に引かない
+            self._lat_away(ev, dur)
         if dur >= self.cfg["thresholds"]["contam_min_away_s"]:
             self._burst = {"page": page, "start": float(ct), "chars": 0}
         return None
@@ -318,6 +320,24 @@ class Engine:
             if self.open is not None:
                 self.open.gap = True
                 self.open.gap_reasons.append("resume_text_mismatch")
+        return None
+
+    def _on_pause_start(self, ev: Event, _s: bool):
+        self._paused = True
+        return None
+
+    def _on_pause_end(self, ev: Event, _s: bool):
+        """参加者の一時停止（2026-12-13）。中断と同じく interruptions・interruption_s に数え、
+        回答後の最初の操作までの時間（response_latency）から停止時間を除く。判定規則には使わない。"""
+        self._paused = False
+        if self.open is not None:
+            self.open.interruptions += 1
+            try:
+                dur = max(0.0, float(ev.payload.get("paused_s") or 0.0))
+                self.open.interruption_s += dur
+                self._lat_away(ev, dur)
+            except (TypeError, ValueError):
+                self._lat_away(ev, None)
         return None
 
     def _on_phase_end(self, ev: Event, _s: bool):

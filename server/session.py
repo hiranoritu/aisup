@@ -89,6 +89,10 @@ class ParticipantSession:
         self.answers: dict[str, dict[str, Any]] = {}
         self.env_ok = False
         self.phases_reached: list[str] = []
+        # 一時停止（2026-12-13）
+        self.paused_t: Optional[float] = None  # 停止を始めた時刻（停止中でなければ None）
+        self.pause_used_s = 0.0                # 終わった停止の合計（参加全体。上限 session.pause.max_total_s）
+        self.phase_pause_s = 0.0               # 今のフェーズで終わった停止の合計（時間上限を延ばす分）
         # 課題・チャット・支援
         self.task: Optional[Task] = None
         self.chat: dict[str, list[dict[str, Any]]] = {}
@@ -146,6 +150,8 @@ class ParticipantSession:
             self.status = ACTIVE
             self.phase_idx = self.app.phase_index[p["phase"]]
             self.phase_t0 = ev.t
+            self.phase_pause_s = 0.0
+            self.paused_t = None
             self.task_pos = -1
             self.task = None
             self.phases_reached.append(p["phase"])
@@ -186,6 +192,15 @@ class ParticipantSession:
             self.status = "expired"
             self.task = None
             self.version += 1
+        elif typ == "PAUSE_START":
+            # version は増やさない（画面の作り直しで入力途中のテスト・質問紙の回答時間の記録を消さないため。
+            # 停止・再開は 5 秒ごとの状態の取得で画面に反映される）
+            self.paused_t = ev.t
+        elif typ == "PAUSE_END":
+            d = float(p.get("paused_s") or 0.0)
+            self.pause_used_s += d
+            self.phase_pause_s += d
+            self.paused_t = None
         elif typ == "CLIENT_INFO" and p.get("event") == "page_open":
             self.page_id = p.get("page_id")
         elif typ == "SESSION_RESUME":
@@ -249,11 +264,68 @@ class ParticipantSession:
     def phase(self) -> Optional[dict[str, Any]]:
         return self.app.phases[self.phase_idx] if 0 <= self.phase_idx < len(self.app.phases) else None
 
-    def deadline(self) -> Optional[float]:
+    def deadline(self, now: Optional[float] = None) -> Optional[float]:
+        """フェーズの時間上限の時刻。一時停止した時間の分だけ後ろへずらす（停止中は今の時刻まで停止したものとする）。"""
         ph = self.phase()
         if ph is None or not ph.get("time_limit_s"):
             return None
-        return self.phase_t0 + float(ph["time_limit_s"])
+        extra = self.phase_pause_s
+        if self.paused_t is not None:
+            extra += max(0.0, (self.clock() if now is None else now) - self.paused_t)
+        return self.phase_t0 + float(ph["time_limit_s"]) + extra
+
+    # ---------------------------------------------------------------- 一時停止（2026-12-13）
+    def _pause_cfg(self) -> dict[str, Any]:
+        return self.app.server_cfg["session"].get("pause") or {"enabled": False, "max_total_s": 0}
+
+    def _pause_phase_ok(self) -> bool:
+        ph = self.phase()
+        return (bool(self._pause_cfg().get("enabled")) and self.status == ACTIVE and ph is not None
+                and ph["kind"] in ("tasks", "test", "questionnaire") and bool(ph.get("time_limit_s")))
+
+    def pause_left_s(self, now: Optional[float] = None) -> float:
+        used = self.pause_used_s
+        if self.paused_t is not None:
+            used += max(0.0, (self.clock() if now is None else now) - self.paused_t)
+        return max(0.0, float(self._pause_cfg().get("max_total_s") or 0) - used)
+
+    def _end_pause(self, by: str) -> None:
+        """停止を終える（lock を持って呼ぶ）。"""
+        if self.paused_t is None:
+            return
+        ph = self.phase()
+        self.emit("PAUSE_END", {"phase": ph["id"] if ph else None, "by": by,
+                                "paused_s": round(max(0.0, self.clock() - self.paused_t), 3)})
+
+    def pause(self) -> dict[str, Any]:
+        if not self.flow.acquire(blocking=False):       # AI の回答待ち・採点・実行の途中は止めない
+            raise Busy("busy")
+        try:
+            with self.lock:
+                self.require_active(allow_paused=True)
+                if self.paused_t is None:
+                    if not self._pause_phase_ok():
+                        raise BadRequest("pause_not_allowed")
+                    if self.support is not None:
+                        raise BadRequest("pause_during_support")
+                    now = self.clock()
+                    left = self.pause_left_s(now)
+                    if left <= 0:
+                        raise BadRequest("pause_limit")
+                    dl = self.deadline(now)
+                    self.emit("PAUSE_START", {"phase": self.phase()["id"],
+                                              "remaining_s": None if dl is None else round(max(0.0, dl - now), 1),
+                                              "pause_used_s": round(self.pause_used_s, 1),
+                                              "pause_left_s": round(left, 1)})
+        finally:
+            self.flow.release()
+        return {"state": self.state()}
+
+    def resume(self) -> dict[str, Any]:
+        with self.flow, self.lock:
+            self.require_active(allow_paused=True)
+            self._end_pause("participant")
+        return {"state": self.state()}
 
     def _start_phase(self, idx: int) -> None:
         ph = self.app.phases[idx]
@@ -286,6 +358,7 @@ class ParticipantSession:
         ph = self.phase()
         if ph is None:
             return
+        self._end_pause("phase_end")
         if self.support is not None:
             self.emit("SUPPORT_END", {"opportunity_id": self.support["opportunity_id"], "reason": "aborted",
                                       "by": "phase_" + reason})
@@ -310,6 +383,7 @@ class ParticipantSession:
             with self.lock:
                 now = self.clock()
                 if self.opened_t is not None and now - self.opened_t >= self.app.server_cfg["session"]["expiry_s"]:
+                    self._end_pause("expired")
                     ph = self.phase()
                     if self.support is not None:
                         self.emit("SUPPORT_END", {"opportunity_id": self.support["opportunity_id"], "reason": "aborted",
@@ -321,15 +395,23 @@ class ParticipantSession:
                     self.emit("SESSION_EXPIRED", {"opened_t": self.opened_t}, task_id="")
                     self.app.notify(f"{self.pid}: 開始から期限を過ぎたため無効になりました")
                     return
-                dl = self.deadline()
+                if self.paused_t is not None:
+                    # 停止中は時間上限を進めない。停止の合計が上限に達したら自動で再開する
+                    if self.pause_left_s(now) <= 0:
+                        self._end_pause("limit")
+                        self.app.notify(f"{self.pid}: 一時停止の合計が上限に達したため自動で再開しました")
+                    return
+                dl = self.deadline(now)
                 if dl is not None and now >= dl:
                     self._end_phase("timeout")
         finally:
             self.flow.release()
 
-    def require_active(self) -> None:
+    def require_active(self, allow_paused: bool = False) -> None:
         if self.status != ACTIVE:
             raise BadRequest(f"session {self.status}")
+        if self.paused_t is not None and not allow_paused:
+            raise BadRequest("paused")
 
     def _require_kind(self, kind: str) -> dict[str, Any]:
         self.require_active()
@@ -349,6 +431,7 @@ class ParticipantSession:
                 "phase": None if ph is None else {
                     "id": ph["id"], "kind": ph["kind"], "index": self.phase_idx, "count": len(self.app.phases),
                     "deadline_t": self.deadline(), "title": self.app.phase_title(ph)},
+                "pause": self._pause_public(),
                 "busy": self.flow.locked(),
                 "completion_message": sc["completion_message"] if self.status == "done" else None,
                 "settings": {"allow_skip": sc["support"]["allow_skip"],
@@ -389,6 +472,14 @@ class ParticipantSession:
                     "ai_blocked_message": sc["llm_limits"]["block_message"] if self.ai_blocked() else "",
                 })
             return st
+
+    def _pause_public(self) -> dict[str, Any]:
+        now = self.clock()
+        dl = self.deadline(now)
+        return {"allowed": self._pause_phase_ok(), "paused": self.paused_t is not None,
+                "left_s": round(self.pause_left_s(now), 1),
+                "max_total_s": self._pause_cfg().get("max_total_s"),
+                "remaining_s": None if dl is None else round(max(0.0, dl - now), 1)}
 
     def _submit_public(self) -> Optional[dict[str, Any]]:
         s = self.last_submit
@@ -450,6 +541,7 @@ class ParticipantSession:
         with self.lock:
             if self.status in ("done", "withdrawn", "stopped", "expired"):
                 return
+            self._end_pause("stopped")
             if self.support is not None:
                 self.emit("SUPPORT_END", {"opportunity_id": self.support["opportunity_id"], "reason": "aborted",
                                           "by": "admin_stop"})
@@ -463,7 +555,7 @@ class ParticipantSession:
             raise Busy("busy")
         try:
             with self.lock:
-                self.require_active()
+                self.require_active(allow_paused=True)
                 self._end_phase("admin")
                 return self.phase()["id"] if self.status == ACTIVE else self.status
         finally:

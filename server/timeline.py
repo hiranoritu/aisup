@@ -220,6 +220,12 @@ def timeline_items(evs: list[Event]) -> list[dict[str, Any]]:
             items.append(_item(e, "away", f"外部からの貼り付けを遮断（{p.get('length')} 文字）"))
         elif t == "SESSION_RESUME":
             items.append(_item(e, "away", f"再開（中断 {p.get('gap_s')} 秒）"))
+        elif t == "PAUSE_START":
+            items.append(_item(e, "away", f"一時停止（フェーズの残り {p.get('remaining_s')} 秒）"))
+        elif t == "PAUSE_END":
+            by = {"participant": "参加者が再開", "limit": "停止の合計が上限に達して自動で再開",
+                  "phase_end": "フェーズの終了", "stopped": "参加の停止", "expired": "期限切れ"}.get(p.get("by"), p.get("by"))
+            items.append(_item(e, "away", f"一時停止の終了（{p.get('paused_s')} 秒。{by}）"))
         elif t == "CLIENT_GAP":
             items.append(_item(e, "away", f"記録の欠落（連番 {p.get('from_seq')}〜{p.get('to_seq')}）"))
         elif t == "MATERIAL_VIEW":

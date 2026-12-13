@@ -24,6 +24,13 @@ textarea, input[type=text] { font: inherit; border: 1px solid var(--line); borde
 .progress { color: var(--muted); font-size: 13px; }
 .phase-timer { font-variant-numeric: tabular-nums; font-size: 14px; color: var(--muted); }
 .phase-timer.low { color: var(--ng); font-weight: 700; }
+.pause-btn { padding: 3px 12px; font-size: 13px; }
+/* 一時停止中：ヘッダより下をすべて隠す */
+.pause-screen { position: fixed; left: 0; right: 0; bottom: 0; top: 48px; background: var(--bg); z-index: 40;
+  display: flex; align-items: center; justify-content: center; padding: 16px; }
+.pause-card { max-width: 520px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  padding: 24px 28px; text-align: center; }
+.pause-card h2 { margin-top: 0; }
 
 /* 同意・環境確認・テスト・質問紙 */
 .page { flex: 1; overflow: auto; padding: 16px; }

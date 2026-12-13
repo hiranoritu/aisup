@@ -116,6 +116,16 @@ def participant_row(p: dict[str, Any], evs: list[Event], eng: Engine, instrument
         end = ends.get(ph)
         row[f"{ph}_time_s"] = _secs(starts.get(ph), end.t if end else None)
         row[f"{ph}_end_reason"] = end.payload.get("reason") if end else None
+    # 一時停止（2026-12-13）。フェーズ・課題の所要時間（*_time_s）は実時間で、停止した時間を含む
+    pause_by_phase: Counter = Counter()
+    pause_by_task: Counter = Counter()
+    for e in by_type["PAUSE_END"]:
+        d = float(e.payload.get("paused_s") or 0.0)
+        pause_by_phase[e.payload.get("phase")] += d
+        if e.task_id:
+            pause_by_task[e.task_id] += d
+    for ph in ("intro", "pretest", "main", "post", "posttest", "questionnaire"):
+        row[f"{ph}_pause_s"] = round(pause_by_phase.get(ph, 0.0), 3)
     # 課題ごと：合格・所要時間・提出回数・終了時のポインタ演算
     task_start: dict[str, float] = {}
     task_end: dict[str, Event] = {}
@@ -134,6 +144,7 @@ def participant_row(p: dict[str, Any], evs: list[Event], eng: Engine, instrument
             row[f"{tid}_reached"] = tid in task_start
             row[f"{tid}_passed"] = tid in passed if tid in task_start else None
             row[f"{tid}_time_s"] = _secs(task_start.get(tid), end.t if end else None)
+            row[f"{tid}_pause_s"] = round(pause_by_task.get(tid, 0.0), 3)
             row[f"{tid}_submits"] = submits.get(tid, 0)
             po = (end.payload.get("final_pointer_ops") or {}) if end else {}
             row[f"{tid}_final_pointer_arith"] = po.get("uses_pointer_arith") if po.get("ok") else None
@@ -190,6 +201,9 @@ def participant_row(p: dict[str, Any], evs: list[Event], eng: Engine, instrument
                 "resumes": len(by_type["SESSION_RESUME"]),
                 "resume_gap_s": round(sum(float(e.payload.get("gap_s") or 0) for e in by_type["SESSION_RESUME"]), 3),
                 "resumes_over_limit": sum(1 for e in by_type["SESSION_RESUME"] if e.payload.get("over_limit")),
+                "pauses": len(by_type["PAUSE_START"]),
+                "pause_s": round(sum(float(e.payload.get("paused_s") or 0) for e in by_type["PAUSE_END"]), 3),
+                "pauses_auto_resumed": sum(1 for e in by_type["PAUSE_END"] if e.payload.get("by") == "limit"),
                 "client_gaps": len(by_type["CLIENT_GAP"]),
                 "page_opens": sum(1 for e in by_type["CLIENT_INFO"] if e.payload.get("event") == "page_open"),
                 "sandbox_errors": len(by_type["SANDBOX_ERROR"])})

@@ -50,7 +50,7 @@ async function refresh() {
   const tb = $("rows"); tb.textContent = "";
   for (const p of data.participants) {
     const tr = document.createElement("tr");
-    tr.append(td(p.participant_id), td(p.group === "adaptive" ? "適応" : "一律"), td(STATUS[p.status] || p.status),
+    tr.append(td(p.participant_id), td(p.group === "adaptive" ? "適応" : "一律"), td((STATUS[p.status] || p.status) + (p.paused ? "（一時停止中）" : "")),
       td(p.phase), td(p.task_id), td(mmss(p.remaining_s), "num"), td(ago(p.idle_s), "num"),
       td(String(p.cycles), "num"), td(String(p.interventions), "num"), td(String(p.questions), "num"),
       td(p.cost_usd.toFixed(2), "num"), td(String(p.contaminated_cycles), "num"), td(`${p.anomalies}/${p.errors}`, "num"));

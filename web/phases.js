@@ -219,13 +219,19 @@ function renderHeader(S) {
   $("task-title").textContent = ph ? ph.title : "";
   $("progress").textContent = ph ? `${ph.index + 1} / ${ph.count}` : "";
   clearInterval(headerTimer);
+  renderPause(S);
   const t = $("phase-timer");
   if (!ph || !ph.deadline_t || S.status !== "active") { t.textContent = ""; return; }
+  if (S.pause && S.pause.paused) {           // 停止中は残り時間を止めて表示する
+    t.textContent = `残り ${mmss(S.pause.remaining_s)}（停止中）`;
+    t.classList.remove("low");
+    return;
+  }
   const offset = Date.now() / 1000 - S.now_t;
   let savedNearEnd = false;
   const tick = () => {
     const left = Math.max(0, Math.round(ph.deadline_t - (Date.now() / 1000 - offset)));
-    t.textContent = `残り ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+    t.textContent = `残り ${mmss(left)}`;
     t.classList.toggle("low", left <= 120);
     // テスト・質問紙は上限の直前に入力途中の回答を保存する（自動保存の待ち時間で最後の入力を失わないように）
     if (left <= 3 && !savedNearEnd && !$("view-form").hidden) { savedNearEnd = true; saveForm(false); }
@@ -234,3 +240,61 @@ function renderHeader(S) {
   tick();
   headerTimer = setInterval(tick, 1000);
 }
+
+function mmss(sec) {
+  const v = Math.max(0, Math.round(sec || 0));
+  return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, "0")}`;
+}
+
+// ------------------------------------------------------------------ 一時停止（2026-12-13）
+// 時間上限のあるフェーズ（導入・テスト・課題・質問紙）で押せる。停止中は画面を隠し、フェーズの残り時間を止める。
+// 停止の合計には上限があり、使い切るとサーバが自動で再開する（5 秒ごとの状態の取得で画面に反映）。
+let pauseTimer = null;
+function renderPause(S) {
+  clearInterval(pauseTimer);
+  const pz = S.pause || {};
+  const active = S.status === "active";
+  const btn = $("pause-btn");
+  btn.hidden = !(active && pz.allowed && !pz.paused);
+  const noLeft = !(pz.left_s > 0);
+  btn.disabled = noLeft || !!S.support || !!S.busy;
+  btn.title = noLeft ? "一時停止できる時間をすべて使いました"
+    : S.support ? "支援の表示中は一時停止できません" : "フェーズの残り時間を止めて休憩できます";
+  const scr = $("pause-screen");
+  scr.hidden = !(active && pz.paused);
+  if (scr.hidden) return;
+  $("pause-remaining").textContent = S.pause.remaining_s == null ? "上限なし" : mmss(S.pause.remaining_s);
+  const offset = Date.now() / 1000 - S.now_t;
+  const tick = () => {
+    const left = Math.max(0, pz.left_s - (Date.now() / 1000 - offset - S.now_t));
+    $("pause-left").textContent = `一時停止はあと ${mmss(left)} 使えます（合計 ${Math.round((pz.max_total_s || 0) / 60)} 分まで）。`
+      + "使い切ると自動で再開し、残り時間が進みます。";
+    if (left <= 0) { clearInterval(pauseTimer); setTimeout(load, 2500); }
+  };
+  tick();
+  pauseTimer = setInterval(tick, 1000);
+}
+
+async function doPause() {
+  $("pause-btn").disabled = true;
+  if (!$("view-form").hidden) await saveForm(false);     // 入力途中の回答を先に保存する
+  try { S = (await action("/api/pause")).state; render(); }
+  catch (e) {
+    const code = e.body && e.body.error;
+    toast(e.status === 409 ? "処理中です。終わってから一時停止してください。"
+      : code === "pause_limit" ? "一時停止できる時間をすべて使いました。"
+      : code === "pause_during_support" ? "支援の表示中は一時停止できません。"
+      : "一時停止できませんでした: " + e.message);
+    load();
+  }
+}
+
+async function doResume() {
+  $("resume-btn").disabled = true;
+  try { S = (await api("/api/resume", {})).state; render(); }
+  catch (e) { toast("再開できませんでした: " + e.message); load(); }
+  finally { $("resume-btn").disabled = false; }
+}
+
+$("pause-btn").addEventListener("click", doPause);
+$("resume-btn").addEventListener("click", doResume);

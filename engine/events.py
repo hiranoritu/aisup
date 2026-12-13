@@ -53,6 +53,9 @@ EVENT_TYPES = frozenset({
     "SUPPORT_RATING",           # {opportunity_id, support_type, rating, rating_label, rating_ms}  支援ごとの必要性の評価
     "FORM_SUBMIT",              # {phase, timing, shown_client_t, page_id}  テスト・質問紙の確定と設問ごとの回答時間
     "ELIGIBILITY",              # {eligible, rule, answers}  対象条件（履修状況）に合うか
+    # 2026-12-13 参加者の一時停止（停止中はフェーズの時間上限を減らさない）
+    "PAUSE_START",              # {phase, remaining_s, pause_used_s, pause_left_s}
+    "PAUSE_END",                # {phase, paused_s, by: participant|limit|phase_end|stopped|expired}
 })
 
 
