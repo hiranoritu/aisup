@@ -19,7 +19,7 @@ from engine.core import Engine, replay
 from engine.events import Event
 from engine.export import _CYCLE_COLS, _DECISION_COLS, DECISION_REASONS
 
-TABLES = ("participants", "cycles", "opportunities", "supports", "tests")
+TABLES = ("participants", "cycles", "opportunities", "supports", "tests", "responses")
 
 
 def _cell(v: Any) -> Any:
@@ -355,6 +355,58 @@ def test_rows(pid: str, group: str, evs: list[Event], instruments: dict[str, dic
     return out
 
 
+# ======================================================================== 学習者用 AI の回答（2026-12-14）
+RESPONSE_COLS = [
+    "participant_id", "group", "phase", "task_id", "response_id", "prompt_event_id", "opportunity_id",
+    "followup", "hs_now", "revised", "learner_ai_prompt_version", "n_code_blocks",
+    "full_program_in_response", "full_program_main", "full_program_targets", "full_program_method",
+]
+
+
+def response_rows(pid: str, group: str, eng: Engine, evs: list[Event]) -> list[dict[str, Any]]:
+    """回答ごと：その質問の HS（判定時の hs_now）と、回答に完成コードが含まれたか。
+    learner-v2 の方針が守られているかを、質問の HS ごとの割合で確かめる（集計は summarize_responses）。"""
+    dec = {d.prompt_event_id: d for d in eng.decisions}
+    sent = {e.payload.get("prompt_event_id"): e.payload for e in evs if e.type == "PROMPT_SENT"}
+    phase_of_task = {e.task_id: e.payload.get("phase") for e in evs if e.type == "TASK_START"}
+    out = []
+    for e in evs:
+        if e.type != "AI_RESPONSE":
+            continue
+        p = e.payload
+        pe = p.get("prompt_event_id")
+        d = dec.get(pe)
+        det = p.get("full_program_detail") or {}
+        out.append({
+            "participant_id": pid, "group": group, "phase": phase_of_task.get(e.task_id), "task_id": e.task_id,
+            "response_id": p.get("response_id"), "prompt_event_id": pe,
+            "opportunity_id": d.opportunity_id if d else None,
+            "followup": None if d is None else d.reason == "followup",
+            "hs_now": d.hs_now if d else None, "revised": (sent.get(pe) or {}).get("revised"),
+            "learner_ai_prompt_version": p.get("learner_ai_prompt_version"),
+            "n_code_blocks": det.get("n_code_blocks"),
+            "full_program_in_response": p.get("full_program_in_response"),
+            "full_program_main": det.get("main"), "full_program_targets": det.get("target_functions"),
+            "full_program_method": det.get("method"),
+        })
+    return out
+
+
+def summarize_responses(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """質問の HS（確認の質問は別に分ける）ごとの、完成コードを含んだ回答の数と割合。"""
+    agg: dict[tuple, list[int]] = {}
+    for r in rows:
+        if r.get("full_program_in_response") in (None, ""):
+            continue           # learner-v2 より前の記録
+        key = (r.get("hs_now") or "?", bool(r.get("followup")))
+        a = agg.setdefault(key, [0, 0])
+        a[0] += 1
+        a[1] += int(r["full_program_in_response"])
+    return [{"hs_now": k[0], "followup": k[1], "responses": n, "full_program": f,
+             "full_program_ratio": round(f / n, 3) if n else None}
+            for k, (n, f) in sorted(agg.items())]
+
+
 # ======================================================================== まとめ
 def build_tables(participants: list[dict[str, Any]], events_of: Callable[[str], list[Event]], engine_cfg: dict,
                  instruments: dict[str, dict], phases: list[dict], cost_of: Callable[[dict], float],
@@ -374,12 +426,14 @@ def build_tables(participants: list[dict[str, Any]], events_of: Callable[[str], 
         rows["opportunities"].extend(opportunity_rows(pid, group, eng, evs))
         rows["supports"].extend(support_rows(pid, group, evs))
         rows["tests"].extend(test_rows(pid, group, evs, instruments, phase_instrument))
+        rows["responses"].extend(response_rows(pid, group, eng, evs))
     cols = {
         "participants": _union_cols(rows["participants"]),
         "cycles": ["participant_id", "group"] + _CYCLE_COLS,
         "opportunities": ["participant_id", "group"] + _DECISION_COLS + OPPORTUNITY_EXTRA,
         "supports": SUPPORT_COLS,
         "tests": TEST_COLS,
+        "responses": RESPONSE_COLS,
     }
     return {k: (cols[k], [{c: _cell(r.get(c)) for c in cols[k]} for r in rows[k]]) for k in TABLES}
 

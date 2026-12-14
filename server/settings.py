@@ -56,6 +56,8 @@ DEFAULT_SERVER_CONFIG: dict[str, Any] = {
     "chat": {
         "history_scope": "task",        # 学習者用AIに渡す会話履歴の範囲（課題ごとにリセット）
         "max_history_messages": 20,
+        # 2026-12-14（learner-v2）：確認の質問への直し方の例は、この行数以内の断片にする（暫定。プロンプトに差し込む目安）
+        "snippet_max_lines": 5,
     },
     "sandbox": {
         "image": "aisup-sandbox:1",

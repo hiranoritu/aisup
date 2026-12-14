@@ -34,7 +34,7 @@ from engine.events import dump_jsonl
 from engine.export import export
 
 from .accounts import AccountError, LoginSessions, hash_password, validate_new_account, verify_password
-from .analysis import build_tables
+from .analysis import build_tables, summarize_responses
 from .timeline import build_timeline
 from .fake_llm import make_fake_llm
 from .llm import LLMClient, OpenAIClient
@@ -406,7 +406,7 @@ class App:
         return out
 
     def analysis_tables(self, include_loadtest: bool = False) -> dict[str, tuple[list[str], list[dict]]]:
-        """分析用の 5 つの表（server/analysis.py。列は docs/data_dictionary.md）。判定はログの再生で作る。"""
+        """分析用の 6 つの表（server/analysis.py。列は docs/data_dictionary.md）。判定はログの再生で作る。"""
         def cost_of(c: dict) -> float:
             v = c.get("cost_usd")
             return float(v) if isinstance(v, (int, float)) else self.llm_cost(c.get("model", ""), c.get("usage") or {})
@@ -420,8 +420,13 @@ class App:
         return buf.getvalue()
 
     def _write_analysis(self, z: zipfile.ZipFile) -> None:
-        for name, (cols, rows) in self.analysis_tables().items():
+        tables = self.analysis_tables()
+        for name, (cols, rows) in tables.items():
             z.writestr(f"analysis/{name}.csv", _csv_text(cols, rows))
+        # 2026-12-14：質問の HS ごとの、完成コードを含んだ AI 回答の割合（learner-v2 の方針の確認）
+        summ = summarize_responses(tables["responses"][1])
+        z.writestr("analysis/responses_summary.csv",
+                   _csv_text(["hs_now", "followup", "responses", "full_program", "full_program_ratio"], summ))
         z.writestr("analysis/README.txt",
                    "分析用の表。1 行の単位と列の意味は docs/data_dictionary.md の「分析用の表」。\n"
                    f"rule_version={self.engine_cfg['rule_version']}  判定はログの再生で作成。負荷試験の参加者（note=loadtest）は除く。\n")

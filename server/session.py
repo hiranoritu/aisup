@@ -24,6 +24,7 @@ from engine.events import Event
 
 from .features import extract_features
 from .render import segments
+from .response_check import check_response
 from .support import (LLM_SUPPORT_TYPES, build_clarify, grade_choice, grade_code, grade_text_llm, norm_output)
 from .tasks import Task
 
@@ -981,7 +982,8 @@ class ParticipantSession:
             self.emit("PROMPT_SENT", payload)
             prev = next((m["content"] for m in reversed(self._chat()) if m["role"] == "assistant"), "")
             sys_prompt = a.prompts["learner_system"]
-            msgs = sys_prompt.messages(task_title=task.title, task_description=task.description)
+            msgs = sys_prompt.messages(task_title=task.title, task_description=task.description,
+                                       snippet_max_lines=str(a.server_cfg["chat"].get("snippet_max_lines", 5)))
             msgs = [m for m in msgs if m["role"] == "system"] + history + [{"role": "user", "content": text}]
         if revised:
             # 仕様 §3：書き換えた文面の HS も参考値として別に保存する（判定には使わない）。学習者を待たせない
@@ -994,8 +996,11 @@ class ParticipantSession:
                 self.emit("AI_ERROR", {"prompt_event_id": prompt_event_id, "llm_call_id": call_id, "error": res.error})
                 return {"stage": "ai_error"}
             rid = f"r{self.n + 1}"
+            # 2026-12-14：プロンプトの版と、回答に完成コードが含まれたか（監視のみ。回答は差し替えない）
             self.emit("AI_RESPONSE", {"response_id": rid, "prompt_event_id": prompt_event_id, "text": res.text,
-                                      "model": res.model, "llm_call_id": call_id})
+                                      "model": res.model, "llm_call_id": call_id,
+                                      "learner_ai_prompt_version": sys_prompt.version,
+                                      **check_response(rid, res.text, list(task.target_functions))})
         if not (dec and dec["support_type"] and dec["timing"] == "post_response"):
             return {"stage": "done"}
         # 回答後型：AI 回答は読み取り専用で表示しつつ、支援問題を生成・検証
