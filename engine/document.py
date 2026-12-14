@@ -7,6 +7,11 @@
   external@c3     : AI 以外からの貼り付け
   other@c3        : 取り消し・やり直し等、由来を特定できない挿入
   unknown         : スナップショットとの不一致で再同期した文字
+  ai_transcribed@c3@r12:0 : サイクル c3 中に AI 回答 r12 のブロック 0 を見て手で打ち直した文字（v1.5-dev.3。
+                    サイクルを閉じるときに typed から書き換える。engine/transcribe.py）
+
+文字ごとに stamp（その文字を入れた時点までに表示された AI 回答の数）も持つ（v1.5-dev.3。写しの判定で、
+回答が表示される前に打った文字を除くため）。
 """
 from __future__ import annotations
 
@@ -32,12 +37,14 @@ class OriginDoc:
     def __init__(self, text: str = "", origin: str = "starter") -> None:
         self.chars: list[str] = list(text)
         self.origins: list[str] = [origin] * len(text)
+        self.stamps: list[int] = [0] * len(text)
 
     @property
     def text(self) -> str:
         return "".join(self.chars)
 
-    def apply(self, offset: int, delete_len: int, insert: str, origin: "str | list[str]") -> EditResult:
+    def apply(self, offset: int, delete_len: int, insert: str, origin: "str | list[str]",
+              stamp: "int | list[int]" = 0) -> EditResult:
         """origin は1つのラベル、または挿入文字と同じ長さのラベル列（エディタ内の貼り付けで由来を引き継ぐ）。"""
         n = len(self.chars)
         if offset < 0 or delete_len < 0 or offset + delete_len > n:
@@ -47,6 +54,10 @@ class OriginDoc:
             return EditResult(False, "origin_length_mismatch")
         self.chars[offset:offset + delete_len] = list(insert)
         self.origins[offset:offset + delete_len] = labels
+        stamps = [stamp] * len(insert) if isinstance(stamp, int) else list(stamp)
+        if len(stamps) != len(insert):
+            stamps = [0] * len(insert)
+        self.stamps[offset:offset + delete_len] = stamps
         return EditResult(True)
 
     def resync(self, text: str) -> None:
@@ -65,6 +76,7 @@ class OriginDoc:
             s += 1
         mid = len(new) - p - s
         self.origins = self.origins[:p] + ["unknown"] * mid + (self.origins[len(old) - s:] if s else [])
+        self.stamps = self.stamps[:p] + [0] * mid + (self.stamps[len(old) - s:] if s else [])
         self.chars = new
 
     def origins_for(self, start: int, end: int) -> list[str]:
@@ -74,6 +86,7 @@ class OriginDoc:
         d = OriginDoc()
         d.chars = list(self.chars)
         d.origins = list(self.origins)
+        d.stamps = list(self.stamps)
         return d
 
 

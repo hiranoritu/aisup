@@ -275,7 +275,9 @@ def compute_ru(oc: OpenCycle, end_doc: OriginDoc, cfg: dict, analyzer: Structure
         origins = token_origins(end_doc, mapping.tgt_tokens)
         n = len(origins)
         kinds = [origin_kind(o) for o in origins]
-        n_ai = sum(k == "ai" for k in kinds)
+        n_paste = sum(k == "ai" for k in kinds)
+        n_tr = sum(k == "ai_transcribed" for k in kinds)   # v1.5-dev.3：写し（設定 transcribe がない版では 0）
+        n_ai = n_paste + n_tr
         n_typed = sum(k == "typed" for k in kinds)
         n_unknown = sum(k in ("unknown", "other") for k in kinds)
         feats["tgt_tokens"] = n
@@ -295,7 +297,9 @@ def compute_ru(oc: OpenCycle, end_doc: OriginDoc, cfg: dict, analyzer: Structure
             C = None
         elif origin_ok:
             C = n_ai / n
-        handtyped = (n_typed / n) if origin_ok else None
+            feats["C_paste"] = round(n_paste / n, 4)
+            feats["C_transcribed"] = round(n_tr / n, 4)
+        handtyped = (n_typed / n) if origin_ok else None   # 写した文字は typed でないので手入力に数えない
 
         # I：新規作成・手入力80%以上・構造類似度0.70未満・実行1回以上
         if mapping.kind == "function":

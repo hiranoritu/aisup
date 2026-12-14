@@ -1,5 +1,6 @@
 """特徴量・規則の単体テスト。"""
 from engine import replay
+from engine.config import config_for_rule_version
 from engine.clex import brackets_balanced, find_functions, lex
 from engine.hs import classify_hs, parse_prompt_features
 from engine.ru import compute_D
@@ -165,14 +166,15 @@ def test_C_from_ai_paste():
 
 
 def test_retyped_ai_code_is_not_counted_as_C():
-    """AIコードを見ながら打ち直した場合、C は AI 由来にならない（text_similarity は高い）。"""
+    """v1.5-dev.2 まで：AIコードを見ながら打ち直した場合、C は AI 由来にならない（text_similarity は高い）。
+    v1.5-dev.3 の写し入力の検出は tests/test_transcribe.py。"""
     log = Log()
     log.task("t1")
     p = log.ask("q", F(h2=1))
     log.respond(code_block(PROG_A), p)
     log.type_replace_all(PROG_A)
     log.ask("next", F(h2=1))
-    c = replay(log.events).cycles[0]
+    c = replay(log.events, config_for_rule_version("v1.5-dev.2")).cycles[0]
     assert c.features["C"] == 0.0
     assert c.features["text_similarity"] == 1.0
     assert c.ru == "Unknown"   # D<0.1, S=0, C<0.8 → Passive の根拠なし

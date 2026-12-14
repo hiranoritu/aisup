@@ -145,6 +145,9 @@
 | AI_RESPONSE | response_id / prompt_event_id | str | 回答 ID と、対応する質問 | RQ1 |
 | | text | str | 回答の全文（コードブロックを含む） | RQ1 |
 | | model / llm_call_id | str | モデル名と LLM_CALL への参照 | 費, 再 |
+| | learner_ai_prompt_version | str | 学習者用 AI のシステムプロンプトの版（2026-12-14 から。learner-v2:<ハッシュ>） | 再 |
+| | full_program_in_response | 0/1 | 回答のコードブロックに、本体のある main、または課題の target_functions の本体のある定義が含まれたか（learner-v2 の方針の監視。回答は差し替えない） | 質 |
+| | full_program_detail | object | {main, target_functions（含まれた関数名）, n_code_blocks, method（tree_sitter_c ／ lexer）} | 質 |
 | AI_ERROR | prompt_event_id / llm_call_id / error | str | 学習者用 AI の応答に失敗した | 費, 質 |
 | LLM_CALL | purpose | str | chat（学習者用 AI）／ features ／ features_shadow ／ features_revised ／ support ／ grade。features_shadow と features_revised は研究用で、学習者の利用上限には数えません | 費 |
 | | model / params / prompt_version | str / object / str | モデル名、パラメータ、プロンプトの版 | 費, 再 |
@@ -336,6 +339,15 @@
 
 `participant_id`、`group` と、§9 の `<ID>_cycles.csv` と同じ列（状態・HS・RU・特徴量・Unknown の理由など）です。
 
+v1.5-dev.3（2026-12-14）で足した列：
+
+| 列 | 意味 |
+|---|---|
+| C_paste | 対象範囲のトークンのうち、AI 回答から貼り付けた文字の割合 |
+| C_transcribed | 対象範囲のトークンのうち、AI 回答のコードを見ながら手で写した文字の割合（由来 ai_transcribed）。C ＝ C_paste ＋ C_transcribed |
+| transcribed_tokens | そのサイクルで写しと判定したトークン数（対象範囲の外も含む） |
+| transcribe_matches | 写しの内訳：[{response_id, block_id, tokens, exact（値そのもので一致）, normalized（識別子をそろえて一致）}] |
+
 ### 10.3 判定の表 `opportunities.csv`（1 行 = 判定＝質問の送信ごと。v1.5 では確認の質問も reason=followup として 1 行）
 
 `participant_id`、`group`、DECISION と同じ列（§5。判定は再生で作り、`ru_finalize_ms` だけは保存済みの DECISION から取ります）に、次を加えます。
@@ -382,6 +394,19 @@
 | first_input_client_t, last_input_client_t, changes, focus_ms | 設問ごとの回答時間（§8）。提出時の値、なければ最後の回答時の値 |
 | time_to_first_input_ms | 回答の画面を表示してから、その設問に最初に答えるまでのミリ秒 |
 | submitted | 提出して確定したか（False は時間切れ） |
+
+### 10.6 回答の表 `responses.csv`（1 行 = 学習者用 AI の回答。2026-12-14）
+
+| 列 | 意味 |
+|---|---|
+| participant_id, group, phase, task_id | 参加者・群・フェーズ・課題 |
+| response_id, prompt_event_id, opportunity_id | 回答、対応する質問、その質問の判定 |
+| followup, hs_now | 確認の質問か（判定の reason=followup）、質問の HS（判定時の hs_now） |
+| revised | 質問の明確化で書き換えた文面を送ったか |
+| learner_ai_prompt_version | 学習者用 AI のプロンプトの版 |
+| n_code_blocks, full_program_in_response, full_program_main, full_program_targets, full_program_method | AI_RESPONSE の監視の項目（§5） |
+
+`responses_summary.csv`：質問の HS と確認の質問かどうかごとの、回答数・完成コードを含んだ回答数・その割合（learner-v2 より前の回答は数えない）。
 
 ## 11. 時系列の閲覧（管理画面）
 

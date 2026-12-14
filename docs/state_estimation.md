@@ -19,6 +19,7 @@
   - 規則1 → Constructive：E=1 かつ（T_test≥2 または I=1）。
   - 規則2 → Active：D_adapt≥0.10、S=1、Q=1 のどれか。
   - 規則3 → Passive：C≥0.80 かつ D_adapt<0.10、または無変更での採用。
+    - C は AI 由来のトークンの割合。v1.5-dev.3 から、貼り付け（`C_paste`）に加えて、AI 回答のコードを見ながら手で写した並び（`C_transcribed`。由来 `ai_transcribed`）も数える（`engine/transcribe.py`）。
   - どれでもない、または上の規則が不明なら Unknown。Unknown を Passive や 0 に置き換えない。
 - 状態は「A-P」などと書く。HS か RU が Unknown なら Pending。
 - 記録：サイクル表（`cycles.csv`）。列は v1.4 から変えていない。

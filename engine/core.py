@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import Iterable, Optional
 
 from .config import config_hash, make_config
+from .transcribe import ShownResponse, TranscribeResult, detect_transcription, recent_shown
 from .document import OriginDoc, edit_origin
 from .events import Event, ordered
 from .hs import classify_hs, parse_prompt_features
@@ -58,7 +59,10 @@ class Engine:
         self._away: Optional[tuple[str, float]] = None      # (page_id, 離脱開始の client_t[ms])
         self._paused = False                                # 参加者の一時停止中（2026-12-13）
         self._burst: Optional[dict] = None                  # 復帰直後の打鍵の集計中
-        self._clip: Optional[tuple[str, list[str]]] = None  # エディタ内でコピーした (文字列, 由来ラベル列)
+        self._clip: Optional[tuple[str, list[str], list[int]]] = None  # エディタ内でコピーした (文字列, 由来ラベル列, stamp 列)
+        # v1.5-dev.3：写し入力の検出。表示した AI 回答（表示順）と、その数（文字の stamp）
+        self._shown: list[ShownResponse] = []
+        self._starter = ""
         self._last_compile: Optional[tuple[str, bool]] = None  # v1.4：(コードのハッシュ, 成功したか)
 
     # ------------------------------------------------------------ 公開API
@@ -100,6 +104,7 @@ class Engine:
         self.task_id = ev.task_id
         self.phase = ev.payload.get("phase", "main")
         self.doc = OriginDoc(ev.payload.get("starter_code", ""), "starter")
+        self._starter = ev.payload.get("starter_code", "")
         return None
 
     def _on_task_end(self, ev: Event, _s: bool):
@@ -169,6 +174,8 @@ class Engine:
         if not in_support:
             text = ev.payload.get("text", "")
             self.open.responses.append((str(ev.payload.get("response_id", ev.event_id)), text))
+            self._shown.append(ShownResponse(len(self._shown) + 1, self.open.cycle_id,
+                                             str(ev.payload.get("response_id", ev.event_id)), text))
             oc = self.open
             if oc.lat_start_t is None and not oc.lat_wait_support and oc.response_latency_reason == "no_response":
                 # v1.4：回答を読んだ時間の計測を始める（最初の回答。回答後型の支援があれば SUPPORT_END から測り直す）
@@ -208,11 +215,14 @@ class Engine:
         if ev.payload.get("kind") == "paste" and src.get("type") == "editor":
             # エディタ内の貼り付け：コピー元の文字の由来を引き継ぐ（v1.2）
             origin = list(self._clip[1]) if self._clip is not None and self._clip[0] == ins else f"other@{cid or 'none'}"
+        stamp: "int | list[int]" = len(self._shown)
+        if isinstance(origin, list) and self._clip is not None:
+            stamp = list(self._clip[2])
         if ev.payload.get("kind") == "typed" and ins:
             self._count_burst(ev, len(ins))
         off, dl = int(ev.payload.get("offset", -1)), int(ev.payload.get("delete_len", 0))
         changed = self.doc.text[off:off + dl] != ins if off >= 0 else True   # 中身の変わらない貼り直しは False
-        res = self.doc.apply(off, dl, ins, origin)
+        res = self.doc.apply(off, dl, ins, origin, stamp)
         if not res.ok:
             self._anomaly(ev, "edit_failed:" + res.reason)
             if self.open:
@@ -245,7 +255,7 @@ class Engine:
         except (KeyError, TypeError, ValueError):
             return None
         if 0 <= off and off + n <= len(self.doc.chars):
-            self._clip = (self.doc.text[off:off + n], self.doc.origins_for(off, off + n))
+            self._clip = (self.doc.text[off:off + n], self.doc.origins_for(off, off + n), self.doc.stamps[off:off + n])
         return None
 
     def _on_paste_blocked(self, ev: Event, _s: bool):
@@ -416,7 +426,12 @@ class Engine:
         assert oc is not None
         first = oc.prompts[0]
         hs = classify_hs(first.features, first.parse_error)
+        tr = self._transcribe(oc)
         ru = compute_ru(oc, self.doc, self.cfg, self.analyzer)
+        if tr is not None:
+            ru.features["transcribed_tokens"] = tr.tokens
+            ru.features["transcribed_chars"] = tr.chars
+            ru.features["transcribe_matches"] = tr.matches
         if hs.label is None or ru.label == "Unknown":
             state = "Pending"
         else:
@@ -462,6 +477,16 @@ class Engine:
         if oc.intervened:
             self._last_intervened_idx = len(self.cycles) - 1
         self.open = None
+
+    def _transcribe(self, oc: OpenCycle) -> Optional[TranscribeResult]:
+        """v1.5-dev.3：写し入力の検出（設定 transcribe がない版では行わない）。"""
+        tcfg = self.cfg.get("transcribe")
+        if not tcfg or not tcfg.get("enabled"):
+            return None
+        back = int(tcfg["cycles_back"])
+        ids = [c.cycle_id for c in self.cycles[-back:]] if back > 0 else []
+        ids.append(oc.cycle_id)
+        return detect_transcription(self.doc, oc.cycle_id, recent_shown(self._shown, ids), self._starter, tcfg)
 
     # ------------------------------------------------------------ 介入判断
     def _scope_cycles(self) -> list[CycleResult]:

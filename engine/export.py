@@ -10,6 +10,7 @@ from .core import Engine
 _CYCLE_COLS = [
     "cycle_id", "task_id", "phase", "start_t", "end_t", "close_reason", "state", "hs", "hs_reason",
     "hs_conflict", "ru", "ru_reason", "ru_basis", "D", "D_norm", "D_adapt", "D_integration_tokens", "S", "S_dist", "C",
+    "C_paste", "C_transcribed", "transcribed_tokens", "transcribe_matches",
     "T", "T_runs", "T_test", "T_fix", "E", "I", "Q", "text_similarity", "mapped_block", "mapping_kind", "intervened", "support_types",
     "off_task", "idle_gaps", "blocked_pastes", "away_count", "away_s", "away_unknown", "burst_typed_max",
     "interruptions", "interruption_s", "gap_reasons", "contamination_suspected",
