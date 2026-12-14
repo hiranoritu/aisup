@@ -50,7 +50,9 @@ function renderTasks() {
     $("output").textContent = "";
     version = S.version;
     codeHL.refresh();
-  } else if (codeEl.value !== S.code && !Q.items.length && !flushing) {
+  } else if (codeEl.value !== S.code && !Q.items.length && !flushing && S.next_seq - 1 >= Q.seq) {
+    // サーバが画面の記録をすべて適用した後の状態のときだけ合わせる（2026-12-14）。状態の取得中に打った文字が
+    // 送られて確認済みになっていると、古い状態でエディタを巻き戻し、記録（prevText）とサーバの内容がずれていた
     codeEl.value = S.code;
     prevText = S.code;
     codeHL.refresh();
