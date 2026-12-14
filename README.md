@@ -217,13 +217,20 @@ OpenAI の確認（モデル変更時も実行）：`OPENAI_API_KEY=... python -
 - サイクルを選ぶと、そのサイクルの項目を強調し、右に HS の規則と h1〜h4、RU の規則 1〜4 をこのサイクルの値で評価した表（✓・✗・？＝Unknown で決まらない。実際に使われた規則に色）、保留（Pending）の理由、Unknown の特徴量、人手確認の印、全特徴量を出す。
 - 判定は保存済みのログを今の規則の版で再生して作り、保存済みの介入判断（DECISION）と一致するかを画面上部に出す（一致しなければ件数と項目）。記録は増やさない。学習者の文字列は textContent で表示する。
 
+## 2026-12-14 の決定（C の分母と最小量。rule_version v1.5-dev.4）
+
+- 詳細と、dev.3 から判定が変わるテストの一覧は `REPORT_v1.5-dev.4.md`。
+- C の分母を「対象範囲のうち、このサイクルで入力・変更され、終了時点で残っているトークン」（`c_den`）に、分子をそのうち AI 由来（貼り付け・写し）のトークン（`c_num`）にした（設定 `C_rule`）。初期コードの空欄を AI の回答で埋めた場合も C≈1.0 になる。旧定義は `C_range` に記録だけ残す。
+- `c_num` が `c_min_ai_tokens`（20）未満のサイクルには C による規則3を当てはめず Unknown（`ai_tokens_below_min`）。
+- `config_for_rule_version("v1.5-dev.3")` で前の動き（config_hash `f31ecc76927f0008`）を再生できる。
+
 ## 2026-12-14 の決定（学習者用 AI の回答方針と写し入力の検出。rule_version v1.5-dev.3）
 
 - 詳細と判断の記録は `REPORT_v1.5-dev.3.md`。
 - 学習者用 AI のプロンプトを learner-v2 に：確認・説明の質問には課題の完成コードを出さず（直し方の例は `chat.snippet_max_lines`＝5 行以内の断片）、完成コードは明示的に求められたときだけ。両群同じ。HS の推定結果は使わない。AI_RESPONSE にプロンプトの版と `full_program_in_response`（監視のみ）を記録し、分析用の表に `responses.csv`・`responses_summary.csv` を足した。
 - 写し入力の検出（`engine/transcribe.py`、設定 `transcribe`）：手入力でも AI 回答のコードを写した並びを由来 `ai_transcribed` として C に含める（`C_paste`・`C_transcribed`）。判定規則は変えない。`config_for_rule_version("v1.5-dev.2")` で前の動き（config_hash `4079956cf7fc9950`）を再生できる。
 - エディタ：状態の取得と入力が行き違うと、エディタが古い内容に戻り記録とずれる不具合を直した（`web/app.js` の renderTasks）。
-- 未解決（REPORT §5）：C の分母に初期コードのトークンが入るため、初期コードの空欄を埋める課題では、貼り付けでも写しでも C が 0.8 に届かず RU=P にならない。
+- 未解決（REPORT §5。v1.5-dev.4 で対応）：C の分母に初期コードのトークンが入るため、初期コードの空欄を埋める課題では、貼り付けでも写しでも C が 0.8 に届かず RU=P にならない。
 
 ## 2026-12-13 の修正（課題の切替直後に届く前の課題の記録）
 

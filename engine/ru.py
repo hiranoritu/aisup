@@ -292,13 +292,38 @@ def compute_ru(oc: OpenCycle, end_doc: OriginDoc, cfg: dict, analyzer: Structure
         elif n_unknown / n > th["max_unknown_origin_ratio"]:
             origin_ok = False
             unk.append("origin:too_many_unknown")
+        # v1.5-dev.4：C の分母＝対象範囲のうち、このサイクルで入力・変更され、サイクルの終了時点で残っている
+        # トークン（文字のどれかの由来がこのサイクル）。サイクル中に入れて消したものは終了時点のコードにないので
+        # 数えない。初期コードや前のサイクルから変わらずに残っている部分は含めない。D_adapt で「組み込みのための
+        # 変更」（前からある部分）を除くのと同じ考え方で、初期コードの空欄を埋める課題でも、このサイクルで入れた
+        # 部分がどれだけ AI 由来かを見る。分子＝そのうち由来が AI（貼り付け ai・写し ai_transcribed）のもの。
+        # 旧定義（対象範囲全体を分母とする値）は C_range として記録だけ残す。
+        c_rule = cfg.get("C_rule", "range")
+        if c_rule not in ("range", "changed_this_cycle"):
+            raise ValueError(f"unknown C_rule: {c_rule}")
+        here = [any(origin_cycle(lb) == oc.cycle_id for lb in end_doc.origins_for(t.start, t.end))
+                for t in mapping.tgt_tokens]
+        c_den = sum(here)
+        c_paste = sum(h and k == "ai" for h, k in zip(here, kinds))
+        c_tr = sum(h and k == "ai_transcribed" for h, k in zip(here, kinds))
+        c_num = c_paste + c_tr
         if origin_ok and not oc.edits:
             unk.append("C:no_edit_events")
             C = None
-        elif origin_ok:
+        elif origin_ok and c_rule == "range":
             C = n_ai / n
             feats["C_paste"] = round(n_paste / n, 4)
             feats["C_transcribed"] = round(n_tr / n, 4)
+        elif origin_ok:
+            feats["C_range"] = round(n_ai / n, 4)
+            feats["c_den"], feats["c_num"] = c_den, c_num
+            if c_den == 0:
+                unk.append("C:no_tokens_changed_in_cycle")
+                C = None
+            else:
+                C = c_num / c_den
+                feats["C_paste"] = round(c_paste / c_den, 4)
+                feats["C_transcribed"] = round(c_tr / c_den, 4)
         handtyped = (n_typed / n) if origin_ok else None   # 写した文字は typed でないので手入力に数えない
 
         # I：新規作成・手入力80%以上・構造類似度0.70未満・実行1回以上
@@ -368,7 +393,15 @@ def compute_ru(oc: OpenCycle, end_doc: OriginDoc, cfg: dict, analyzer: Structure
     if r2 is None:
         return RUOutput("Unknown", "rule2_undetermined", [], feats, unk, review)
 
-    r3 = k_or(k_and(ge(C, th["C_passive"]), lt(D_rule_val, th["D_active"])), oc.adopt_unchanged > 0)
+    c_hit = k_and(ge(C, th["C_passive"]), lt(D_rule_val, th["D_active"]))
+    # v1.5-dev.4：AI 由来のトークン数（c_num）が c_min_ai_tokens 未満なら、C による規則3を当てはめない
+    # （数行の修正例を貼っただけで Passive にしない。写しの判定の合計基準 transcribe.min_total と同じ量）。
+    # adopt_unchanged（AI のコードをそのまま採用した記録）による規則3はこの条件の対象外
+    c_min = cfg.get("c_min_ai_tokens")
+    if c_min is not None and c_hit is True and oc.adopt_unchanged == 0 and feats.get("c_num", 0) < c_min:
+        unk.append("C:ai_tokens_below_min")
+        return RUOutput("Unknown", "ai_tokens_below_min", [], feats, unk, review)
+    r3 = k_or(c_hit, oc.adopt_unchanged > 0)
     if r3 is True:
         return RUOutput("Passive", "rule3", ["C"] if oc.adopt_unchanged == 0 else ["adopt_unchanged"],
                         feats, unk, review)

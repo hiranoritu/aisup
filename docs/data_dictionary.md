@@ -277,7 +277,7 @@
 
 | ファイル | 1 行の単位 | 主な列 |
 |---|---|---|
-| judgments/<ID>_cycles.csv | サイクル | cycle_id, task_id, phase, start_t, end_t, close_reason, state, hs, hs_reason, hs_conflict, ru, ru_reason, ru_basis, D, D_norm, D_adapt, D_integration_tokens, S, S_dist, C, T, T_runs, T_test, T_fix, E, I, Q, text_similarity, mapped_block, mapping_kind, intervened, support_types, off_task, idle_gaps, blocked_pastes, away_count, away_s, away_unknown, burst_typed_max, interruptions, interruption_s, gap_reasons, contamination_suspected, response_latency, response_latency_per_100chars, response_latency_reason, unknown_reasons, review, prompt_event_ids, rule_version, config_hash |
+| judgments/<ID>_cycles.csv | サイクル | cycle_id, task_id, phase, start_t, end_t, close_reason, state, hs, hs_reason, hs_conflict, ru, ru_reason, ru_basis, D, D_norm, D_adapt, D_integration_tokens, S, S_dist, C, C_paste, C_transcribed, C_range, c_den, c_num, transcribed_tokens, transcribe_matches, T, T_runs, T_test, T_fix, E, I, Q, text_similarity, mapped_block, mapping_kind, intervened, support_types, off_task, idle_gaps, blocked_pastes, away_count, away_s, away_unknown, burst_typed_max, interruptions, interruption_s, gap_reasons, contamination_suspected, response_latency, response_latency_per_100chars, response_latency_reason, unknown_reasons, review, prompt_event_ids, rule_version, config_hash |
 | judgments/<ID>_decisions.csv | 介入の機会（新規質問の送信） | DECISION と同じ列 |
 | judgments/<ID>_judgments.json | 参加者 | 上の 2 つと、規則の設定・異常の記録 |
 | summary/features_compare.csv | 質問 | 判定用と比較用のモデルの h1〜h4 などと応答時間 |
@@ -347,6 +347,16 @@ v1.5-dev.3（2026-12-14）で足した列：
 | C_transcribed | 対象範囲のトークンのうち、AI 回答のコードを見ながら手で写した文字の割合（由来 ai_transcribed）。C ＝ C_paste ＋ C_transcribed |
 | transcribed_tokens | そのサイクルで写しと判定したトークン数（対象範囲の外も含む） |
 | transcribe_matches | 写しの内訳：[{response_id, block_id, tokens, exact（値そのもので一致）, normalized（識別子をそろえて一致）}] |
+
+v1.5-dev.4（2026-12-14）で C の分母を変え、列を足した（dev.3 までの設定で再生した行は空）：
+
+| 列 | 意味 |
+|---|---|
+| C | c_num ÷ c_den（dev.3 までは対象範囲全体が分母。その値は C_range） |
+| C_paste・C_transcribed | 分母を c_den にした内訳（C ＝ C_paste ＋ C_transcribed） |
+| C_range | 旧定義の C（対象範囲全体を分母とする値）。記録のみ、判定に使わない |
+| c_den | 対象範囲のうち、このサイクルで入力・変更され、終了時点で残っているトークン数 |
+| c_num | c_den のうち由来が AI（貼り付け・写し）のトークン数。c_min_ai_tokens（20）未満なら C による規則3を当てはめない（ru_reason=ai_tokens_below_min） |
 
 ### 10.3 判定の表 `opportunities.csv`（1 行 = 判定＝質問の送信ごと。v1.5 では確認の質問も reason=followup として 1 行）
 
