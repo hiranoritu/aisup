@@ -2,7 +2,7 @@
 from engine import Engine, make_config, replay
 from engine.events import ordered
 
-from builder import PROG_A, PROG_B, F, Log, code_block
+from builder import PROG_A, PROG_B, F, Log, code_block, OLD_RULE, old_rule
 
 
 def dec_for(eng, n):
@@ -17,7 +17,7 @@ def test_two_AP_cycles_select_self_explain_on_third_question():
     log.cycle_passive_adopt(F(h2=1), PROG_A)
     log.cycle_passive_adopt(F(h2=1), PROG_B)
     log.ask("3回目", F(h2=1))
-    eng = replay(log.events)
+    eng = replay(log.events, OLD_RULE)
     assert [c.state for c in eng.cycles[:2]] == ["A-P", "A-P"]
     d = dec_for(eng, 3)
     assert d.eligible and not d.cooldown
@@ -32,7 +32,7 @@ def test_single_completed_cycle_no_intervention():
     log.task("t1")
     log.cycle_passive_adopt(F(h2=1))
     log.ask("2回目", F(h2=1))
-    eng = replay(log.events)
+    eng = replay(log.events, OLD_RULE)
     assert dec_for(eng, 1).support_type is None and dec_for(eng, 1).reason == "insufficient_cycles(0)"
     assert dec_for(eng, 2).support_type is None and dec_for(eng, 2).reason == "insufficient_cycles(1)"
 
@@ -46,7 +46,7 @@ def test_unknown_ru_is_not_passive():
         log.respond("ポインタとはアドレスを保持する変数です。", p)  # コードなし
         log.run("")
     log.ask("3回目", F(h2=1))
-    eng = replay(log.events)
+    eng = replay(log.events, OLD_RULE)
     for c in eng.cycles[:2]:
         assert c.ru == "Unknown"
         assert c.state == "Pending"
@@ -167,7 +167,7 @@ def test_intervened_cycle_excluded_and_cooldown():
     log.run("")                                  # c3 A-P（介入あり）
     log.cycle_passive_adopt(F(h2=1), PROG_B)     # o4 → cooldown, c4 A-P
     log.ask("5", F(h2=1))                        # o5
-    eng = replay(log.events)
+    eng = replay(log.events, OLD_RULE)
     assert dec_for(eng, 3).support_type == "self_explain"
     d4 = dec_for(eng, 4)
     assert d4.cooldown and d4.support_type is None
@@ -190,7 +190,7 @@ def test_window_rule_after_last_intervention():
     log.run("")
     log.cycle_passive_adopt(F(h2=1), PROG_B)
     log.ask("5", F(h2=1))
-    eng = replay(log.events, make_config({"policy": {"window_rule": "after_last_intervention"}}))
+    eng = replay(log.events, old_rule({"policy": {"window_rule": "after_last_intervention"}}))
     d5 = dec_for(eng, 5)
     assert d5.window_cycle_ids == ["c4"]
     assert d5.support_type is None and d5.reason.startswith("insufficient_cycles")
@@ -207,7 +207,7 @@ def test_infeasible_support_does_not_start_cooldown():
     log.paste_replace_all(PROG_A, r)
     log.run("")
     log.ask("4", F(h2=1))
-    eng = replay(log.events)
+    eng = replay(log.events, OLD_RULE)
     d4 = dec_for(eng, 4)
     assert not d4.cooldown
     assert d4.support_type == "self_explain"
@@ -226,7 +226,7 @@ def test_uniform_group_ignores_state():
     log.support("trace_predict", "o3")
     log.ask("4", F(h2=1))
     log.ask("5", F(h2=1))
-    eng = replay(log.events)
+    eng = replay(log.events, OLD_RULE)
     assert [c.state for c in eng.cycles[:2]] == ["Pending", "Pending"]
     assert dec_for(eng, 3).support_type == "trace_predict"
     assert dec_for(eng, 4).cooldown
@@ -251,5 +251,5 @@ def test_intro_cycles_not_counted_in_main_window():
     log.cycle_passive_adopt(F(h2=1), PROG_B)
     log.task("t1", phase="main")
     log.ask("main 1", F(h2=1))
-    eng = replay(log.events)
+    eng = replay(log.events, OLD_RULE)
     assert eng.decisions[-1].reason == "insufficient_cycles(0)"

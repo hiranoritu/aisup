@@ -27,13 +27,15 @@ def candidate_cell(c: CycleResult, history: list[CycleResult], cfg: dict) -> tup
         return None, "pending"
     if c.off_task:
         return None, "off_task"
+    if pol.get("contamination_policy") == "hold" and c.features.get("contamination_suspected"):
+        return None, "contamination"   # §13-9 案B：学習目標外とみなして保留
     if c.state in ("P-P", "A-P", "C-P"):
         return c.state, "candidate"
     if c.state == "P-A":
         if not pol["enable_PA"]:
             return None, "PA_disabled"
         f = c.hs_features or {}
-        clear_mod = any(b in ("D", "S") for b in c.ru_basis) and not any(
+        clear_mod = any(b in ("D", "D_adapt", "S") for b in c.ru_basis) and not any(
             r.startswith("active_by_rename_only") for r in c.review)
         if f.get("h2") == 0 and clear_mod:
             return "P-A", "conditional_candidate"
@@ -43,7 +45,7 @@ def candidate_cell(c: CycleResult, history: list[CycleResult], cfg: dict) -> tup
             return None, "CA_disabled"
         # 暫定述語：AI利用後の編集あり（D/S）、検証的な転移なし（E==0 確定）、
         # 現在の判定範囲で自力適用（I==1）が一度も観察されていない
-        edited = any(b in ("D", "S") for b in c.ru_basis)
+        edited = any(b in ("D", "D_adapt", "S") for b in c.ru_basis)
         no_verify = c.features.get("E") == 0
         self_applied_seen = any(h.features.get("I") == 1 for h in history + [c])
         if edited and no_verify and not self_applied_seen:
@@ -67,6 +69,61 @@ def choose(group: str, window: list[CycleResult], history_before: dict[str, list
         return None, "hold_pending", cells
     if any(r == "off_task" for r in reasons):
         return None, "hold_off_task", cells
+    if any(r == "contamination" for r in reasons):
+        return None, "hold_contamination", cells
     if all(cells):
         return SUPPORT_FOR_CELL[cells[-1]], f"two_candidates_latest={cells[-1]}", cells
     return None, "not_two_candidates:" + ",".join(reasons), cells
+
+
+# ---------------------------------------------------------------- v1.5：判定状態 HS(n)×RU(n−1)
+ABBR = {"Passive": "P", "Active": "A", "Constructive": "C"}
+
+
+def abbr(label: Optional[str]) -> str:
+    return ABBR.get(label or "", "Unknown")
+
+
+def choose_by_decision_state(hs_now: Optional[str], hs_features: Optional[dict], off_task: Optional[bool],
+                             prev: CycleResult, history: list[CycleResult],
+                             cfg: dict) -> tuple[str, Optional[str], str, Optional[str]]:
+    """適応群の支援の選択（仕様 v1.5 §5 手順2〜4）。
+
+    hs_now：質問 n の HS（None＝Unknown）。prev：直前の完了サイクル n−1。
+    history：同じフェーズで n−1 以前に完了したサイクル（n−1 を含む。C-A の条件に使う）。
+    戻り値：(判定状態, 支援 or None, 理由, 条件を満たさず実施不能にした支援 or None)。
+    理由：candidate / pending_hs / pending_ru / off_task / contamination / non_candidate。
+    """
+    pol = cfg["policy"]
+    h, r = abbr(hs_now), abbr(prev.ru)
+    cell = "Pending" if "Unknown" in (h, r) else f"{h}-{r}"
+    if h == "Unknown":
+        return cell, None, "pending_hs", None
+    if r == "Unknown":
+        return cell, None, "pending_ru", None
+    if off_task:
+        return cell, None, "off_task", None
+    if pol.get("contamination_policy") == "hold" and prev.features.get("contamination_suspected"):
+        return cell, None, "contamination", None
+    if cell not in SUPPORT_FOR_CELL:
+        return cell, None, "non_candidate", None
+    support = SUPPORT_FOR_CELL[cell]
+    if cell == "P-A":
+        if not pol["enable_PA"]:
+            return cell, None, "non_candidate", None
+        # 条件：質問 n に具体的な情報がない（h2=0）、かつ n−1 で明確な変更（D/D_adapt/S。名前の付け替えだけは除く）
+        clear_mod = any(b in ("D", "D_adapt", "S") for b in prev.ru_basis) and not any(
+            x.startswith("active_by_rename_only") for x in prev.review)
+        if not ((hs_features or {}).get("h2") == 0 and clear_mod):
+            return cell, None, "candidate", support
+    elif cell == "C-A":
+        if not pol["enable_CA"]:
+            return cell, None, "non_candidate", None
+        # 暫定述語（v1.4 と同じ）を n−1 に当てはめる：AI利用後の編集あり（D/S）、検証的な転移なし（E==0 確定）、
+        # 同じフェーズで自力適用（I==1）が一度も観察されていない
+        edited = any(b in ("D", "D_adapt", "S") for b in prev.ru_basis)
+        no_verify = prev.features.get("E") == 0
+        self_applied_seen = any(c.features.get("I") == 1 for c in history)
+        if not (edited and no_verify and not self_applied_seen):
+            return cell, None, "candidate", support
+    return cell, support, "candidate", None

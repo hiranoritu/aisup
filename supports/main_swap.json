@@ -1,0 +1,248 @@
+{
+  "task_id": "main_swap",
+  "version": "2026-12-15 下書き",
+  "decompose": [
+    {
+      "id": "swap-dec-1",
+      "status": "draft",
+      "question": "swap_ptr を完成させて、main の x と y を入れ替えるには、どんな手順で考えればよいですか。正しい手順の並びを選んでください。",
+      "steps": [
+        "swap_ptr の引数を、int へのポインタ（int *a, int *b）にする",
+        "swap_ptr の中で、一時変数を使って *a と *b の値を入れ替える",
+        "main で、x と y のアドレス（&x, &y）を渡して swap_ptr を呼ぶ"
+      ],
+      "distractors": [
+        {
+          "steps": [
+            "swap_ptr の引数を int a, int b にする",
+            "swap_ptr の中で a と b を入れ替える",
+            "main で swap_ptr(x, y) と呼ぶ"
+          ],
+          "misconception": "M1"
+        },
+        {
+          "steps": [
+            "swap_ptr の引数を int *a, int *b にする",
+            "swap_ptr の中で *a = *b; *b = *a; と順に代入する",
+            "main で swap_ptr(&x, &y) と呼ぶ"
+          ],
+          "misconception": "M5"
+        },
+        {
+          "steps": [
+            "swap_ptr の引数を int *a, int *b にする",
+            "swap_ptr の中で a と b（アドレス）を入れ替える",
+            "main で swap_ptr(&x, &y) と呼ぶ"
+          ],
+          "misconception": "M2"
+        }
+      ],
+      "hint": "関数の中から main の x と y を書き換えるには、関数に何を渡せばよいでしょうか。",
+      "explanation": "関数に値を渡しても main の変数は変わりません。アドレスを渡し、関数の中で *a・*b を通して書き換えます。入れ替えでは、上書きで値が消えないよう一時変数を使います。"
+    },
+    {
+      "id": "swap-dec-2",
+      "status": "draft",
+      "question": "swap_value では x と y が入れ替わらない理由を確かめ、swap_ptr で入れ替えるまでの手順として正しいものはどれですか。",
+      "steps": [
+        "swap_value を実行して、呼んだ後も x と y が変わらないことを確かめる",
+        "関数には x と y の値のコピーが渡されるため、main の変数は変わらないと理解する",
+        "x と y のアドレスを渡し、関数の中で * を使って書き換える swap_ptr を作る"
+      ],
+      "distractors": [
+        {
+          "steps": [
+            "swap_value を実行して結果を確かめる",
+            "swap_value の中の入れ替えの順序が間違っていると考えて直す",
+            "同じ書き方で swap_ptr を作る"
+          ],
+          "misconception": "M1"
+        },
+        {
+          "steps": [
+            "swap_value を実行して結果を確かめる",
+            "main の x と y を、ポインタ変数 int *x, int *y として宣言し直す",
+            "swap_value(x, y) のまま呼ぶ"
+          ],
+          "misconception": "M6"
+        }
+      ],
+      "hint": "swap_value の中の a と b は、main の x と y そのものでしょうか、それともコピーでしょうか。",
+      "explanation": "swap_value の a と b は x と y の値のコピーなので、入れ替えても main には届きません。アドレスを渡して、指す先を書き換える必要があります。",
+      "comment": "2 つ目の誤りの選択肢は M6 に当てたが、宣言の * の誤解として自然かどうか確認してください"
+    }
+  ],
+  "apply_variation": [
+    {
+      "id": "swap-app-1",
+      "status": "draft",
+      "question": "関数 rotate を完成させてください。3 つの変数の値を a→b→c→a の向きに 1 つずつ移します（a の値が b に、b の値が c に、c の値が a に入ります）。main はそのままでかまいません。",
+      "starter_code": "#include <stdio.h>\n\nvoid rotate(int *a, int *b, int *c) {\n    /* ここに書く */\n}\n\nint main(void) {\n    int x, y, z;\n    if (scanf(\"%d %d %d\", &x, &y, &z) != 3) return 1;\n    rotate(&x, &y, &z);\n    printf(\"x=%d y=%d z=%d\\n\", x, y, z);\n    return 0;\n}\n",
+      "reference_solution": "#include <stdio.h>\n\nvoid rotate(int *a, int *b, int *c) {\n    int tmp = *c;\n    *c = *b;\n    *b = *a;\n    *a = tmp;\n}\n\nint main(void) {\n    int x, y, z;\n    if (scanf(\"%d %d %d\", &x, &y, &z) != 3) return 1;\n    rotate(&x, &y, &z);\n    printf(\"x=%d y=%d z=%d\\n\", x, y, z);\n    return 0;\n}\n",
+      "tests": [
+        {
+          "stdin": "1 2 3\n",
+          "expected": "x=3 y=1 z=2\n"
+        },
+        {
+          "stdin": "-5 0 7\n",
+          "expected": "x=7 y=-5 z=0\n"
+        },
+        {
+          "stdin": "4 4 9\n",
+          "expected": "x=9 y=4 z=4\n"
+        }
+      ],
+      "hint": "どれか 1 つの値を一時変数に保存してから、上書きしても消えない順に代入していきます。"
+    }
+  ],
+  "predict_fallback": [
+    {
+      "id": "swap-pre-1",
+      "status": "draft",
+      "program": "#include <stdio.h>\n\nvoid f(int a, int *b) {\n    a = a + 1;\n    *b = *b + 1;\n}\n\nint main(void) {\n    int x = 1, y = 1;\n    f(x, &y);\n    printf(\"x=%d y=%d\\n\", x, y);\n    return 0;\n}\n",
+      "stdin": "",
+      "answer": "x=1 y=2\n",
+      "distractors": [
+        {
+          "output": "x=2 y=2",
+          "misconception": "M1"
+        },
+        {
+          "output": "x=1 y=1",
+          "misconception": "M1"
+        },
+        {
+          "output": "x=2 y=1",
+          "misconception": "M2"
+        }
+      ],
+      "hint": "a は x のコピー、b は y のアドレスです。それぞれ、関数の中の変更が main に届くかを考えてみてください。",
+      "comment": "「x=2 y=1」の誤解の対応（M2）は弱い。確認してください"
+    },
+    {
+      "id": "swap-pre-2",
+      "status": "draft",
+      "program": "#include <stdio.h>\n\nvoid copy_swap(int *a, int *b) {\n    *a = *b;\n    *b = *a;\n}\n\nint main(void) {\n    int x = 4, y = 9;\n    copy_swap(&x, &y);\n    printf(\"x=%d y=%d\\n\", x, y);\n    return 0;\n}\n",
+      "stdin": "",
+      "answer": "x=9 y=9\n",
+      "distractors": [
+        {
+          "output": "x=9 y=4",
+          "misconception": "M5"
+        },
+        {
+          "output": "x=4 y=9",
+          "misconception": "M1"
+        },
+        {
+          "output": "x=4 y=4",
+          "misconception": "M5"
+        }
+      ],
+      "hint": "1 行目の代入が終わった時点で、*a と *b はそれぞれいくつになっていますか。"
+    },
+    {
+      "id": "swap-pre-3",
+      "status": "draft",
+      "program": "#include <stdio.h>\n\nint main(void) {\n    int a = 5;\n    int *p = &a;\n    *p = 8;\n    printf(\"a=%d *p=%d\\n\", a, *p);\n    return 0;\n}\n",
+      "stdin": "",
+      "answer": "a=8 *p=8\n",
+      "distractors": [
+        {
+          "output": "a=5 *p=8",
+          "misconception": "M2"
+        },
+        {
+          "output": "a=5 *p=5",
+          "misconception": "M6"
+        }
+      ],
+      "hint": "p は a のアドレスを持っています。*p = 8; で書き換わるのはどの変数ですか。"
+    },
+    {
+      "id": "swap-pre-4",
+      "status": "draft",
+      "program": "#include <stdio.h>\n\nvoid add(int *p, int v) {\n    *p = *p + v;\n    v = 0;\n}\n\nint main(void) {\n    int s = 1, k = 5;\n    add(&s, k);\n    printf(\"s=%d k=%d\\n\", s, k);\n    return 0;\n}\n",
+      "stdin": "",
+      "answer": "s=6 k=5\n",
+      "distractors": [
+        {
+          "output": "s=6 k=0",
+          "misconception": "M1"
+        },
+        {
+          "output": "s=1 k=5",
+          "misconception": "M1"
+        },
+        {
+          "output": "s=1 k=0",
+          "misconception": "M2"
+        }
+      ],
+      "hint": "p には s のアドレス、v には k の値のコピーが入ります。"
+    }
+  ],
+  "self_explain_fallback": [
+    {
+      "id": "swap-exp-1",
+      "status": "draft",
+      "code": "#include <stdio.h>\n\n/* 値渡しの swap：a と b を入れ替えようとしている */\nvoid swap_value(int a, int b) {\n    int tmp = a;\n    a = b;\n    b = tmp;\n}\n\n/* ポインタを使った swap */\nvoid swap_ptr(int *a, int *b) {\n    int tmp = *a;\n    *a = *b;\n    *b = tmp;\n}\n\nint main(void) {\n    int x, y;\n    if (scanf(\"%d %d\", &x, &y) != 2) return 1;\n\n    swap_value(x, y);\n    printf(\"value: x=%d y=%d\\n\", x, y);\n\n    swap_ptr(&x, &y);\n    printf(\"pointer: x=%d y=%d\\n\", x, y);\n    return 0;\n}\n",
+      "lines": [
+        12,
+        13,
+        14
+      ],
+      "concept": "deref_assign",
+      "rubric_ids": [
+        "deref-1",
+        "deref-2",
+        "deref-3"
+      ],
+      "hint": "*a と *b は、main のどの変数を表していますか。tmp は何のためにありますか。"
+    },
+    {
+      "id": "swap-exp-2",
+      "status": "draft",
+      "code": "#include <stdio.h>\n\n/* 値渡しの swap：a と b を入れ替えようとしている */\nvoid swap_value(int a, int b) {\n    int tmp = a;\n    a = b;\n    b = tmp;\n}\n\n/* ポインタを使った swap */\nvoid swap_ptr(int *a, int *b) {\n    int tmp = *a;\n    *a = *b;\n    *b = tmp;\n}\n\nint main(void) {\n    int x, y;\n    if (scanf(\"%d %d\", &x, &y) != 2) return 1;\n\n    swap_value(x, y);\n    printf(\"value: x=%d y=%d\\n\", x, y);\n\n    swap_ptr(&x, &y);\n    printf(\"pointer: x=%d y=%d\\n\", x, y);\n    return 0;\n}\n",
+      "lines": [
+        11
+      ],
+      "concept": "ptr_param_def",
+      "rubric_ids": [
+        "param-1",
+        "param-2",
+        "param-3"
+      ],
+      "hint": "swap_value の引数（int a, int b）と比べて、何が違いますか。"
+    },
+    {
+      "id": "swap-exp-3",
+      "status": "draft",
+      "code": "#include <stdio.h>\n\n/* 値渡しの swap：a と b を入れ替えようとしている */\nvoid swap_value(int a, int b) {\n    int tmp = a;\n    a = b;\n    b = tmp;\n}\n\n/* ポインタを使った swap */\nvoid swap_ptr(int *a, int *b) {\n    int tmp = *a;\n    *a = *b;\n    *b = tmp;\n}\n\nint main(void) {\n    int x, y;\n    if (scanf(\"%d %d\", &x, &y) != 2) return 1;\n\n    swap_value(x, y);\n    printf(\"value: x=%d y=%d\\n\", x, y);\n\n    swap_ptr(&x, &y);\n    printf(\"pointer: x=%d y=%d\\n\", x, y);\n    return 0;\n}\n",
+      "lines": [
+        24
+      ],
+      "concept": "ptr_call",
+      "rubric_ids": [
+        "call-1",
+        "call-2"
+      ],
+      "hint": "&x は何を表しますか。この行の後で、x と y はどうなっていますか。"
+    }
+  ],
+  "predict_inputs": {
+    "status": "draft",
+    "inputs": [
+      "3 5\n",
+      "-1 7\n",
+      "10 2\n"
+    ],
+    "comment": "x と y が違う値の入力だけにした（同じ値だと、入れ替えの誤解の出力が正答と同じになるため）"
+  },
+  "predict_harness": {
+    "status": "draft",
+    "program": "#include <stdio.h>\n\n/*@AI_FUNCTIONS@*/\n\nint main(void) {\n    int x, y;\n    if (scanf(\"%d %d\", &x, &y) != 2) return 1;\n    swap_ptr(&x, &y);\n    printf(\"x=%d y=%d\\n\", x, y);\n    return 0;\n}\n",
+    "comment": "AI の回答が swap_ptr の定義だけのときに組み込む枠。swap_value は使わない（AI が swap_value も書いた場合に重複しないように）"
+  }
+}

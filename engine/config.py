@@ -10,21 +10,26 @@ import json
 from typing import Any
 
 DEFAULT_CONFIG: dict[str, Any] = {
-    "rule_version": "v1.1-dev.1",
+    "rule_version": "v1.5-dev.4",
     "thresholds": {
         # RU（仕様 §4）
-        "D_active": 0.10,          # D >= これで Active の根拠
+        "D_active": 0.10,          # D（v1.4 では D_adapt）>= これで Active の根拠
         "S_dist": 0.10,            # 正規化構造差分 >= これ かつ構造変更ありで S=1
         "C_passive": 0.80,         # C >= これ かつ D < D_active で Passive
         "I_handtyped": 0.80,       # 手入力由来トークン比率
         "I_struct_sim_max": 0.70,  # AIコードとの構造類似度がこれ未満
-        "T_min": 2,                # Constructive 規則の T 下限
+        "T_min": 2,                # Constructive 規則の T（v1.4 では T_test）下限
         # 対応付け・由来追跡
         "map_min_overlap": 0.30,           # AIコードのトークンのうち学習者コードと一致する割合の下限
         "max_unknown_origin_ratio": 0.20,  # 由来不明トークンがこれを超えたら C/I は Unknown
         # サイクル（仕様 §2, §13-1 案A）
         "followup_confidence_min": 0.70,
         "idle_seconds": 90,
+        # 外部AI利用の疑い（仕様 v1.2 §15.2。基準は仕様に値がないため実装時の既定値。予備実験で見直す）
+        "contam_blocked_pastes_min": 1,    # サイクル内の PASTE_BLOCKED がこの回数以上
+        "contam_min_away_s": 10,           # この秒数以上のタブ離脱から戻った直後を見る
+        "contam_burst_window_s": 60,       # 復帰からこの秒数以内の
+        "contam_burst_chars": 150,         # 打鍵の挿入文字数がこれ以上
     },
     "policy": {
         "enable_PA": True,   # 予備実験で不成立なら False（非介入化）
@@ -35,10 +40,101 @@ DEFAULT_CONFIG: dict[str, Any] = {
         # 判定窓の範囲: "phase"（同じフェーズ内）/ "task"（同じ課題内）
         "window_scope": "phase",
         "support_enabled_phases": ["main"],
+        # §13-9: "flag_only"（案A：記録のみ）/ "hold"（案B：疑いのあるサイクルは学習目標外として適応群の介入を保留）
+        "contamination_policy": "flag_only",
+        # v1.5（2026-12-03）：介入判定の規則
+        #   "hs_now_ru_prev"  ：判定状態＝HS(質問 n)×RU(直前の完了サイクル n−1)（v1.5。本番はこれだけ）
+        #   "window2_cooldown"：介入していない直近2サイクルの窓＋クールダウン（v1.4 までの規則。再生比較用）
+        "decision_rule": "hs_now_ru_prev",
+        # 1課題あたりの支援の提示回数（SUPPORT_SHOWN）の上限。None＝無効。両群に同じ上限をかける。予備実験の後に決める
+        "max_supports_per_task": None,
+        # v1.5-dev.2（2026-12-08）：学習目標外（off_task）の質問の扱い
+        #   "not_eligible" ：両群で判定の機会にしない（手順1。reason=off_task。一律群でも支援を出さない）
+        #   "hold_adaptive"：手順2で適応群だけ介入しない（v1.5-dev.1。キーがない設定もこれ）
+        "off_task_rule": "not_eligible",
     },
+    # v1.5-dev.2：off_task=1 にも原文の根拠の箇所（spans.off_task）を必須にする。根拠がなければ off_task は不明（None）
+    # として記録し、判定では off_task ではないとして扱う。キーがない設定（v1.5-dev.1 まで）は根拠を求めない
+    "off_task_span_required": True,
+    # v1.5-dev.3（2026-12-14）：写し入力の検出（engine/transcribe.py）。手入力でも、表示された AI 回答のコードを
+    # 写した並びは由来 ai_transcribed として C に含める。値は暫定（予備実験で見直す）。キーがない設定（dev.2 まで）は行わない
+    "transcribe": {
+        "enabled": True,
+        "min_run": 8,        # 連続して一致するトークン数の下限（候補）
+        "min_total": 20,     # 1つのコードブロックで候補の合計がこのトークン数以上のときだけ写しとする
+        "cycles_back": 2,    # 比べる回答の範囲：このサイクルと直前の何サイクルか
+    },
+    # v1.5-dev.4（2026-12-14）：C の分母。"changed_this_cycle"＝対象範囲のうちこのサイクルで入力・変更され、
+    # 終了時点で残っているトークン／"range"＝対象範囲全体（dev.3 まで。キーがない設定もこれ）。旧定義は C_range に記録
+    "C_rule": "changed_this_cycle",
+    # v1.5-dev.4：AI 由来のトークン数（C の分子）がこれ未満のサイクルには、C による規則3（Passive）を当てはめず
+    # Unknown（ai_tokens_below_min）とする。値は transcribe.min_total と同じ（貼り付けと写しで最小量をそろえる）
+    "c_min_ai_tokens": 20,
+    # v1.5：RU(n−1) の確定にかける時間の上限（ミリ秒。仮の値）。送信は止めない。
+    # 今の構造では送信時に LLM を待たない（Q の材料は追加の質問の送信時に保存済み）ため、実際の待ちは生じない。
+    # 確定にかかった時間（ru_finalize_ms）はサーバが測って DECISION に記録する。
+    "ru_finalize_timeout_ms": 3000,
     # 本番は "tree_sitter_c"。"lexer_approx" は開発用の近似（仕様外）。
-    "structure_analyzer": "lexer_approx",
+    "structure_analyzer": "tree_sitter_c",
+    # Tree-sitter 本体と C 文法の版（requirements.txt と一致させる。違う版が入っていると判定エンジンが起動しない）
+    "structure_analyzer_versions": {"tree-sitter": "0.27.0", "tree-sitter-c": "0.24.2"},
+    # E の「修正」（§4）："content_changed"＝コードの中身が変わった編集だけ（v1.2-dev.2）／"any"＝すべての編集（v1.2-dev.1）
+    "E_edit_rule": "content_changed",
+    # ---- v1.4（仕様 §4）。これらのキーがない設定は v1.3 の規則（v1.2-dev.2）として動く ----
+    # 規則 2・3 に使う変更率："D_adapt"＝組み込みのための変更を除く（v1.4）／"D"＝すべて（v1.3）
+    "D_rule": "D_adapt",
+    # 規則 1 の実行回数："T_test"＝コンパイルに成功して実際に動いた実行だけ（v1.4）／"T"＝すべての RUN（v1.3）
+    "T_rule": "T_test",
+    # E の「テスト」「再実行」「実行・確認」："executed"＝実際に動いた実行だけ（v1.4）／"any"＝すべての RUN（v1.3）
+    "E_run_rule": "executed",
 }
+
+# 規則の版ごとの設定。v1.3 は判定規則を変えていないので v1.2-dev.2 と同じ（config_hash も同じになる）。
+RULE_VERSION_ALIASES = {"v1.3": "v1.2-dev.2", "v1.4": "v1.4-dev.1", "v1.5": "v1.5-dev.4"}
+_V14_ONLY_KEYS = ("D_rule", "T_rule", "E_run_rule")
+_V15_DEV2_POLICY_KEYS = ("off_task_rule",)
+_V15_DEV2_KEYS = ("off_task_span_required",)
+_V15_DEV3_KEYS = ("transcribe",)
+_V15_DEV4_KEYS = ("C_rule", "c_min_ai_tokens")
+
+
+def config_for_rule_version(version: str, overrides: dict[str, Any] | None = None) -> dict[str, Any]:
+    """指定した規則の版の設定（仕様 v1.4 §10：v1.3 の規則でも同じログを再生できること）。"""
+    v = RULE_VERSION_ALIASES.get(version, version)
+    cfg = copy.deepcopy(DEFAULT_CONFIG)
+    if v in ("v1.2-dev.2", "v1.4-dev.1", "v1.5-dev.1", "v1.5-dev.2", "v1.5-dev.3"):
+        # v1.5-dev.4 で足した C の分母と最小量を外す（v1.5-dev.3 の config_hash と一致する）
+        for k in _V15_DEV4_KEYS:
+            cfg.pop(k)
+        cfg["rule_version"] = v
+    if v in ("v1.2-dev.2", "v1.4-dev.1", "v1.5-dev.1", "v1.5-dev.2"):
+        # v1.5-dev.3 で足した写し入力の検出を外す（v1.5-dev.2 の config_hash と一致する）
+        for k in _V15_DEV3_KEYS:
+            cfg.pop(k)
+        cfg["rule_version"] = v
+    if v in ("v1.2-dev.2", "v1.4-dev.1", "v1.5-dev.1"):
+        # v1.5-dev.2 で足した off_task の項目を外す（v1.5-dev.1 の config_hash と一致する）
+        for k in _V15_DEV2_POLICY_KEYS:
+            cfg["policy"].pop(k)
+        for k in _V15_DEV2_KEYS:
+            cfg.pop(k)
+        cfg["rule_version"] = v
+    if v in ("v1.2-dev.2", "v1.4-dev.1"):
+        # v1.4 までの介入判定（2サイクル窓＋クールダウン）。サイクル状態の規則は v1.5 でも v1.4 と同じ。
+        # decision_rule のない設定は "window2_cooldown" として動く（v1.4 までの設定と config_hash が一致する）
+        cfg["policy"].pop("decision_rule")
+        cfg["policy"].pop("max_supports_per_task")
+        cfg.pop("ru_finalize_timeout_ms")
+        cfg["rule_version"] = v
+        if v == "v1.2-dev.2":
+            for k in _V14_ONLY_KEYS:
+                cfg.pop(k)
+    elif v not in (DEFAULT_CONFIG["rule_version"], "v1.5-dev.1", "v1.5-dev.2", "v1.5-dev.3"):
+        raise ValueError(f"unknown rule_version: {version}（使えるもの: v1.3, v1.4, "
+                         f"{', '.join(sorted(set(RULE_VERSION_ALIASES.values())))}）")
+    if overrides:
+        _deep_update(cfg, overrides)
+    return cfg
 
 
 def make_config(overrides: dict[str, Any] | None = None) -> dict[str, Any]:

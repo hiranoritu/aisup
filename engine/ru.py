@@ -122,6 +122,43 @@ def compute_D(ai_vals: list[str], tg_vals: list[str]) -> float:
     return (dele + rep + ins) / denom if denom else 0.0
 
 
+def compute_D_adapt(ai_toks: list[Token], tg_toks: list[Token], tg_prior: list[bool],
+                    start_idents: set[str]) -> tuple[float, float, int, int]:
+    """v1.4 §4：D と、組み込みのための変更を除いた D_adapt。
+
+    tg_prior[j]：学習者側の j 番目のトークンの由来がこのサイクルより前（初期コード・前のサイクル）か。
+    除外するもの：
+      - 挿入トークンのうち由来がこのサイクルより前のもの（置換で増えた分は、その置換の学習者側の
+        「前の由来」のトークン数を上限に除く）
+      - 識別子1個を識別子1個に置き換えた置換のうち、置き換え後の名前がサイクル開始時のコードにあるもの
+    戻り値：(D, D_adapt, 除外した置換, 除外した挿入)。D は compute_D と同じ値。
+    """
+    ai_vals = [t.value for t in ai_toks]
+    tg_vals = [t.value for t in tg_toks]
+    sm = difflib.SequenceMatcher(None, ai_vals, tg_vals, autojunk=False)
+    dele = rep = ins = ex_rep = ex_ins = 0
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == "delete":
+            dele += i2 - i1
+        elif tag == "replace":
+            rep += i2 - i1
+            extra = max(0, (j2 - j1) - (i2 - i1))
+            ins += extra
+            if (i2 - i1 == 1 and j2 - j1 == 1 and ai_toks[i1].kind == "ident" and tg_toks[j1].kind == "ident"
+                    and tg_vals[j1] in start_idents):
+                ex_rep += 1
+            elif extra:
+                ex_ins += min(extra, sum(tg_prior[j1:j2]))
+        elif tag == "insert":
+            ins += j2 - j1
+            ex_ins += sum(tg_prior[j1:j2])
+    denom = len(ai_vals) + ins
+    D = (dele + rep + ins) / denom if denom else 0.0
+    denom_a = denom - ex_ins
+    D_adapt = (dele + rep + ins - ex_rep - ex_ins) / denom_a if denom_a else 0.0
+    return D, D_adapt, ex_rep, ex_ins
+
+
 def token_origins(doc: OriginDoc, toks: list[Token]) -> list[str]:
     """各トークンの由来（文字の多数決）。"""
     out = []
@@ -157,6 +194,13 @@ def compute_ru(oc: OpenCycle, end_doc: OriginDoc, cfg: dict, analyzer: Structure
     feats["T_runs"] = len(oc.runs)
     feats["T"] = len({(r.code_hash, r.stdin) for r in oc.runs})  # 同一コード・同一入力の反復は1回
     feats["T_distinct_inputs"] = len({r.stdin for r in oc.runs})
+    # v1.4：T_test＝コンパイルに成功して実際に動いた実行の（コード, 入力）の種類数（実行時エラーも含む）
+    #       T_fix ＝コンパイルに失敗した回数（記録のみ）
+    feats["T_test"] = len({(r.code_hash, r.stdin) for r in oc.runs if r.executed})
+    feats["T_fix"] = oc.compile_failures
+    t_rule = cfg.get("T_rule", "T")
+    if t_rule not in ("T", "T_test"):
+        raise ValueError(f"unknown T_rule: {t_rule}")
 
     # --- Q（確認質問）---
     followups = [p for p in oc.prompts if not p.is_new]
@@ -172,7 +216,7 @@ def compute_ru(oc: OpenCycle, end_doc: OriginDoc, cfg: dict, analyzer: Structure
     feats["Q"] = Q
 
     # --- E（観察可能な検証系列）---
-    E = _compute_E(oc, unk)
+    E = _compute_E(oc, unk, cfg.get("E_edit_rule", "any"), cfg.get("E_run_rule", "any"))
     feats["E"] = E
 
     # --- コード対応付け ---
@@ -181,6 +225,8 @@ def compute_ru(oc: OpenCycle, end_doc: OriginDoc, cfg: dict, analyzer: Structure
         blocks.extend(extract_c_blocks(rid, text))
     feats["n_code_blocks"] = len(blocks)
     D = D_norm = text_sim = C = None
+    D_adapt: Optional[float] = None
+    d_excluded: Optional[int] = None
     S: Optional[int] = None
     I: Optional[int] = None
     struct_dist = None
@@ -200,9 +246,14 @@ def compute_ru(oc: OpenCycle, end_doc: OriginDoc, cfg: dict, analyzer: Structure
         feats["mapped_block"] = f"{mapping.block.response_id}:{mapping.block.block_id}"
         feats["mapping_kind"] = mapping.kind
         feats["mapping_overlap"] = round(mapping.overlap, 4)
-        ai_vals = [t.value for t in mapping.ai_tokens]
-        tg_vals = [t.value for t in mapping.tgt_tokens]
-        D = compute_D(ai_vals, tg_vals)
+        # v1.4：由来がこのサイクルより前のトークン（由来不明は「前」とみなさず、D と同じく数える）
+        tg_prior = [origin_kind(o) != "unknown" and origin_cycle(o) != oc.cycle_id
+                    for o in token_origins(end_doc, mapping.tgt_tokens)]
+        start_idents = {t.value for t in lex(oc.start_doc.text).tokens if t.kind == "ident"}
+        D, D_adapt, ex_rep, ex_ins = compute_D_adapt(mapping.ai_tokens, mapping.tgt_tokens, tg_prior, start_idents)
+        d_excluded = ex_rep + ex_ins
+        feats["D_integration_replaced"] = ex_rep
+        feats["D_integration_inserted"] = ex_ins
         D_norm = compute_D(normalize_identifiers(mapping.ai_tokens), normalize_identifiers(mapping.tgt_tokens))
         text_sim = difflib.SequenceMatcher(
             None, normalize_identifiers(mapping.ai_tokens), normalize_identifiers(mapping.tgt_tokens),
@@ -224,7 +275,9 @@ def compute_ru(oc: OpenCycle, end_doc: OriginDoc, cfg: dict, analyzer: Structure
         origins = token_origins(end_doc, mapping.tgt_tokens)
         n = len(origins)
         kinds = [origin_kind(o) for o in origins]
-        n_ai = sum(k == "ai" for k in kinds)
+        n_paste = sum(k == "ai" for k in kinds)
+        n_tr = sum(k == "ai_transcribed" for k in kinds)   # v1.5-dev.3：写し（設定 transcribe がない版では 0）
+        n_ai = n_paste + n_tr
         n_typed = sum(k == "typed" for k in kinds)
         n_unknown = sum(k in ("unknown", "other") for k in kinds)
         feats["tgt_tokens"] = n
@@ -239,12 +292,39 @@ def compute_ru(oc: OpenCycle, end_doc: OriginDoc, cfg: dict, analyzer: Structure
         elif n_unknown / n > th["max_unknown_origin_ratio"]:
             origin_ok = False
             unk.append("origin:too_many_unknown")
+        # v1.5-dev.4：C の分母＝対象範囲のうち、このサイクルで入力・変更され、サイクルの終了時点で残っている
+        # トークン（文字のどれかの由来がこのサイクル）。サイクル中に入れて消したものは終了時点のコードにないので
+        # 数えない。初期コードや前のサイクルから変わらずに残っている部分は含めない。D_adapt で「組み込みのための
+        # 変更」（前からある部分）を除くのと同じ考え方で、初期コードの空欄を埋める課題でも、このサイクルで入れた
+        # 部分がどれだけ AI 由来かを見る。分子＝そのうち由来が AI（貼り付け ai・写し ai_transcribed）のもの。
+        # 旧定義（対象範囲全体を分母とする値）は C_range として記録だけ残す。
+        c_rule = cfg.get("C_rule", "range")
+        if c_rule not in ("range", "changed_this_cycle"):
+            raise ValueError(f"unknown C_rule: {c_rule}")
+        here = [any(origin_cycle(lb) == oc.cycle_id for lb in end_doc.origins_for(t.start, t.end))
+                for t in mapping.tgt_tokens]
+        c_den = sum(here)
+        c_paste = sum(h and k == "ai" for h, k in zip(here, kinds))
+        c_tr = sum(h and k == "ai_transcribed" for h, k in zip(here, kinds))
+        c_num = c_paste + c_tr
         if origin_ok and not oc.edits:
             unk.append("C:no_edit_events")
             C = None
-        elif origin_ok:
+        elif origin_ok and c_rule == "range":
             C = n_ai / n
-        handtyped = (n_typed / n) if origin_ok else None
+            feats["C_paste"] = round(n_paste / n, 4)
+            feats["C_transcribed"] = round(n_tr / n, 4)
+        elif origin_ok:
+            feats["C_range"] = round(n_ai / n, 4)
+            feats["c_den"], feats["c_num"] = c_den, c_num
+            if c_den == 0:
+                unk.append("C:no_tokens_changed_in_cycle")
+                C = None
+            else:
+                C = c_num / c_den
+                feats["C_paste"] = round(c_paste / c_den, 4)
+                feats["C_transcribed"] = round(c_tr / c_den, 4)
+        handtyped = (n_typed / n) if origin_ok else None   # 写した文字は typed でないので手入力に数えない
 
         # I：新規作成・手入力80%以上・構造類似度0.70未満・実行1回以上
         if mapping.kind == "function":
@@ -262,16 +342,23 @@ def compute_ru(oc: OpenCycle, end_doc: OriginDoc, cfg: dict, analyzer: Structure
             len(oc.runs) >= 1,
         )
         I = None if i_val is None else int(i_val)
-        if I is None:
+        if oc.gap and I is not None:
+            I = None   # v1.2 §2：記録の欠落があるサイクルの由来系特徴（C・I・E）は Unknown
+            unk.append("I:edit_log_gap")
+        elif I is None:
             unk.append("I:undetermined")
         feats["handtyped_ratio"] = None if handtyped is None else round(handtyped, 4)
     else:
-        # 対応付けできない場合、I は「実行0回」なら確定で0
-        I = 0 if len(oc.runs) == 0 else None
+        # 対応付けできない場合、I は「実行0回」なら確定で0（記録の欠落があれば Unknown）
+        I = 0 if len(oc.runs) == 0 and not oc.gap else None
+        if oc.gap:
+            unk.append("I:edit_log_gap")
 
     feats.update({
         "D": None if D is None else round(D, 4),
         "D_norm": None if D_norm is None else round(D_norm, 4),
+        "D_adapt": None if D_adapt is None else round(D_adapt, 4),
+        "D_integration_tokens": d_excluded,
         "S": S,
         "C": None if C is None else round(C, 4),
         "I": I,
@@ -280,35 +367,61 @@ def compute_ru(oc: OpenCycle, end_doc: OriginDoc, cfg: dict, analyzer: Structure
     })
 
     # --- 決定規則（上から順） ---
-    r1 = k_and(eq1(E), k_or(ge(feats["T"], th["T_min"]), eq1(I)))
+    # v1.4：規則 1 は T_test、規則 2・3 は D_adapt（v1.3 の規則では T と D）
+    T_rule_val = feats[t_rule]
+    d_rule = cfg.get("D_rule", "D")
+    if d_rule not in ("D", "D_adapt"):
+        raise ValueError(f"unknown D_rule: {d_rule}")
+    D_rule_val = D if d_rule == "D" else D_adapt
+    r1 = k_and(eq1(E), k_or(ge(T_rule_val, th["T_min"]), eq1(I)))
     if r1 is True:
-        return RUOutput("Constructive", "rule1", ["E"] + (["T"] if feats["T"] >= th["T_min"] else []) + (["I"] if I == 1 else []),
+        return RUOutput("Constructive", "rule1",
+                        ["E"] + ([t_rule] if T_rule_val >= th["T_min"] else []) + (["I"] if I == 1 else []),
                         feats, unk, review)
     if r1 is None:
         return RUOutput("Unknown", "rule1_undetermined", [], feats, unk, review)
 
-    d_hit = ge(D, th["D_active"])
+    d_hit = ge(D_rule_val, th["D_active"])
     s_hit = eq1(S)
     q_hit = eq1(Q)
     r2 = k_or(d_hit, s_hit, q_hit)
     if r2 is True:
-        basis = [k for k, v in (("D", d_hit), ("S", s_hit), ("Q", q_hit)) if v is True]
-        if basis == ["D"] and "rename_only_suspected" in review:
+        basis = [k for k, v in ((d_rule, d_hit), ("S", s_hit), ("Q", q_hit)) if v is True]
+        if basis == [d_rule] and "rename_only_suspected" in review:
             review.append("active_by_rename_only")
         return RUOutput("Active", "rule2", basis, feats, unk, review)
     if r2 is None:
         return RUOutput("Unknown", "rule2_undetermined", [], feats, unk, review)
 
-    r3 = k_or(k_and(ge(C, th["C_passive"]), lt(D, th["D_active"])), oc.adopt_unchanged > 0)
+    c_hit = k_and(ge(C, th["C_passive"]), lt(D_rule_val, th["D_active"]))
+    # v1.5-dev.4：AI 由来のトークン数（c_num）が c_min_ai_tokens 未満なら、C による規則3を当てはめない
+    # （数行の修正例を貼っただけで Passive にしない。写しの判定の合計基準 transcribe.min_total と同じ量）。
+    # adopt_unchanged（AI のコードをそのまま採用した記録）による規則3はこの条件の対象外
+    c_min = cfg.get("c_min_ai_tokens")
+    if c_min is not None and c_hit is True and oc.adopt_unchanged == 0 and feats.get("c_num", 0) < c_min:
+        unk.append("C:ai_tokens_below_min")
+        return RUOutput("Unknown", "ai_tokens_below_min", [], feats, unk, review)
+    r3 = k_or(c_hit, oc.adopt_unchanged > 0)
     if r3 is True:
         return RUOutput("Passive", "rule3", ["C"] if oc.adopt_unchanged == 0 else ["adopt_unchanged"],
                         feats, unk, review)
     return RUOutput("Unknown", "rule4_insufficient_evidence", [], feats, unk, review)
 
 
-def _compute_E(oc: OpenCycle, unk: list[str]) -> Optional[int]:
-    runs = oc.runs
-    edits_t = [e.t for e in oc.edits]
+def _compute_E(oc: OpenCycle, unk: list[str], edit_rule: str = "any", run_rule: str = "any") -> Optional[int]:
+    # v1.4：「テスト」「再実行」「実行・確認」は実際に動いた実行（T_test に数えるもの）に限る
+    if run_rule == "executed":
+        runs = [r for r in oc.runs if r.executed]
+    elif run_rule == "any":
+        runs = oc.runs
+    else:
+        raise ValueError(f"unknown E_run_rule: {run_rule}")
+    if edit_rule == "content_changed":
+        edits_t = [e.t for e in oc.edits if e.changed]
+    elif edit_rule == "any":
+        edits_t = [e.t for e in oc.edits]
+    else:
+        raise ValueError(f"unknown E_edit_rule: {edit_rule}")
     # ② 異なる入力2種類以上でテスト → 修正 → 以前のテストの再実行
     for k, r in enumerate(runs):
         before = runs[:k]

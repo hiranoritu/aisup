@@ -6,9 +6,11 @@ from typing import Optional
 from engine.events import Event
 
 
-def F(h1=0, h2=0, h3=0, h4=0, followup=0, conf=0.95, asks=0, off=0) -> dict:
-    """PROMPT_FEATURES の features（LLM 出力を模したもの）。"""
+def F(h1=0, h2=0, h3=0, h4=0, followup=0, conf=0.95, asks=0, off=0, off_span=True) -> dict:
+    """PROMPT_FEATURES の features（LLM 出力を模したもの）。off_span=False で off_task の根拠を付けない。"""
     spans = {k: [f"<{k}の根拠>"] for k, v in (("h1", h1), ("h2", h2), ("h3", h3), ("h4", h4)) if v}
+    if off and off_span:
+        spans["off_task"] = ["<off_taskの根拠>"]
     return {"h1": h1, "h2": h2, "h3": h3, "h4": h4, "is_followup": followup,
             "followup_confidence": conf, "asks_about_answer": asks, "off_task": off, "spans": spans}
 
@@ -132,3 +134,15 @@ class Log:
         self.paste_replace_all(prog, r)
         self.type_at("int *p = &a;", "\n    *p = *p + 10;\n    if (*p > 5) {\n        printf(\"big\\n\");\n    }")
         self.run("")
+
+
+def old_rule(overrides: Optional[dict] = None) -> dict:
+    """v1.4 までの介入判定（2サイクル窓＋クールダウン）の設定。旧規則に依存するテストで明示する（仕様 v1.5 §5）。"""
+    from engine.config import _deep_update, make_config
+    cfg = make_config({"policy": {"decision_rule": "window2_cooldown"}})
+    if overrides:
+        _deep_update(cfg, overrides)
+    return cfg
+
+
+OLD_RULE = old_rule()

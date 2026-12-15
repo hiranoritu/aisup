@@ -1,0 +1,112 @@
+{
+  "_comment": "事後テスト（B 版）。事前テスト（A 版）と同じ構成・難易度。範囲は「関数・配列とポインタ」（2026-12-01）。answer は採点用で画面には送らない。topic は事前テストと同じ区分。",
+  "title": "事後テスト",
+  "form": "B",
+  "intro": "AIは使えません。わからない問題は「わからない」を選ぶか、空欄のままでかまいません。成績評価には使いません。",
+  "items": [
+    {
+      "id": "post1",
+      "type": "choice",
+      "required": false,
+      "prompt": "次のプログラムを実行すると何が表示されますか。",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    int a = 4, b = 9;\n    int *p = &b;\n    *p = 2;\n    p = &a;\n    *p = *p + 3;\n    printf(\"%d %d\\n\", a, b);\n    return 0;\n}\n",
+      "choices": [
+        "7 2",
+        "4 2",
+        "7 9",
+        "7 5",
+        "わからない"
+      ],
+      "answer": 0,
+      "topic": "pointer_trace"
+    },
+    {
+      "id": "post2",
+      "type": "choice",
+      "required": false,
+      "prompt": "次のプログラムを実行すると何が表示されますか。",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    int y = 5;\n    int *p = &y;\n    int *q = p;\n    *q = 1;\n    printf(\"%d %d\\n\", y, *p);\n    return 0;\n}\n",
+      "choices": [
+        "5 1",
+        "1 5",
+        "1 1",
+        "5 5",
+        "わからない"
+      ],
+      "answer": 2,
+      "topic": "pointer_trace"
+    },
+    {
+      "id": "post3",
+      "type": "choice",
+      "required": false,
+      "prompt": "次のプログラムを実行すると何が表示されますか。",
+      "code": "#include <stdio.h>\n\nvoid f(int x) {\n    x = x + 10;\n}\n\nint main(void) {\n    int a = 2;\n    f(a);\n    printf(\"%d\\n\", a);\n    return 0;\n}\n",
+      "choices": [
+        "12",
+        "2",
+        "10",
+        "コンパイルエラー",
+        "わからない"
+      ],
+      "answer": 1,
+      "topic": "pass_by"
+    },
+    {
+      "id": "post4",
+      "type": "choice",
+      "required": false,
+      "prompt": "次のプログラムを実行すると何が表示されますか。",
+      "code": "#include <stdio.h>\n\nvoid h(int *x, int y) {\n    *x = *x * 2;\n    y = y * 2;\n}\n\nint main(void) {\n    int a = 3, b = 3;\n    h(&a, b);\n    printf(\"%d %d\\n\", a, b);\n    return 0;\n}\n",
+      "choices": [
+        "3 3",
+        "3 6",
+        "6 3",
+        "6 6",
+        "わからない"
+      ],
+      "answer": 2,
+      "topic": "pass_by"
+    },
+    {
+      "id": "post5",
+      "type": "choice",
+      "required": false,
+      "prompt": "次のプログラムを実行すると何が表示されますか。",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    int b[4] = {1, 3, 5, 7};\n    int *q = b + 2;\n    printf(\"%d %d\\n\", *q, q[1]);\n    return 0;\n}\n",
+      "choices": [
+        "5 7",
+        "3 5",
+        "5 1",
+        "7 7",
+        "わからない"
+      ],
+      "answer": 0,
+      "topic": "array_pointer"
+    },
+    {
+      "id": "post6",
+      "type": "choice",
+      "required": false,
+      "prompt": "次のプログラムを実行すると何が表示されますか。",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    int c[3] = {4, 5, 6};\n    int *p = c;\n    p++;\n    *p = 0;\n    printf(\"%d %d %d\\n\", c[0], c[1], c[2]);\n    return 0;\n}\n",
+      "choices": [
+        "0 5 6",
+        "4 5 6",
+        "4 1 6",
+        "4 0 6",
+        "わからない"
+      ],
+      "answer": 3,
+      "topic": "array_pointer"
+    },
+    {
+      "id": "post7",
+      "type": "code",
+      "required": false,
+      "topic": "code",
+      "prompt": "int の 2 倍と 2 乗を、ポインタ引数で返す関数 double_square を書いてください。x * 2 を *d に、x * x を *sq に入れます。",
+      "starter": "void double_square(int x, int *d, int *sq) {\n    \n}\n"
+    }
+  ]
+}

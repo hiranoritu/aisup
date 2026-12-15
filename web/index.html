@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cプログラミング学習環境</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">C 学習環境</div>
+  <div id="task-title" class="task-title">読み込み中…</div>
+  <div id="phase-timer" class="phase-timer" aria-live="off"></div>
+  <button id="pause-btn" class="pause-btn" type="button" hidden>一時停止</button>
+  <div id="progress" class="progress"></div>
+</header>
+
+<nav id="materials-bar" class="materials-bar" hidden aria-label="教材">
+  <span class="mb-label">教材</span>
+  <span id="materials-list" class="mb-list"></span>
+</nav>
+<section id="materials-panel" class="materials-panel" hidden aria-labelledby="mp-title">
+  <div class="mp-head">
+    <h2 id="mp-title"></h2>
+    <button id="mp-close" type="button">閉じる</button>
+  </div>
+  <div id="mp-body" class="mp-body"></div>
+</section>
+
+<main id="view-end" class="waiting">
+  <p id="end-msg">読み込み中です…</p>
+</main>
+
+<main id="view-consent" class="page" hidden>
+  <div class="page-card">
+    <div id="consent-body" class="mp-body doc"></div>
+    <label class="choice"><input type="checkbox" id="consent-check"> 上記の説明を読み、研究への参加に同意します。</label>
+    <div class="ov-actions">
+      <button id="consent-back" type="button" hidden>戻る</button>
+      <button id="consent-decline" type="button">同意しない</button>
+      <button id="consent-agree" class="primary" type="button" disabled>同意して始める</button>
+    </div>
+    <div id="consent-decline-confirm" class="hint" hidden>
+      同意しない場合、ここで終了します（不利益はありません）。よろしいですか？
+      <button id="consent-decline-no" type="button">戻る</button>
+      <button id="consent-decline-yes" type="button">同意せずに終了する</button>
+    </div>
+  </div>
+</main>
+
+<main id="view-envcheck" class="page" hidden>
+  <div class="page-card">
+    <h2>環境の確認</h2>
+    <p>パソコンのブラウザで参加しているか、通信とプログラムの実行環境が使えるかを確認します。</p>
+    <ul>
+      <li>スマートフォン・タブレットでは参加できません。</li>
+      <li>ブラウザのウィンドウはできるだけ広くしてください。</li>
+      <li>途中で別のタブやアプリに切り替えた時間も記録されます。</li>
+      <li><strong>この画面の AI 以外の AI（ChatGPT など）は使わないでください。</strong></li>
+    </ul>
+    <div class="ov-actions"><button id="env-run" class="primary" type="button">確認する</button></div>
+    <div id="env-result" aria-live="polite"></div>
+  </div>
+</main>
+
+<main id="view-form" class="page" hidden>
+  <div class="page-card">
+    <h2 id="form-title"></h2>
+    <p id="form-intro" class="note"></p>
+    <div id="form-items"></div>
+    <p class="note">回答は自動で保存されます。</p>
+    <div class="ov-actions">
+      <button id="form-submit" class="primary" type="button">提出する</button>
+    </div>
+    <div id="form-confirm" class="hint" hidden>
+      提出すると、このページには戻れません。提出しますか？
+      <button id="form-cancel" type="button">戻る</button>
+      <button id="form-final" class="primary" type="button">提出する</button>
+    </div>
+  </div>
+</main>
+
+<main id="workspace" class="workspace" hidden>
+  <section class="left" id="left">
+    <details class="task" open>
+      <summary>課題</summary>
+      <div id="task-desc" class="task-desc"></div>
+    </details>
+    <div class="editor-wrap">
+      <div class="pane-head"><span>コード（main.c）</span><span id="editor-lock" class="lock" hidden>支援が終わるまで編集できません</span></div>
+      <div class="editor">
+        <pre id="gutter" class="gutter" aria-hidden="true"></pre>
+        <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="コードエディタ"></textarea>
+      </div>
+    </div>
+    <div class="runbar">
+      <div class="stdin-box">
+        <label for="stdin">標準入力（実行前に入力）</label>
+        <textarea id="stdin" rows="3" spellcheck="false"></textarea>
+      </div>
+      <button id="run" class="primary">▶ 実行</button>
+    </div>
+    <div class="submitbar">
+      <button id="submit-task" type="button">提出して採点</button>
+      <span id="submit-result" class="note" aria-live="polite"></span>
+      <button id="next-task" class="primary" type="button" hidden>次の課題へ</button>
+    </div>
+    <div class="output-wrap">
+      <div class="pane-head"><span>実行結果</span></div>
+      <pre id="output" class="output" aria-live="polite"></pre>
+    </div>
+
+    <div id="overlay" class="overlay" hidden role="dialog" aria-modal="true" aria-labelledby="ov-title">
+      <div class="ov-card">
+        <div class="ov-head">
+          <div class="ov-titles">
+            <span class="ov-badge">課題とは別の確認の問題</span>
+            <h2 id="ov-title">確認</h2>
+          </div>
+          <span id="ov-timer" class="timer"></span>
+        </div>
+        <div id="ov-sub" class="ov-sub"></div>
+        <div id="ov-body" class="ov-body"></div>
+        <div id="ov-actions" class="ov-actions"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="right">
+    <div class="pane-head"><span>AI チャット</span></div>
+    <div id="chat" class="chat" aria-live="polite"></div>
+    <div id="busy" class="busy" hidden><span class="spinner"></span><span id="busy-msg">AI が回答を作成しています…</span></div>
+    <p id="ai-blocked" class="ai-blocked" role="status" hidden></p>
+    <form id="ask" class="ask">
+      <textarea id="prompt" rows="3" placeholder="AI への質問を書いてください（Ctrl+Enter で送信）"></textarea>
+      <button id="send" class="primary" type="submit">送信</button>
+    </form>
+  </section>
+</main>
+
+<!-- 一時停止中（2026-12-13）。課題・テストの画面を隠す -->
+<div id="pause-screen" class="pause-screen" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
+  <div class="pause-card">
+    <h2 id="pause-title">一時停止中</h2>
+    <p>このフェーズの残り時間は止まっています（残り <strong id="pause-remaining"></strong>）。</p>
+    <p id="pause-left" class="note"></p>
+    <button id="resume-btn" class="primary" type="button">再開する</button>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+<script src="/net.js"></script>
+<script src="/highlight.js"></script>
+<script src="/codekeys.js"></script>
+<script src="/materials.js"></script>
+<script src="/phases.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

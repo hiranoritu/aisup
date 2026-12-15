@@ -25,13 +25,15 @@ class RunRec:
     stdin: str
     code_hash: str
     exit_code: Any
+    executed: bool = True    # v1.4：コンパイルに成功して実際に動いた実行か（T_test・E に数える）
 
 
 @dataclass
 class EditRec:
     t: float
     kind: str
-    origin: str
+    origin: "str | list[str]"
+    changed: bool = True     # コードの中身が変わったか（同じ文字列での置き換えは False）
 
 
 @dataclass
@@ -55,6 +57,24 @@ class OpenCycle:
     review: list[str] = field(default_factory=list)
     event_ids: list[str] = field(default_factory=list)
     revised_prompt: Optional[str] = None
+    # v1.2：外部AI利用の疑いの補助特徴・中断
+    blocked_pastes: int = 0
+    away_count: int = 0
+    away_s: float = 0.0
+    away_unknown: int = 0          # 離脱中にページが読み直されて長さが分からない離脱
+    burst_typed_max: int = 0       # 離脱から戻った直後の打鍵（挿入文字数）の最大
+    interruptions: int = 0
+    interruption_s: float = 0.0
+    # v1.4：T_fix とコンパイル結果
+    compile_failures: int = 0
+    # v1.4：回答を読んだ時間（補助特徴。判定には使わない）
+    lat_start_t: Optional[float] = None    # 回答が編集可能になった時刻
+    lat_wait_support: bool = False         # 回答後型の支援の終了待ち
+    lat_away_s: float = 0.0                # 計測中にタブを離れていた秒数
+    lat_away_unknown: bool = False         # 計測中の離脱の長さが分からない（ページの読み直し）
+    lat_response_chars: int = 0
+    response_latency: Optional[float] = None
+    response_latency_reason: str = "no_response"
 
 
 @dataclass
@@ -107,6 +127,19 @@ class Decision:
     candidate_cells: list[Optional[str]]
     rule_version: str
     config_hash: str
+    # ---- v1.5（仕様 v1.5 §5）：判定状態＝HS(n)×RU(n−1)。旧規則（window2_cooldown）でも outcome は埋める
+    decision_rule: str = "window2_cooldown"
+    task_id: str = ""
+    prev_cycle_id: Optional[str] = None      # 直前の完了サイクル n−1（同じフェーズ内）
+    hs_now: Optional[str] = None             # HS(n)：P|A|C|Unknown
+    ru_prev: Optional[str] = None            # RU(n−1)：P|A|C|Unknown
+    decision_cell: Optional[str] = None      # 判定状態（例 "P-A"）。どちらかが Unknown なら "Pending"
+    prev_cycle_cell: Optional[str] = None    # n−1 のサイクル状態（分析用。判定には使わない）
+    outcome: str = ""                        # support|no_intervention|not_eligible|infeasible
+    shadow_support_type: Optional[str] = None   # 一律群：適応群ならこの機会に選ばれた支援
+    infeasible_support_type: Optional[str] = None   # 条件付き支援の条件を満たさず実施不能にした支援
+    infeasible_reason: Optional[str] = None
+    ru_finalize_ms: Optional[float] = None   # RU(n−1) の確定にかかった時間（サーバが測る。再生では None）
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

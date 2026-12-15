@@ -1,0 +1,34 @@
+{
+  "task_id": "main_scale",
+  "phase": "main",
+  "expected_minutes": 8,
+  "title": "主課題4：関数で配列の全要素を書き換える",
+  "description": "関数 `scale` を完成させてください。配列 arr（要素数 n）のすべての要素を k 倍に**書き換えます**。\nmain は、`scale` を呼ぶ前と後の配列を 1 行ずつ表示します。\n\n- 1 ≤ n ≤ 100、各要素と k は -1000 以上 1000 以下\n- 入力は 1 行目が n、2 行目が n 個の要素、3 行目が k です\n\n入力例:\n```\n3\n1 -2 3\n2\n```\n出力例:\n```\n1 -2 3\n2 -4 6\n```",
+  "concepts": [
+    "関数による配列の書き換え",
+    "配列を関数に渡す（先頭のアドレス）",
+    "ポインタ引数",
+    "値渡しとの違い"
+  ],
+  "target_functions": [
+    "scale",
+    "main"
+  ],
+  "starter_code": "#include <stdio.h>\n\n/* arr の n 個の要素を、すべて k 倍に書き換える */\nvoid scale(int *arr, int n, int k) {\n    /* ここに書く */\n}\n\nvoid print_array(int *arr, int n) {\n    for (int i = 0; i < n; i++) {\n        printf(\"%d%c\", arr[i], i == n - 1 ? '\\n' : ' ');\n    }\n}\n\nint main(void) {\n    int n, k;\n    int a[100];\n    scanf(\"%d\", &n);\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    scanf(\"%d\", &k);\n    print_array(a, n);\n    scale(a, n, k);\n    print_array(a, n);\n    return 0;\n}\n",
+  "reference_solution": "#include <stdio.h>\n\n/* arr の n 個の要素を、すべて k 倍に書き換える */\nvoid scale(int *arr, int n, int k) {\n    for (int i = 0; i < n; i++) {\n        arr[i] = arr[i] * k;\n    }\n}\n\nvoid print_array(int *arr, int n) {\n    for (int i = 0; i < n; i++) {\n        printf(\"%d%c\", arr[i], i == n - 1 ? '\\n' : ' ');\n    }\n}\n\nint main(void) {\n    int n, k;\n    int a[100];\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    if (scanf(\"%d\", &k) != 1) return 1;\n    print_array(a, n);\n    scale(a, n, k);\n    print_array(a, n);\n    return 0;\n}\n",
+  "sample_inputs": [
+    "3\n1 -2 3\n2\n",
+    "2\n5 7\n3\n"
+  ],
+  "hidden_inputs": [
+    "1\n9\n-1\n",
+    "4\n1 2 3 4\n0\n",
+    "3\n-4 0 6\n-3\n",
+    "5\n1 1 1 1 1\n1000\n"
+  ],
+  "variation_seeds": [
+    "負の要素をすべて 0 にする clamp_negative(int *arr, int n)",
+    "各要素に、その要素の添字を足す add_index(int *arr, int n)"
+  ],
+  "placeholder": false
+}

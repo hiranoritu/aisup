@@ -1,0 +1,27 @@
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		Referrer-Policy "no-referrer"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+	reverse_proxy app:8000
+	log {
+		output file /data/access.log {
+			roll_size 20mb
+			roll_keep 5
+		}
+		# 参加トークン（/s/<トークン> と ?t=…）をアクセスログに残さない（2026-12-15）
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp "(/s/)[A-Za-z0-9_-]+|([?&]t=)[^&]*" "${1}${2}***"
+			}
+		}
+	}
+}

@@ -29,6 +29,36 @@ EVENT_TYPES = frozenset({
     "SUPPORT_END",          # {opportunity_id, reason: completed|skipped|aborted|timeout}
     "SUPPORT_INFEASIBLE",   # {opportunity_id, reason}
     "ADOPT_UNCHANGED",      # 明確な無変更採用イベント（UIに採用ボタンを置く場合）
+    # 以下はサーバが記録する監査用イベント。エンジンの判定には影響しない（ハンドラなし）。
+    "SESSION_END",
+    "LLM_CALL", "PROMPT_FEATURES_SHADOW",             # {purpose, model, params, prompt_version, messages, text, raw, ok, error, latency_ms}
+    "DECISION",             # 送信時点の介入判断（Decision.to_dict()）。再生でも同じものが出る
+    "AI_ERROR",             # {prompt_event_id, llm_call_id, error}  学習者用AIの応答失敗
+    "SANDBOX_ERROR",        # {error, image}  実行環境の障害（学習者のコードの誤りではない）
+    "CLIENT_INFO",          # 画面側の補助情報（ページ再読込など）
+    "MATERIAL_VIEW",        # {material_id, action: open|close, material_version}  教材の閲覧
+    # v1.2
+    "FOCUS_CHANGE",         # {away: bool, reason, page_id, client_t[ms]}  タブ非表示・フォーカス喪失と復帰
+    "PASTE_BLOCKED",        # {length, via}  外部からの貼り付けを遮断（内容は保存しない）
+    "COPY_IN_EDITOR",       # {offset, length, cut}  エディタ内のコピー（貼り付け時に由来を引き継ぐ）
+    "CLIENT_GAP",           # {from_seq, to_seq, waited_s}  連番の欠落（C・I・E を Unknown にする）
+    "SESSION_RESUME",       # {gap_s, text, page_id, over_limit}  中断後の再開
+    "PHASE_START",          # {phase, kind, time_limit_s}
+    "PHASE_END",            # {phase, reason: completed|timeout|admin}
+    "TASK_SUBMIT",          # {code, code_hash, results, passed}  課題の提出と自動採点
+    "CONSENT", "ENV_CHECK", "TEST_ANSWER", "QUESTIONNAIRE_ANSWER", "LIMIT_REACHED",
+    "PARTICIPANT_STOPPED", "SESSION_EXPIRED",
+    # 2026-12-01（分析用の記録。エンジンの判定には影響しない）
+    "PROMPT_FEATURES_REVISED",  # P-A で書き換えた文面の質問特徴（仕様 §3 の参考値。判定には使わない）
+    "SUPPORT_RATING",           # {opportunity_id, support_type, rating, rating_label, rating_ms}  支援ごとの必要性の評価
+    "FORM_SUBMIT",              # {phase, timing, shown_client_t, page_id}  テスト・質問紙の確定と設問ごとの回答時間
+    "ELIGIBILITY",              # {eligible, rule, answers}  対象条件（履修状況）に合うか
+    # 2026-12-13 参加者の一時停止（停止中はフェーズの時間上限を減らさない）
+    "PAUSE_START",              # {phase, remaining_s, pause_used_s, pause_left_s}
+    "PAUSE_END",                # {phase, paused_s, by: participant|limit|phase_end|stopped|expired}
+    # 2026-12-15 支援のスキップ（sp-2）
+    "SUPPORT_SKIP_REJECTED",    # {opportunity_id, support_type, reason: skip_rejected_early, elapsed_s, required_s}
+    "SUPPORT_SKIP_DIALOG",      # {opportunity_id, action: open|back, elapsed_s}  スキップの理由を選ぶ画面
 })
 
 
