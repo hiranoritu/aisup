@@ -373,6 +373,10 @@ function renderSupport() {
   if (ov.dataset.key === key) return;
   ov.dataset.key = key;
   $("ov-title").textContent = TITLES[sp.support_type] || "考えてみよう";
+  // 2026-12-15：何が起きたか分かるよう、課題とは別の確認の問題であることと、終わった後に戻る先を書く
+  $("ov-sub").textContent = sp.timing === "pre_send"
+    ? "AI に質問を送る前に、質問の内容を確かめます。送ったあとは課題の画面に戻ります。"
+    : "課題の途中で、確認の問題が 1 問出ました。終わると課題の画面に戻ります（あなたのコードはそのまま残っています）。";
   const body = $("ov-body"), act = $("ov-actions");
   body.textContent = "";
   act.textContent = "";
