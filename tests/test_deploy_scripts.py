@@ -137,3 +137,9 @@ def test_compose_and_env_have_no_registration_code_and_dockerfile_copies_support
     assert "PUBLIC_BASE_URL" in compose and "APP_COMMIT" in compose
     caddy = (ROOT / "deploy" / "Caddyfile").read_text(encoding="utf-8")
     assert "(/s/)" in caddy                                           # 参加トークンをアクセスログに残さない
+
+
+def test_support_review_list_runs():
+    r = subprocess.run([str(ROOT / ".venv" / "bin" / "python") if (ROOT / ".venv").exists() else "python",
+                        "-m", "server.support_review", "list"], cwd=ROOT, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0 and "main_swap" in r.stdout
