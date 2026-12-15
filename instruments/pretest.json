@@ -1,8 +1,8 @@
 {
-  "_comment": "事前テスト pre-2（前提知識テスト。2026-12-15）。ポインタの理解ではなく、ポインタの学習の土台になる既習の内容（配列・関数・値渡し）を測る P1〜P6（category=prereq）と、ポインタが未習かを確かめる Q1〜Q2（category=pointer_check）。choices は正答を先頭に書く（answer=0）。画面では参加者と設問ごとのハッシュで並べ替え、「分からない」（dont_know）は常に最後に置く。distractor_reasons は choices と同じ並びの誤りの理由（正答は null）。answer・distractor_reasons・category・topic は画面に送らない。事後テスト（posttest.json）はポインタの問題のまま（form B）。",
+  "_comment": "事前テスト pre-3（前提知識テスト。2026-12-15。pre-2 から P4・Q1・Q2 を差し替え）。ポインタの理解ではなく、ポインタの学習の土台になる既習の内容（配列・関数・値渡し）を測る P1〜P6（category=prereq）と、ポインタが未習かを確かめる Q1〜Q2（category=pointer_check）。choices は正答を先頭に書く（answer=0）。画面では参加者と設問ごとのハッシュで並べ替え、「分からない」（dont_know）は常に最後に置く。distractor_reasons は choices と同じ並びの誤りの理由（正答は null）。answer・distractor_reasons・category・topic は画面に送らない。事後テスト（posttest.json）はポインタの問題のまま（form B）。",
   "title": "事前テスト",
-  "form": "pre-2",
-  "pretest_version": "pre-2",
+  "form": "pre-3",
+  "pretest_version": "pre-3",
   "intro": "AIは使えません。分からない問題は「分からない」を選んでください。成績評価には使いません。",
   "items": [
     {
@@ -84,19 +84,19 @@
       "category": "prereq",
       "topic": "prereq",
       "prompt": "次のプログラムを実行したとき、表示されるものを選んでください。",
-      "code": "#include <stdio.h>\nvoid add10(int x) {\n    x = x + 10;\n}\nint main(void) {\n    int a = 5;\n    add10(a);\n    printf(\"%d\\n\", a);\n    return 0;\n}\n",
+      "code": "#include <stdio.h>\nvoid twice(int n) {\n    n = n * 2;\n    printf(\"%d \", n);\n}\nint main(void) {\n    int a = 3;\n    twice(a);\n    printf(\"%d\\n\", a);\n    return 0;\n}\n",
       "choices": [
-        "5",
-        "15",
-        "10",
-        "コンパイルエラーになる"
+        "6 3",
+        "6 6",
+        "3 3",
+        "3 6"
       ],
       "answer": 0,
       "distractor_reasons": [
         null,
         "関数の中での変更が呼び出し元にも反映されると考えた（値渡しの誤解）",
-        "引数に 10 が代入されると考えた",
-        "戻り値のない関数を呼べないと考えた"
+        "関数の中の代入が表示に反映されないと考えた",
+        "表示の順番を取り違えた"
       ],
       "dont_know": "分からない",
       "shuffle": true
@@ -156,11 +156,11 @@
       "category": "pointer_check",
       "topic": "pointer_check",
       "prompt": "次のプログラムを実行したとき、表示されるものを選んでください。",
-      "code": "#include <stdio.h>\nint main(void) {\n    int a = 3;\n    int *p = &a;\n    *p = 8;\n    printf(\"%d\\n\", a);\n    return 0;\n}\n",
+      "code": "#include <stdio.h>\nint main(void) {\n    int x = 5;\n    int *p = &x;\n    int y = *p + 1;\n    printf(\"%d %d\\n\", x, y);\n    return 0;\n}\n",
       "choices": [
-        "8",
-        "3",
-        "a のアドレス（数値）が表示される",
+        "5 6",
+        "6 6",
+        "5 と、x のアドレスに 1 を足した数値が表示される",
         "コンパイルエラーになる"
       ],
       "answer": 0,
@@ -180,17 +180,17 @@
       "category": "pointer_check",
       "topic": "pointer_check",
       "prompt": "次のプログラムを実行したとき、表示されるものを選んでください。",
-      "code": "#include <stdio.h>\nvoid swap(int *x, int *y) {\n    int t = *x;\n    *x = *y;\n    *y = t;\n}\nint main(void) {\n    int a = 1, b = 2;\n    swap(&a, &b);\n    printf(\"%d %d\\n\", a, b);\n    return 0;\n}\n",
+      "code": "#include <stdio.h>\nint main(void) {\n    int a = 1, b = 2;\n    int *p = &a;\n    p = &b;\n    *p = 9;\n    printf(\"%d %d\\n\", a, b);\n    return 0;\n}\n",
       "choices": [
-        "2 1",
-        "1 2",
-        "2 2",
-        "コンパイルエラーになる"
+        "1 9",
+        "9 2",
+        "9 9",
+        "1 2"
       ],
       "answer": 0,
       "distractor_reasons": [
         null,
-        null,
+        "p が最初に指した a が変わると考えた",
         null,
         null
       ],

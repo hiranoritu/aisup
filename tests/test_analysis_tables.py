@@ -15,7 +15,7 @@ GRADE_ALL = json.dumps({"criteria": [{"index": 0, "met": 1, "evidence": "a"}, {"
 
 
 def shown_index(app, pid, item_id, choice):
-    """pre-2 の設問で、instrument の並びの番号（または "dont_know"）を、その参加者に表示した並びの番号にする。"""
+    """pre-3 の設問で、instrument の並びの番号（または "dont_know"）を、その参加者に表示した並びの番号にする。"""
     from server.instruments import shown_choices
     inst = app.instruments["instruments/pretest.json"]
     it = next(i for i in inst["items"] if i["id"] == item_id)
@@ -106,10 +106,10 @@ def test_participant_table_values(tmp_path):
     assert (a["group"], u["group"]) == ("adaptive", "uniform")
     assert a["eligible"] is True and u["eligible"] is False                  # u はポインタを学んだことがある
     assert a["status"] == "completed" and a["phases_reached"].startswith("[")
-    # 事前テスト pre-2：a は P1・P3 が正解、P2 が誤答 → 前提知識得点 2。ポインタの確認は 0 点
+    # 事前テスト pre-3：a は P1・P3 が正解、P2 が誤答 → 前提知識得点 2。ポインタの確認は 0 点
     assert a["prereq_score"] == 2 and a["pointer_check_score"] == 0 and a["pointer_prior_flag"] == 0
     assert a["pretest_score"] is None and a["pretest_choice_items"] == 8 and a["pretest_answered"] == 3
-    assert a["pretest_version"] == "pre-2"
+    assert a["pretest_version"] == "pre-3"
     # u は Q1・Q2 とも正解 → ポインタ既習の疑い。P1 は「分からない」
     assert u["prereq_score"] == 0 and u["pointer_check_score"] == 2 and u["pointer_prior_flag"] == 1
     assert u["dont_know_count"] == 1
@@ -148,13 +148,13 @@ def test_test_table(tmp_path):
     mine = [r for r in rows if r["participant_id"] == s1.pid]
     assert len(mine) == 15                                                 # 事前 8 問 ＋ 事後 7 問
     pre = {r["item_id"]: r for r in mine if r["phase"] == "pretest"}
-    assert pre["P1"]["form"] == "pre-2" and pre["P1"]["category"] == "prereq" and pre["P1"]["correct"] is True
+    assert pre["P1"]["form"] == "pre-3" and pre["P1"]["category"] == "prereq" and pre["P1"]["correct"] is True
     assert pre["P1"]["result"] == "correct" and pre["P1"]["choice"] == 0 and pre["P1"]["choice_text"] == "12"
     assert pre["P2"]["correct"] is False and pre["P2"]["result"] == "wrong" and pre["P2"]["choice"] == 1
     assert pre["P4"]["answered"] is False and pre["P4"]["correct"] is False and pre["P4"]["result"] is None
     assert pre["Q1"]["category"] == "pointer_check"
     assert pre["P2"]["time_to_first_input_ms"] == 2000 and pre["P1"]["focus_ms"] == 400
-    assert pre["P1"]["submitted"] is True and pre["P1"]["instrument_version"] and pre["P1"]["pretest_version"] == "pre-2"
+    assert pre["P1"]["submitted"] is True and pre["P1"]["instrument_version"] and pre["P1"]["pretest_version"] == "pre-3"
     assert pre["P1"]["answer_first_s"] is not None and pre["P1"]["answer_first_s"] >= 0
     post = {r["item_id"]: r for r in mine if r["phase"] == "posttest"}
     assert post["post1"]["form"] == "B" and post["post1"]["correct"] is True and post["post1"]["result"] is None

@@ -1,4 +1,4 @@
-"""事前テスト pre-2（前提知識テスト。2026-12-15）。
+"""事前テスト pre-2（前提知識テスト。2026-12-15。pre-3）。
 
 P1〜P6（prereq：配列・関数・値渡し）と Q1〜Q2（pointer_check：ポインタが未習かの確認）の 8 問。すべて選択式で、
 選択肢は参加者と設問ごとのハッシュで並べ替え、「分からない」は常に最後。
@@ -55,7 +55,7 @@ def test_answer_matches_execution_and_distractors_do_not(item_id):
 
 
 def test_items_and_metadata():
-    assert INST["pretest_version"] == "pre-2"
+    assert INST["pretest_version"] == "pre-3"
     assert [(i, ITEMS[i]["category"]) for i in ITEMS] == [(f"P{k}", "prereq") for k in range(1, 7)] + \
         [("Q1", "pointer_check"), ("Q2", "pointer_check")]
     for it in ITEMS.values():
@@ -92,7 +92,7 @@ def test_answers_are_recorded_as_correct_wrong_dont_know(tmp_path):
     assert (ev["P1"]["choice"], ev["P1"]["result"], ev["P1"]["choice_text"]) == (0, "correct", "12")
     assert (ev["P2"]["choice"], ev["P2"]["result"], ev["P2"]["choice_text"]) == (2, "wrong", "7 1")
     assert (ev["P3"]["choice"], ev["P3"]["result"], ev["P3"]["choice_text"]) == (DONT_KNOW, "dont_know", "分からない")
-    assert ev["P1"]["category"] == "prereq" and ev["P1"]["pretest_version"] == "pre-2"
+    assert ev["P1"]["category"] == "prereq" and ev["P1"]["pretest_version"] == "pre-3"
     with pytest.raises(BadRequest):
         s.save_answers({"P4": 5}, final=False)                                    # 表示は 5 個（0〜4）
 
@@ -104,9 +104,9 @@ def test_scores_and_pointer_prior_flag_on_submit(tmp_path):
     s.save_answers(ans, final=True)
     sub = events_of(app, s, "FORM_SUBMIT")[-1].payload
     assert (sub["prereq_score"], sub["pointer_check_score"], sub["pointer_prior_flag"]) == (4, 2, 1)
-    assert sub["pretest_version"] == "pre-2" and sub["dont_know_count"] == 1
+    assert sub["pretest_version"] == "pre-3" and sub["dont_know_count"] == 1
     start_ev = [e.payload for e in events_of(app, s, "PHASE_START") if e.payload["phase"] == "pretest"][-1]
-    assert start_ev["pretest_version"] == "pre-2"
+    assert start_ev["pretest_version"] == "pre-3"
 
 
 def test_pretest_scores_function():
@@ -182,3 +182,70 @@ def test_pretest_time_limit_is_7_minutes_and_main_is_unchanged(tmp_path):
     path.write_text(json.dumps({"phases": phases}), encoding="utf-8")
     cfg = load_server_config(str(path))
     assert {p["id"]: p["time_limit_s"] for p in cfg["phases"]}["main"] == 2880
+
+
+# ---------------------------------------------------------------------- pre-3：実験の順番と問ごとの時間
+def test_pre3_replaced_items():
+    assert INST["pretest_version"] == "pre-3"
+    assert ITEMS["P4"]["choices"] == ["6 3", "6 6", "3 3", "3 6"]
+    assert ITEMS["Q1"]["choices"][0] == "5 6" and ITEMS["Q2"]["choices"] == ["1 9", "9 2", "9 9", "1 2"]
+    assert "twice" in ITEMS["P4"]["code"] and "p = &b;" in ITEMS["Q2"]["code"]
+
+
+def test_pretest_comes_before_intro_and_resume_keeps_phase(tmp_path):
+    """本番の順番（同意・環境確認・履修状況 → 事前テスト → 練習 → 主演習 …）で、再開とフェーズの記録が崩れない。"""
+    from server_helpers import PC_INFO
+    phases = [dict(p) for p in DEFAULT_SERVER_CONFIG["phases"]]
+    app = make_app(tmp_path, Script(), server_overrides={"phases": phases})
+    p = app.create_participant(None, "adaptive")
+    s = app.session(p["participant_id"])
+    s.hello("page1", PC_INFO)
+    s.consent(True)
+    s.env_check(PC_INFO)
+    s.save_answers({"bg1": 0, "bg2": 0, "bg3": 1}, final=True)
+    assert s.phase()["id"] == "pretest" and s.task is None
+    s.save_answers({"P1": idx(s, "P1", 0)}, final=False)
+    # 事前テストの途中で開き直す → 同じフェーズで再開し、回答も残る
+    s2 = app.session(s.pid)
+    s2.hello("page2", PC_INFO)
+    res = events_of(app, s2, "SESSION_RESUME")[-1].payload
+    assert res["phase"] == "pretest" and res["text"] is None
+    assert s2.state()["instrument"]["answers"]["P1"] == idx(s2, "P1", 0)
+    s2.save_answers({}, final=True)
+    assert s2.phase()["id"] == "intro" and s2.task.task_id == "intro_sum"
+    # 練習の途中で開き直す → 練習の課題で再開する
+    s2.hello("page3", PC_INFO)
+    res = events_of(app, s2, "SESSION_RESUME")[-1].payload
+    assert res["phase"] == "intro" and res["text"] == s2.engine.doc.text
+    starts = [e.payload["phase"] for e in events_of(app, s2, "PHASE_START")]
+    ends = [(e.payload["phase"], e.payload["reason"]) for e in events_of(app, s2, "PHASE_END")]
+    assert starts == ["consent", "envcheck", "background", "pretest", "intro"]
+    assert ends == [("consent", "completed"), ("envcheck", "completed"), ("background", "completed"),
+                    ("pretest", "completed")]
+    row = [r for r in app.analysis_tables()["participants"][1] if r["participant_id"] == s2.pid][0]
+    assert row["pretest_time_s"] is not None and row["pretest_end_reason"] == "completed"
+    assert row["prereq_score"] == 1 and row["pretest_version"] == "pre-3"
+
+
+def test_item_time_since_previous_answer(tmp_path):
+    clock = ManualClock()
+    app, s = at_pretest(tmp_path, clock)
+    t0 = [e.t for e in events_of(app, s, "PHASE_START") if e.payload["phase"] == "pretest"][-1]
+    clock.t = t0 + 10
+    s.save_answers({"P1": idx(s, "P1", 0)}, final=False)                         # 最初の回答：開始から 10 秒
+    clock.t = t0 + 18
+    cev(s, [{"type": "FOCUS_CHANGE", "payload": {"away": True, "reason": "hidden"}}])
+    clock.t = t0 + 23
+    cev(s, [{"type": "FOCUS_CHANGE", "payload": {"away": False, "reason": "visible"}}])
+    clock.t = t0 + 30
+    s.save_answers({"P2": idx(s, "P2", 0)}, final=False)                         # P1 から 20 秒、うち 5 秒は非表示
+    clock.t = t0 + 40
+    s.save_answers({"P1": idx(s, "P1", 1)}, final=False)                         # P1 を選び直す
+    clock.t = t0 + 44
+    s.save_answers({"P3": idx(s, "P3", DONT_KNOW)}, final=False)                 # 直前の回答（P1 の選び直し）から 4 秒
+    rows = {r["item_id"]: r for r in app.analysis_tables()["tests"][1] if r["participant_id"] == s.pid}
+    assert rows["P1"]["item_s"] == pytest.approx(10, abs=0.05)
+    assert rows["P2"]["item_s"] == pytest.approx(15, abs=0.05)
+    assert rows["P3"]["item_s"] == pytest.approx(4, abs=0.05)
+    assert rows["P4"]["item_s"] is None
+    assert rows["P3"]["answer_first_s"] == pytest.approx(39, abs=0.05)          # 開始から 44 秒 − 非表示 5 秒

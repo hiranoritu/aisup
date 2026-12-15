@@ -270,7 +270,7 @@
 | | timing | object? | その時点の設問ごとの回答時間（下の表） | RQ2, 質 |
 | QUESTIONNAIRE_ANSWER | phase / item_id / answer / timing | — | 質問紙（background：履修状況、questionnaire：終了時の質問紙）の回答。記録の仕方は TEST_ANSWER と同じ | RQ3, 質 |
 | FORM_SUBMIT | phase | str | テスト・質問紙を確定して提出した（時間切れのときは記録されません） | 質 |
-| | prereq_score / pointer_check_score / pointer_prior_flag / dont_know_count / pretest_version | int / str | pre-2 の事前テストだけ：前提知識得点（0〜6）、ポインタ確認得点（0〜2）、ポインタ既習の疑い（確認の 2 問とも正解で 1）、「分からない」の数。分析では提出しなかった参加者も含めて回答から計算し直します | RQ2 |
+| | prereq_score / pointer_check_score / pointer_prior_flag / dont_know_count / pretest_version | int / str | pre-2 以降の事前テストだけ：前提知識得点（0〜6）、ポインタ確認得点（0〜2）、ポインタ既習の疑い（確認の 2 問とも正解で 1）、「分からない」の数。分析では提出しなかった参加者も含めて回答から計算し直します | RQ2 |
 | | timing | object | 設問 ID → 設問ごとの回答時間（下の表）。提出の時点の値 | RQ2, 質 |
 | | shown_client_t / page_id | int? / str? | 回答の画面を表示した時刻（client_t）とページ | 質 |
 
@@ -452,7 +452,8 @@ v1.5-dev.4（2026-12-14）で C の分母を変え、列を足した（dev.3 ま
 | submitted | 提出して確定したか（False は時間切れ） |
 | category, pretest_version | pre-2 の区分（prereq・pointer_check）と版 |
 | choice, choice_text, result | pre-2 の選んだ選択肢（instrument の並びの番号か dont_know）、その文字列、correct・wrong・dont_know（correct 列は result=correct のとき True） |
-| answer_first_s, answer_last_s | pre-2 の解答時間：フェーズの開始から、その設問の最初・最後の回答を受けるまでの秒数（サーバの受信時刻。タブが非表示だった時間を引く） |
+| answer_first_s, answer_last_s | pre-2 からの解答時間：フェーズの開始から、その設問の最初・最後の回答を受けるまでの秒数（サーバの受信時刻。タブが非表示だった時間を引く） |
+| item_s | pre-3 からの問ごとの時間：その設問に最初に答えるまでの、直前の回答（どの設問でも。最初の回答ならフェーズの開始）からの秒数（サーバの受信時刻。タブが非表示だった時間を引く）。迷った問や読まずに答えた問を見分けるのに使います。回答は約 0.8 秒ごとにまとめて保存されるので、0.8 秒以内に続けて答えた問は 0 に近い値になります |
 
 `pretest_summary.csv`（pre-2）：群ごと（group=ALL は全体）の、前提知識得点の人数・平均・標準偏差・分布（0〜6 点の人数）、ポインタ確認得点の平均、ポインタ既習の疑いの人数。subset=all（全員）と subset=excl_pointer_prior（疑いのある参加者を除く）の両方を出します。
 

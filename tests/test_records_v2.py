@@ -91,7 +91,8 @@ def test_eligibility_unknown_when_unanswered():
 def test_production_flow_has_background_after_envcheck():
     from server.settings import DEFAULT_SERVER_CONFIG as D
     ids = [p["id"] for p in D["phases"]]
-    assert ids[:4] == ["consent", "envcheck", "background", "intro"]
+    # 2026-12-15：事前テストを導入の練習の前に移した（介入前の力を測るため）
+    assert ids == ["consent", "envcheck", "background", "pretest", "intro", "main", "post", "posttest", "questionnaire"]
 
 
 # ---------------------------------------------------------------- 4 LLM 呼び出しごとの費用

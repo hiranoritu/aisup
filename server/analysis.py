@@ -87,6 +87,12 @@ def hidden_between(evs: list[Event], t0: float, t1: float) -> float:
     return round(total, 3)
 
 
+def _interval(evs: list[Event], a: Optional[float], b: Optional[float]) -> Optional[float]:
+    if a is None or b is None:
+        return None
+    return round(b - a - hidden_between(evs, a, b), 3)
+
+
 def _test_results(pid: str, inst: dict[str, Any], got: dict[str, dict[str, Any]]) -> dict[str, Optional[str]]:
     """pre-2：設問 → correct / wrong / dont_know / None（表示の番号から instrument の並びに戻して採点し直す）。"""
     out = {}
@@ -458,6 +464,8 @@ TEST_COLS = [
     # pre-2（2026-12-15）：選んだ選択肢（instrument の並びの番号か dont_know）、correct / wrong / dont_know、
     # 解答時間（フェーズの開始からその設問の最初・最後の回答を受けるまでの秒数。サーバの受信時刻で、タブの非表示を除く）
     "category", "pretest_version", "choice", "choice_text", "result", "answer_first_s", "answer_last_s",
+    # pre-3：問ごとの時間。その問に最初に答えるまでの、直前の回答（どの問でも。最初の回答ならフェーズの開始）からの秒数
+    "item_s",
 ]
 
 
@@ -477,10 +485,16 @@ def test_rows(pid: str, group: str, evs: list[Event], instruments: dict[str, dic
         t0 = started_t.get(ph)
         first_t: dict[str, float] = {}
         last_t: dict[str, float] = {}
+        prev_t: dict[str, Optional[float]] = {}     # その問の最初の回答の直前の回答の時刻
+        latest = t0
         for e in evs:
             if e.type == "TEST_ANSWER" and e.payload.get("phase") == ph:
-                first_t.setdefault(e.payload.get("item_id"), e.t)
-                last_t[e.payload.get("item_id")] = e.t
+                iid = e.payload.get("item_id")
+                if iid not in first_t:
+                    first_t[iid] = e.t
+                    prev_t[iid] = latest
+                last_t[iid] = e.t
+                latest = e.t
 
         def secs(t):
             return None if t is None or t0 is None else round(t - t0 - hidden_between(evs, t0, t), 3)
@@ -498,7 +512,8 @@ def test_rows(pid: str, group: str, evs: list[Event], instruments: dict[str, dic
                 correct = res == "correct"
                 extra.update({"choice": ch, "choice_text": choice_text(it, ch), "result": res,
                               "answer_first_s": secs(first_t.get(it["id"])),
-                              "answer_last_s": secs(last_t.get(it["id"]))})
+                              "answer_last_s": secs(last_t.get(it["id"])),
+                              "item_s": _interval(evs, prev_t.get(it["id"]), first_t.get(it["id"]))})
             elif it.get("type") == "choice" and "answer" in it:
                 correct = (answer == it["answer"]) if answered else False
             first = tm.get("first_input_client_t")
