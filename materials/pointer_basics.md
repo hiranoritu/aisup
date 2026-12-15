@@ -111,8 +111,8 @@ printf("%d\n", q[2]);      /* 7（b[2] と同じ） */
 ```c
 #include <stdio.h>
 
-void print_each(const int *p, int n) {
-    const int *end = p + n;     /* 最後の要素の 1 つ先 */
+void print_each(int *p, int n) {
+    int *end = p + n;           /* 最後の要素の 1 つ先 */
     while (p < end) {
         printf("[%d]", *p);
         p++;                    /* 次の要素へ */

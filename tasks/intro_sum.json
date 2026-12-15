@@ -16,7 +16,7 @@
     "main"
   ],
   "starter_code": "#include <stdio.h>\n\nint sum_array(int a[], int n) {\n    /* ここに書く */\n    return 0;\n}\n\nint max_array(int a[], int n) {\n    /* ここに書く */\n    return 0;\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    scanf(\"%d\", &n);\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    printf(\"sum=%d max=%d\\n\", sum_array(a, n), max_array(a, n));\n    return 0;\n}\n",
-  "reference_solution": "#include <stdio.h>\n\nint sum_array(int a[], int n) {\n    int sum = 0;\n    for (int i = 0; i < n; i++) {\n        sum += a[i];\n    }\n    return sum;\n}\n\nint max_array(int a[], int n) {\n    int max = a[0];\n    for (int i = 1; i < n; i++) {\n        if (a[i] > max) max = a[i];\n    }\n    return max;\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    printf(\"sum=%d max=%d\\n\", sum_array(a, n), max_array(a, n));\n    return 0;\n}\n",
+  "reference_solution": "#include <stdio.h>\n\nint sum_array(int a[], int n) {\n    int sum = 0;\n    for (int i = 0; i < n; i++) {\n        sum = sum + a[i];\n    }\n    return sum;\n}\n\nint max_array(int a[], int n) {\n    int max = a[0];\n    for (int i = 1; i < n; i++) {\n        if (a[i] > max) max = a[i];\n    }\n    return max;\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    printf(\"sum=%d max=%d\\n\", sum_array(a, n), max_array(a, n));\n    return 0;\n}\n",
   "sample_inputs": [
     "3\n1 2 3\n",
     "4\n10 -10 7 0\n"

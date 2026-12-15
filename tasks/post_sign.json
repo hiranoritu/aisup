@@ -14,8 +14,8 @@
     "count_sign",
     "main"
   ],
-  "starter_code": "#include <stdio.h>\n\nvoid count_sign(const int *arr, int n, int *pos, int *neg, int *zero) {\n    /* ここに書く */\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    int pos, neg, zero;\n    scanf(\"%d\", &n);\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    /* count_sign を呼ぶ */\n    printf(\"pos=%d neg=%d zero=%d\\n\", pos, neg, zero);\n    return 0;\n}\n",
-  "reference_solution": "#include <stdio.h>\n\nvoid count_sign(const int *arr, int n, int *pos, int *neg, int *zero) {\n    *pos = 0;\n    *neg = 0;\n    *zero = 0;\n    for (int i = 0; i < n; i++) {\n        if (arr[i] > 0) (*pos)++;\n        else if (arr[i] < 0) (*neg)++;\n        else (*zero)++;\n    }\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    int pos, neg, zero;\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    count_sign(a, n, &pos, &neg, &zero);\n    printf(\"pos=%d neg=%d zero=%d\\n\", pos, neg, zero);\n    return 0;\n}\n",
+  "starter_code": "#include <stdio.h>\n\nvoid count_sign(int *arr, int n, int *pos, int *neg, int *zero) {\n    /* ここに書く */\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    int pos, neg, zero;\n    scanf(\"%d\", &n);\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    /* count_sign を呼ぶ */\n    printf(\"pos=%d neg=%d zero=%d\\n\", pos, neg, zero);\n    return 0;\n}\n",
+  "reference_solution": "#include <stdio.h>\n\nvoid count_sign(int *arr, int n, int *pos, int *neg, int *zero) {\n    *pos = 0;\n    *neg = 0;\n    *zero = 0;\n    for (int i = 0; i < n; i++) {\n        if (arr[i] > 0) (*pos)++;\n        else if (arr[i] < 0) (*neg)++;\n        else (*zero)++;\n    }\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    int pos, neg, zero;\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    count_sign(a, n, &pos, &neg, &zero);\n    printf(\"pos=%d neg=%d zero=%d\\n\", pos, neg, zero);\n    return 0;\n}\n",
   "sample_inputs": [
     "5\n3 -1 0 7 -2\n"
   ],

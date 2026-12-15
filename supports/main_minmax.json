@@ -77,8 +77,8 @@
       "id": "minmax-app-1",
       "status": "draft",
       "question": "関数 argmax を完成させてください。配列 arr（要素数 n）の最大値の添字を *idx に入れます。最大値が複数あるときは、いちばん小さい添字にします。main はそのままでかまいません。",
-      "starter_code": "#include <stdio.h>\n\nvoid argmax(const int *arr, int n, int *idx) {\n    /* ここに書く */\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    int k = -1;\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    argmax(a, n, &k);\n    printf(\"idx=%d\\n\", k);\n    return 0;\n}\n",
-      "reference_solution": "#include <stdio.h>\n\nvoid argmax(const int *arr, int n, int *idx) {\n    *idx = 0;\n    for (int i = 1; i < n; i++) {\n        if (arr[i] > arr[*idx]) *idx = i;\n    }\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    int k = -1;\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    argmax(a, n, &k);\n    printf(\"idx=%d\\n\", k);\n    return 0;\n}\n",
+      "starter_code": "#include <stdio.h>\n\nvoid argmax(int *arr, int n, int *idx) {\n    /* ここに書く */\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    int k = -1;\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    argmax(a, n, &k);\n    printf(\"idx=%d\\n\", k);\n    return 0;\n}\n",
+      "reference_solution": "#include <stdio.h>\n\nvoid argmax(int *arr, int n, int *idx) {\n    *idx = 0;\n    for (int i = 1; i < n; i++) {\n        if (arr[i] > arr[*idx]) *idx = i;\n    }\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    int k = -1;\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    argmax(a, n, &k);\n    printf(\"idx=%d\\n\", k);\n    return 0;\n}\n",
       "tests": [
         {
           "stdin": "5\n3 9 -2 9 4\n",
@@ -104,7 +104,7 @@
     {
       "id": "minmax-pre-1",
       "status": "draft",
-      "program": "#include <stdio.h>\n\nvoid first_last(const int *arr, int n, int *f, int *l) {\n    *f = arr[0];\n    *l = arr[n - 1];\n}\n\nint main(void) {\n    int a[4] = {7, 2, 9, 4};\n    int x = 0, y = 0;\n    first_last(a, 4, &x, &y);\n    printf(\"x=%d y=%d\\n\", x, y);\n    return 0;\n}\n",
+      "program": "#include <stdio.h>\n\nvoid first_last(int *arr, int n, int *f, int *l) {\n    *f = arr[0];\n    *l = arr[n - 1];\n}\n\nint main(void) {\n    int a[4] = {7, 2, 9, 4};\n    int x = 0, y = 0;\n    first_last(a, 4, &x, &y);\n    printf(\"x=%d y=%d\\n\", x, y);\n    return 0;\n}\n",
       "stdin": "",
       "answer": "x=7 y=4\n",
       "distractors": [
@@ -145,7 +145,7 @@
     {
       "id": "minmax-pre-3",
       "status": "draft",
-      "program": "#include <stdio.h>\n\nvoid count_neg(const int *arr, int n, int *cnt) {\n    *cnt = 0;\n    for (int i = 0; i < n; i++) {\n        if (arr[i] < 0) *cnt = *cnt + 1;\n    }\n}\n\nint main(void) {\n    int a[5] = {-1, 3, -4, 0, -2};\n    int c = 9;\n    count_neg(a, 5, &c);\n    printf(\"c=%d\\n\", c);\n    return 0;\n}\n",
+      "program": "#include <stdio.h>\n\nvoid count_neg(int *arr, int n, int *cnt) {\n    *cnt = 0;\n    for (int i = 0; i < n; i++) {\n        if (arr[i] < 0) *cnt = *cnt + 1;\n    }\n}\n\nint main(void) {\n    int a[5] = {-1, 3, -4, 0, -2};\n    int c = 9;\n    count_neg(a, 5, &c);\n    printf(\"c=%d\\n\", c);\n    return 0;\n}\n",
       "stdin": "",
       "answer": "c=3\n",
       "distractors": [
@@ -184,7 +184,7 @@
     {
       "id": "minmax-exp-1",
       "status": "draft",
-      "code": "#include <stdio.h>\n\nvoid min_max(const int *arr, int n, int *min, int *max) {\n    *min = arr[0];\n    *max = arr[0];\n    for (int i = 1; i < n; i++) {\n        if (arr[i] < *min) *min = arr[i];\n        if (arr[i] > *max) *max = arr[i];\n    }\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    int mn, mx;\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    min_max(a, n, &mn, &mx);\n    printf(\"min=%d max=%d\\n\", mn, mx);\n    return 0;\n}\n",
+      "code": "#include <stdio.h>\n\nvoid min_max(int *arr, int n, int *min, int *max) {\n    *min = arr[0];\n    *max = arr[0];\n    for (int i = 1; i < n; i++) {\n        if (arr[i] < *min) *min = arr[i];\n        if (arr[i] > *max) *max = arr[i];\n    }\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    int mn, mx;\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    min_max(a, n, &mn, &mx);\n    printf(\"min=%d max=%d\\n\", mn, mx);\n    return 0;\n}\n",
       "lines": [
         4,
         5
@@ -200,7 +200,7 @@
     {
       "id": "minmax-exp-2",
       "status": "draft",
-      "code": "#include <stdio.h>\n\nvoid min_max(const int *arr, int n, int *min, int *max) {\n    *min = arr[0];\n    *max = arr[0];\n    for (int i = 1; i < n; i++) {\n        if (arr[i] < *min) *min = arr[i];\n        if (arr[i] > *max) *max = arr[i];\n    }\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    int mn, mx;\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    min_max(a, n, &mn, &mx);\n    printf(\"min=%d max=%d\\n\", mn, mx);\n    return 0;\n}\n",
+      "code": "#include <stdio.h>\n\nvoid min_max(int *arr, int n, int *min, int *max) {\n    *min = arr[0];\n    *max = arr[0];\n    for (int i = 1; i < n; i++) {\n        if (arr[i] < *min) *min = arr[i];\n        if (arr[i] > *max) *max = arr[i];\n    }\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    int mn, mx;\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    min_max(a, n, &mn, &mx);\n    printf(\"min=%d max=%d\\n\", mn, mx);\n    return 0;\n}\n",
       "lines": [
         3
       ],
@@ -215,7 +215,7 @@
     {
       "id": "minmax-exp-3",
       "status": "draft",
-      "code": "#include <stdio.h>\n\nvoid min_max(const int *arr, int n, int *min, int *max) {\n    *min = arr[0];\n    *max = arr[0];\n    for (int i = 1; i < n; i++) {\n        if (arr[i] < *min) *min = arr[i];\n        if (arr[i] > *max) *max = arr[i];\n    }\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    int mn, mx;\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    min_max(a, n, &mn, &mx);\n    printf(\"min=%d max=%d\\n\", mn, mx);\n    return 0;\n}\n",
+      "code": "#include <stdio.h>\n\nvoid min_max(int *arr, int n, int *min, int *max) {\n    *min = arr[0];\n    *max = arr[0];\n    for (int i = 1; i < n; i++) {\n        if (arr[i] < *min) *min = arr[i];\n        if (arr[i] > *max) *max = arr[i];\n    }\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    int mn, mx;\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    min_max(a, n, &mn, &mx);\n    printf(\"min=%d max=%d\\n\", mn, mx);\n    return 0;\n}\n",
       "lines": [
         18
       ],

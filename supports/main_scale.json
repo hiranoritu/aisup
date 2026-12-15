@@ -77,8 +77,8 @@
       "id": "scale-app-1",
       "status": "draft",
       "question": "関数 clamp_negative を完成させてください。配列 arr（要素数 n）のうち、負の要素をすべて 0 に書き換えます。main はそのままでかまいません（入力は 1 行目が n、2 行目が n 個の要素です）。",
-      "starter_code": "#include <stdio.h>\n\nvoid clamp_negative(int *arr, int n) {\n    /* ここに書く */\n}\n\nvoid print_array(const int *arr, int n) {\n    for (int i = 0; i < n; i++) {\n        printf(\"%d%c\", arr[i], i == n - 1 ? '\\n' : ' ');\n    }\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    print_array(a, n);\n    clamp_negative(a, n);\n    print_array(a, n);\n    return 0;\n}\n",
-      "reference_solution": "#include <stdio.h>\n\nvoid clamp_negative(int *arr, int n) {\n    for (int i = 0; i < n; i++) {\n        if (arr[i] < 0) arr[i] = 0;\n    }\n}\n\nvoid print_array(const int *arr, int n) {\n    for (int i = 0; i < n; i++) {\n        printf(\"%d%c\", arr[i], i == n - 1 ? '\\n' : ' ');\n    }\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    print_array(a, n);\n    clamp_negative(a, n);\n    print_array(a, n);\n    return 0;\n}\n",
+      "starter_code": "#include <stdio.h>\n\nvoid clamp_negative(int *arr, int n) {\n    /* ここに書く */\n}\n\nvoid print_array(int *arr, int n) {\n    for (int i = 0; i < n; i++) {\n        printf(\"%d%c\", arr[i], i == n - 1 ? '\\n' : ' ');\n    }\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    print_array(a, n);\n    clamp_negative(a, n);\n    print_array(a, n);\n    return 0;\n}\n",
+      "reference_solution": "#include <stdio.h>\n\nvoid clamp_negative(int *arr, int n) {\n    for (int i = 0; i < n; i++) {\n        if (arr[i] < 0) arr[i] = 0;\n    }\n}\n\nvoid print_array(int *arr, int n) {\n    for (int i = 0; i < n; i++) {\n        printf(\"%d%c\", arr[i], i == n - 1 ? '\\n' : ' ');\n    }\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    print_array(a, n);\n    clamp_negative(a, n);\n    print_array(a, n);\n    return 0;\n}\n",
       "tests": [
         {
           "stdin": "4\n-1 2 -3 4\n",
@@ -183,7 +183,7 @@
     {
       "id": "scale-exp-1",
       "status": "draft",
-      "code": "#include <stdio.h>\n\n/* arr の n 個の要素を、すべて k 倍に書き換える */\nvoid scale(int *arr, int n, int k) {\n    for (int i = 0; i < n; i++) {\n        arr[i] = arr[i] * k;\n    }\n}\n\nvoid print_array(const int *arr, int n) {\n    for (int i = 0; i < n; i++) {\n        printf(\"%d%c\", arr[i], i == n - 1 ? '\\n' : ' ');\n    }\n}\n\nint main(void) {\n    int n, k;\n    int a[100];\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    if (scanf(\"%d\", &k) != 1) return 1;\n    print_array(a, n);\n    scale(a, n, k);\n    print_array(a, n);\n    return 0;\n}\n",
+      "code": "#include <stdio.h>\n\n/* arr の n 個の要素を、すべて k 倍に書き換える */\nvoid scale(int *arr, int n, int k) {\n    for (int i = 0; i < n; i++) {\n        arr[i] = arr[i] * k;\n    }\n}\n\nvoid print_array(int *arr, int n) {\n    for (int i = 0; i < n; i++) {\n        printf(\"%d%c\", arr[i], i == n - 1 ? '\\n' : ' ');\n    }\n}\n\nint main(void) {\n    int n, k;\n    int a[100];\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    if (scanf(\"%d\", &k) != 1) return 1;\n    print_array(a, n);\n    scale(a, n, k);\n    print_array(a, n);\n    return 0;\n}\n",
       "lines": [
         6
       ],
@@ -197,7 +197,7 @@
     {
       "id": "scale-exp-2",
       "status": "draft",
-      "code": "#include <stdio.h>\n\n/* arr の n 個の要素を、すべて k 倍に書き換える */\nvoid scale(int *arr, int n, int k) {\n    for (int i = 0; i < n; i++) {\n        arr[i] = arr[i] * k;\n    }\n}\n\nvoid print_array(const int *arr, int n) {\n    for (int i = 0; i < n; i++) {\n        printf(\"%d%c\", arr[i], i == n - 1 ? '\\n' : ' ');\n    }\n}\n\nint main(void) {\n    int n, k;\n    int a[100];\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    if (scanf(\"%d\", &k) != 1) return 1;\n    print_array(a, n);\n    scale(a, n, k);\n    print_array(a, n);\n    return 0;\n}\n",
+      "code": "#include <stdio.h>\n\n/* arr の n 個の要素を、すべて k 倍に書き換える */\nvoid scale(int *arr, int n, int k) {\n    for (int i = 0; i < n; i++) {\n        arr[i] = arr[i] * k;\n    }\n}\n\nvoid print_array(int *arr, int n) {\n    for (int i = 0; i < n; i++) {\n        printf(\"%d%c\", arr[i], i == n - 1 ? '\\n' : ' ');\n    }\n}\n\nint main(void) {\n    int n, k;\n    int a[100];\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    if (scanf(\"%d\", &k) != 1) return 1;\n    print_array(a, n);\n    scale(a, n, k);\n    print_array(a, n);\n    return 0;\n}\n",
       "lines": [
         4
       ],
@@ -212,7 +212,7 @@
     {
       "id": "scale-exp-3",
       "status": "draft",
-      "code": "#include <stdio.h>\n\n/* arr の n 個の要素を、すべて k 倍に書き換える */\nvoid scale(int *arr, int n, int k) {\n    for (int i = 0; i < n; i++) {\n        arr[i] = arr[i] * k;\n    }\n}\n\nvoid print_array(const int *arr, int n) {\n    for (int i = 0; i < n; i++) {\n        printf(\"%d%c\", arr[i], i == n - 1 ? '\\n' : ' ');\n    }\n}\n\nint main(void) {\n    int n, k;\n    int a[100];\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    if (scanf(\"%d\", &k) != 1) return 1;\n    print_array(a, n);\n    scale(a, n, k);\n    print_array(a, n);\n    return 0;\n}\n",
+      "code": "#include <stdio.h>\n\n/* arr の n 個の要素を、すべて k 倍に書き換える */\nvoid scale(int *arr, int n, int k) {\n    for (int i = 0; i < n; i++) {\n        arr[i] = arr[i] * k;\n    }\n}\n\nvoid print_array(int *arr, int n) {\n    for (int i = 0; i < n; i++) {\n        printf(\"%d%c\", arr[i], i == n - 1 ? '\\n' : ' ');\n    }\n}\n\nint main(void) {\n    int n, k;\n    int a[100];\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    if (scanf(\"%d\", &k) != 1) return 1;\n    print_array(a, n);\n    scale(a, n, k);\n    print_array(a, n);\n    return 0;\n}\n",
       "lines": [
         23
       ],
