@@ -6,6 +6,9 @@
 本番データと混ぜないため、負荷試験は本番の前に別のデータディレクトリで行うこと。
 LLM を実際に呼ぶと費用がかかる（--prompt-every で質問の頻度を調整）。
 結果：エンドポイントごとの応答時間（中央値・95%点・最大）とエラー数。
+2026-12-15：試験中、管理 API（/api/admin/system）から 2 秒ごとにサーバの CPU とメモリの使用率を取り、最大値と平均値を出す
+（Oracle Cloud の回収の条件「CPU・メモリの使用率が 20% 未満」と、インスタンスの大きさを判断するため）。
+支援が出たら、30 秒のスキップの制限があるので、解答して終える（選択式は 0 番、記述は短い文、コードは初期コードのまま）。
 """
 from __future__ import annotations
 
@@ -75,6 +78,57 @@ class Client:
         return self.req(name, path, {**body, "after_seq": self.seq, "page_id": self.page})
 
 
+def finish_support(c: "Client", sup: dict) -> None:
+    """支援に解答して終える（スキップは表示から 30 秒たつまで受け付けられないため）。"""
+    opp = sup["opportunity_id"]
+    if sup["support_type"] == "clarify_question":
+        c.act("clarify", "/api/clarify", {"opportunity_id": opp, "mode": "original"})
+        return
+    pub = sup.get("public") or {}
+    answer = {"choice": 0, "text": "p はアドレスを持ち、*p で指す先の値を読み書きします。",
+              "code": pub.get("starter_code", "")}.get(pub.get("kind"), 0)
+    done = False
+    for _ in range(2):
+        _, r = c.act("support_answer", "/api/support/answer", {"opportunity_id": opp, "answer": answer})
+        done = bool(r.get("done"))
+        if done:
+            break
+    if done:
+        c.act("support_end", "/api/support/end", {"opportunity_id": opp, "reason": "completed", "necessity": 0})
+
+
+class SystemSampler:
+    """管理 API から 2 秒ごとにサーバの CPU・メモリの使用率を取る。"""
+
+    def __init__(self, base: str, admin_token: str, interval: float = 2.0) -> None:
+        self.base, self.admin_token, self.interval = base.rstrip("/"), admin_token, interval
+        self.cpu: list[float] = []
+        self.mem: list[float] = []
+        self.stop = threading.Event()
+        self.th = threading.Thread(target=self.loop, daemon=True)
+
+    def get(self):
+        r = urllib.request.Request(self.base + "/api/admin/system", headers={"X-Admin-Token": self.admin_token})
+        with urllib.request.urlopen(r, timeout=10) as resp:
+            return json.loads(resp.read())
+
+    def loop(self):
+        while not self.stop.wait(self.interval):
+            try:
+                s = self.get()
+            except (OSError, ValueError):
+                continue
+            if s.get("cpu_percent") is not None:
+                self.cpu.append(float(s["cpu_percent"]))
+            if s.get("mem_used_percent") is not None:
+                self.mem.append(float(s["mem_used_percent"]))
+
+    def summary(self) -> dict:
+        def stat(xs):
+            return {"max": round(max(xs), 1), "mean": round(sum(xs) / len(xs), 1), "n": len(xs)} if xs else None
+        return {"cpu_percent": stat(self.cpu), "mem_used_percent": stat(self.mem)}
+
+
 def participant(base, admin_token, idx, minutes, prompt_every, stats, errors, lock):
     r = urllib.request.Request(base.rstrip("/") + "/api/admin/participants",
                                data=json.dumps({"group": "adaptive" if idx % 2 else "uniform", "note": "loadtest"}).encode(),
@@ -103,9 +157,7 @@ def participant(base, admin_token, idx, minutes, prompt_every, stats, errors, lo
             _, r = c.act("prompt", "/api/prompt", {"text": f"ポインタの使い方を教えてください（{k}）"})
             sup = (r.get("state") or {}).get("support")
             if sup:
-                c.act("support_end", "/api/support/end", {"opportunity_id": sup["opportunity_id"], "reason": "skipped"})
-                if sup["support_type"] == "clarify_question":
-                    c.act("clarify", "/api/clarify", {"opportunity_id": sup["opportunity_id"], "mode": "skipped"})
+                finish_support(c, sup)
         if k % 3 == 0:
             c.act("submit", "/api/task/submit", {"code": SWAP})
         time.sleep(random.uniform(2, 5))
@@ -122,13 +174,25 @@ def main(argv=None):
     stats, errors, lock = defaultdict(list), defaultdict(list), threading.Lock()
     ths = [threading.Thread(target=participant, args=(a.url, a.admin_token, i, a.minutes, a.prompt_every, stats, errors, lock))
            for i in range(a.n)]
+    sampler = SystemSampler(a.url, a.admin_token)
+    try:
+        sampler.get()                       # CPU の使用率の計算の起点
+    except (OSError, ValueError):
+        pass
+    sampler.th.start()
     t0 = time.monotonic()
     for t in ths:
         t.start()
         time.sleep(0.3)
     for t in ths:
         t.join()
+    sampler.stop.set()
     print(f"参加者 {a.n} 名・{time.monotonic() - t0:.0f} 秒")
+    sysu = sampler.summary()
+    for key, label in (("cpu_percent", "CPU 使用率"), ("mem_used_percent", "メモリ使用率")):
+        v = sysu[key]
+        print(f"{label}: " + (f"最大 {v['max']}%・平均 {v['mean']}%（{v['n']} 回）" if v else "取得できません（Linux 以外のサーバ）"))
+    print("SYSTEM_JSON " + json.dumps(sysu, ensure_ascii=False))
     print(f"{'操作':10s} {'回数':>5s} {'中央値ms':>9s} {'95%点ms':>9s} {'最大ms':>9s} {'エラー':>6s}")
     for name in sorted(stats):
         xs = sorted(stats[name])

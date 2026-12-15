@@ -208,7 +208,7 @@ fieldset.item legend { font-weight: 600; padding: 0 4px; white-space: pre-wrap; 
   .chat { min-height: 300px; }
 }
 
-/* 参加者の入口（login.html） */
+/* 管理画面などの入力欄（以前の参加者の入口 login.html の名残） */
 .acct-card { max-width: 440px; margin-top: 32px; }
 .acct-form { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
 .acct-form label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }

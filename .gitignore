@@ -7,3 +7,4 @@ data/
 deploy/.env
 .env
 *.env.local
+deploy/age_recipients.txt

@@ -49,9 +49,8 @@ python -m engine examples/sample_events.jsonl --out out/   # ログ再生 → CS
 ```bash
 python -m server.allocation --blocks 3 --seed 1 --out /tmp/aisup/allocation.csv
 echo '{"llm_provider":"fake","allocation_file":"/tmp/aisup/allocation.csv"}' > /tmp/aisup/dev.json
-ADMIN_TOKEN=devadmin123 REGISTRATION_CODE=join-dev python -m server --config /tmp/aisup/dev.json --data /tmp/aisup/data --port 8765
-# 参加者として：http://127.0.0.1:8765/ → アカウントを作成（参加登録コード join-dev）→ 開始画面で「開始する」
-# 研究者のテスト用：管理画面 http://127.0.0.1:8765/admin で参加コードを発行し、表示された URL を開く
+ADMIN_TOKEN=devadmin123 python -m server --config /tmp/aisup/dev.json --data /tmp/aisup/data --port 8765
+# 管理画面 http://127.0.0.1:8765/admin の「参加 URL の発行」で URL（/s/<トークン>）を発行し、それを開く
 ```
 
 OpenAI の確認（モデル変更時も実行）：`OPENAI_API_KEY=... python -m server.check_llm`
@@ -75,24 +74,74 @@ OpenAI の確認（モデル変更時も実行）：`OPENAI_API_KEY=... python -
   費用は応答の `usage` と `llm_prices`（**料金は OpenAI の公式の価格表で確認してから使う**）から見積もる。表にないモデルが応答したら、表で最も高い料金で見積もって実験者に一度通知する。
 - 外部AI利用の疑い（§15.2）は記録のみで介入判断に使わない（`engine/config.py` の `policy.contamination_policy`。§13-9 案A）。
 
-## 本番の構築（Oracle Cloud Always Free・東京・Arm。§15.7）
+## 本番の構築（Oracle Cloud Always Free・東京・Arm＋DuckDNS＋Caddy。サーバまわりの費用 0 円。§15.7）
 
-1. **OCI**：ホームリージョンを東京にしてアカウントを作る。Ampere A1（例：2 OCPU・6GB、Ubuntu 22.04/24.04 aarch64）を作成。「out of host capacity」なら別の AD か時間をおいて再試行。VCN のセキュリティ・リストで TCP 80/443 の受信を許可。
-2. **DNS**：独自ドメインの A レコードをインスタンスの公開IPに向ける。
-3. **サーバ**：リポジトリを `/opt/aisup` に置き、`deploy/env.example` を `deploy/.env` にコピーして値を入れ、`sudo bash deploy/setup_server.sh`。
-   Docker・ファイアウォール・HTTPS（Caddy が証明書を自動取得）・毎日のバックアップ（cron 3:30）まで設定される。
-4. **割付表**：`docker compose --env-file deploy/.env exec app python -m server.allocation --blocks 10 --seed 20041207 --out data/allocation.csv`。
+学習者用 AI の利用料（OpenAI API）はこの構成とは別にかかる。
+
+1. **OCI**：ホームリージョンを**東京**にしてアカウントを作る（後から変えられない）。Ampere A1・Ubuntu 22.04/24.04 aarch64 で、
+   **2 OCPU・メモリ 6GB から始め、負荷試験の結果で調整する**。「out of host capacity」なら別の AD か時間をおいて再試行。
+   VCN のセキュリティ・リストで TCP 80/443 の受信を許可し、SSH は鍵だけにする。できれば予約済みパブリック IP を付ける。
+   - 回収（reclaim）の条件は、7 日間にわたり CPU（95 パーセンタイル）・ネットワーク・**メモリ**の使用率がすべて 20% 未満であること。
+     **メモリを多く割り当てるほど使用率が下がり、この条件に当たりやすくなる**ので、メモリは必要な分だけにする（12GB は割り当てない）。
+     予備実験の前に 1 週間、使用率を観察する。
+2. **DuckDNS**：サブドメイン（例 `aisup-lab.duckdns.org`）を取り、トークンを控える。`deploy/.env` の `DOMAIN`・`DUCKDNS_SUBDOMAIN`・
+   `DUCKDNS_TOKEN` に入れる（トークンはコミットしない）。構築スクリプトが今の IP に向け、以後 5 分ごとに更新する
+   （`deploy/duckdns_update.sh`。3 回続けて失敗したら通知）。証明書は Caddy が Let's Encrypt から自動で取る。
+3. **バックアップの鍵**（研究者の手元で 1 回だけ）：`age-keygen -o ~/aisup_age_key.txt` で鍵を作る。**秘密鍵（このファイル）は
+   手元だけで保管し、サーバに置かない**（別の安全な場所にも控える。なくすとバックアップを復号できない）。表示された公開鍵（`age1…`）を
+   サーバの `/opt/aisup/deploy/age_recipients.txt` に書く（1 行 1 鍵。共同研究者の公開鍵を足してもよい）。
+4. **rclone の保存先**（サーバで `sudo rclone config`。root の設定になる）：
+   - 主：大学のクラウド（大学の Google Workspace なら `drive`、Microsoft 365 なら `onedrive`）。リモート名を `univ` にし、
+     専用のフォルダ（例 `aisup-backups`）を作る。ブラウザでの認可は、手元の PC で `rclone authorize "drive"` を実行して貼り付ける。
+   - 補助：Oracle Object Storage（無料枠 20GB）。バケットを作り、「顧客秘密キー」を発行して、rclone の `s3`（provider `Other`、
+     エンドポイント `https://<ネームスペース>.compat.objectstorage.ap-tokyo-1.oraclecloud.com`）でリモート名 `oci` を作る。
+   - `deploy/.env` の `RCLONE_PRIMARY=univ:aisup-backups`・`RCLONE_SECONDARY=oci:aisup-backups`。
+   - サーバに置くのは書き込み用の認可だけで、送るファイルは暗号化済み（サーバが乗っ取られても中身は読めない）。
+5. **サーバ**：リポジトリを `/opt/aisup` に置き（`git clone`。本番はタグを付けたコミットを `git checkout`）、`deploy/env.example` を
+   `deploy/.env` にコピーして値を入れ、`sudo bash deploy/setup_server.sh`。Docker・ファイアウォール・DuckDNS・HTTPS・
+   毎日のバックアップ（cron 3:30）まで設定される。コードを更新したときも同じスクリプトを実行する。
+   イメージには git のコミット・タグを入れ、サーバの起動ごとに記録する（`server_runs` 表・SESSION_START の `app_version`・
+   書き出しの manifest・管理画面の上部。論文に載せる版と一致させるため）。
+6. **割付表**：`docker compose --env-file deploy/.env exec app python -m server.allocation --blocks 10 --seed 20041207 --out data/allocation.csv`。
    種は **20041207**（2026-11-24 決定）、10 ブロック・40 枠（適応20・一律20）。できた表の SHA-256 は
    `0ab7b1eaa0d5df033d3b0c9542f7a453713f797a8527acf423690635a21cfd88`（記録上の `allocation_file_hash` は先頭12桁 `0ab7b1eaa0d5`）。
    macOS と Linux（arm64, Python 3.12）で同じ表になることを確認済み。表示されたハッシュがこれと違えば使わない。以後変えない。
-5. **死活監視**：外部の監視サービスに `https://<ドメイン>/healthz` を登録し、停止を通知させる。`ALERT_WEBHOOK_URL`（Slack/Discord 等）を設定すると、利用上限・内部エラー・期限切れ・完了をサーバから通知する。
-6. **サーバ外へのバックアップ**：研究室の PC で `deploy/pull_backup.sh ubuntu@<ドメイン> ~/aisup_backups` を毎日実行する（cron / launchd）。取り込んだ最新のバックアップを開いてイベント数を表示する。参加者が全フェーズに到達した時点でもサーバ内にバックアップを作る。
-7. **負荷試験**（本番データと分けて行う）：`python -m server.loadtest --url https://<ドメイン> --admin-token ... --n 10 --minutes 5`。
-8. **回収（reclaim）への備え**：メモリ使用率を予備実験前に1週間観察する。
+7. **参加 URL の発行**：管理画面（`https://<ドメイン>/admin`、`ADMIN_TOKEN`）の「参加 URL の発行」で人数分を発行し、CSV
+   （participant_id・url）を書き出す。**学籍番号と URL の対応は、募集に使った Google フォームのスプレッドシートで管理し、サーバには置かない**。
+   1 人に 1 つの URL を送る。群は、その URL を初めて開いたときに割付表から決まる。中断しても同じ URL で再開できる。
+8. **死活監視**：外部の監視サービス（UptimeRobot など）に `https://<ドメイン>/healthz` を登録する。`ALERT_WEBHOOK_URL`（Slack/Discord）を
+   設定すると、利用上限・内部エラー・期限切れ・完了・バックアップの失敗・DuckDNS の更新の失敗を通知する。
+9. **負荷試験**（本番データと分けて行う）：`python -m server.loadtest --url https://<ドメイン> --admin-token ... --n 10 --minutes 5`。
+   応答時間に加えて、試験中のサーバの **CPU とメモリの使用率の最大値と平均値**を出す（管理 API `/api/admin/system`。2 秒ごと）。
+   結果でインスタンスのメモリを調整する。
 
-**国内VPSへの移行**（無料枠の条件変更・回収・容量不足・性能不足のとき）：新しいサーバで手順 2〜3 を行い、`data/`（`events.sqlite3`・`allocation.csv`・`backups/`）を旧サーバまたはバックアップから複製して `docker compose up -d`。サーバ起動時にイベントを再生して全参加者の状態が戻る。予備実験の前に一度試す。
+### バックアップ（毎日 3:30。`deploy/backup_daily.sh`）
 
-**セキュリティの注意**：アプリのコンテナはサンドボックスを起動するため Docker ソケットを使う（ホストの管理者権限に近い）。このサーバにはアプリ以外を置かない。学習者のコードは別の使い捨てコンテナ（ネットワークなし・読み取り専用・nobody・資源制限）で動く。参加コードはアクセスログから除き、Referrer も送らない。
+1. SQLite のオンラインバックアップで一貫した複製を作り、割付表と一緒に tar.gz にまとめる。
+2. **age で、`age_recipients.txt` の公開鍵に向けて暗号化**する（`daily_YYYYmmdd_HHMMSS.tar.gz.age`）。暗号化していない日次の複製はサーバに残さない。
+3. rclone で**主（大学のクラウド）と補助（Oracle Object Storage）**へ送る。主に送れなければ失敗、補助だけ失敗なら警告として、
+   `ALERT_WEBHOOK_URL` に通知する。サーバ上の暗号化したファイルは 60 日分残す（外の保存先は消さない）。ログは `data/backups/backup.log`。
+4. **研究室の PC**（3 つ目の保存先）：`deploy/pull_backup.sh ubuntu@<ドメイン> ~/aisup_backups` を毎日実行する（cron / launchd）。
+   暗号化したファイルだけを取り込む。`AGE_IDENTITY=~/aisup_age_key.txt` を付けると、最新のものを復号してイベント数を確かめる（復号したものは残さない）。
+
+手動で確かめる：サーバで `sudo bash deploy/backup_daily.sh` を実行し、両方の保存先にファイルができること、手元で復号できることを確かめる。
+
+### 復号と復元（研究者の手元で）
+
+```
+rclone copy univ:aisup-backups/daily_20270110_033000.tar.gz.age .      # または研究室の PC の取り込み先から
+deploy/restore_backup.sh daily_20270110_033000.tar.gz.age ~/aisup_age_key.txt ./restored
+#  → ./restored/events.sqlite3 と allocation.csv（イベント数・参加者数・整合性の確認を表示）
+```
+
+新しいサーバへ戻すとき：手順 1〜5 で構築し、`docker compose --env-file deploy/.env down` → `restored/events.sqlite3` と
+`allocation.csv` を `/opt/aisup/data/` に置く → `docker compose --env-file deploy/.env up -d`。サーバ起動時にイベントを再生して
+全参加者の状態が戻る。参加 URL もデータベースにあるので、同じ URL で再開できる（DuckDNS を新しい IP に向ければよい）。
+予備実験の前に一度試す。
+
+**国内VPSへの移行**（無料枠の条件変更・回収・容量不足・性能不足のとき）：上の「新しいサーバへ戻すとき」と同じ。
+
+**セキュリティの注意**：アプリのコンテナはサンドボックスを起動するため Docker ソケットを使う（ホストの管理者権限に近い）。このサーバにはアプリ以外を置かない。学習者のコードは別の使い捨てコンテナ（ネットワークなし・読み取り専用・nobody・資源制限）で動く。参加トークン（`/s/<トークン>`・`?t=`）はアクセスログから除き（Caddy とアプリの両方）、Referrer も送らない。サーバには学籍番号・氏名・メールアドレスを置かない。
 
 ## サーバ・画面の約束
 
@@ -217,6 +266,21 @@ OpenAI の確認（モデル変更時も実行）：`OPENAI_API_KEY=... python -
 - サイクルを選ぶと、そのサイクルの項目を強調し、右に HS の規則と h1〜h4、RU の規則 1〜4 をこのサイクルの値で評価した表（✓・✗・？＝Unknown で決まらない。実際に使われた規則に色）、保留（Pending）の理由、Unknown の特徴量、人手確認の印、全特徴量を出す。
 - 判定は保存済みのログを今の規則の版で再生して作り、保存済みの介入判断（DECISION）と一致するかを画面上部に出す（一致しなければ件数と項目）。記録は増やさない。学習者の文字列は textContent で表示する。
 
+## 2026-12-15 の決定（学籍番号をサーバに保存しない・参加トークン付き URL・費用 0 円の本番構成）
+
+- 参加の入口は、1 人 1 つの**参加トークン付き URL**（`https://<ドメイン>/s/<トークン>`。トークンは 192 ビットのランダムな文字列）。
+  管理画面でまとめて発行し、CSV（participant_id・url）で書き出す（`invites` 表。追記のみ）。仮の参加者 ID（P001 など）は発行時に決め、
+  群はその URL を初めて開いたときに割付表から決める（開いた順）。同じ URL で何度開いても同じ参加者（中断からの再開）。
+  割付表がない・使い切ったときは開始できず（503）、管理画面に通知する。
+- サーバ・ログ・バックアップに学籍番号・氏名・メールアドレスを置かない。対応表は研究者がサーバの外（募集の Google フォームの
+  スプレッドシート）で管理する。登録・ログインの画面（学籍番号の入力欄）と `accounts` 表を取り除いた。同意書の見本も直した。
+  参加トークンは Caddy とアプリのアクセスログから伏せる。管理画面の手動発行は、予備確認・負荷試験用として ID 欄なし（自動の P###）で残す。
+- 本番の構成：DuckDNS（5 分ごとの IP 更新）＋ Oracle Cloud Always Free ＋ Caddy。バックアップは age（公開鍵だけをサーバに置く）で
+  暗号化し、rclone で大学のクラウド（主）と Oracle Object Storage（補助）へ。研究室の PC への取り込みも残す（上の「本番の構築」）。
+- 動いているコードの版（コミット・タグ）を、サーバの起動ごとに `server_runs` 表に、参加者ごとに SESSION_START の `app_version` に残す。
+  main に統合するときにタグ（例 `v1.5.0`）を付け、本番はタグのコミットから作る。
+- 負荷試験で CPU とメモリの使用率の最大値と平均値を記録する。インスタンスは 2 OCPU・6GB から始める。
+
 ## 2026-12-15 の決定（スキップのボタンは 30 秒たつまで出さない・支援の画面を課題と見分けやすくする）
 
 - 支援の画面のスキップのボタンは、表示から 30 秒たつまで出さない（残り秒数の表示もしない）。サーバの判定は変えない。
@@ -289,18 +353,11 @@ OpenAI の確認（モデル変更時も実行）：`OPENAI_API_KEY=... python -
 - 分析用の表：`pauses`・`pause_s`・`pauses_auto_resumed`、フェーズ・課題ごとの `*_pause_s`（`*_time_s` は実時間のままで、停止時間を含む）。管理画面の一覧に「（一時停止中）」を出す。
 - 予備実験で、停止の使われ方（回数・長さ・テスト中の利用）と、停止中に課題を考える・外部で調べることの影響を確かめる。
 
-## 2026-12-08 の決定（参加者のアカウント登録とログイン）
+## 2026-12-08 の決定（参加者のアカウント登録とログイン）→ 2026-12-15 に廃止
 
-- 参加者は入口（`/` → `/login.html`）で、**参加登録コード**・ID・パスワードを入れてアカウントを作り、ログインして、開始画面の「開始する」で始める。中断したら同じ ID とパスワードでログインし、「続きから再開する」で戻る。
-- 参加登録コードは環境変数 `REGISTRATION_CODE`（.env。6 文字以上。リポジトリに入れない）。ないときは登録を受け付けない。研究者が募集のときに参加者へ伝える。
-- **ログイン ID には学籍番号を使う**（研究者の決定。登録・ログイン画面に「ID（学籍番号）」と表示し、登録画面で「自分の学籍番号を半角で入力」「研究の記録で参加者を区別するために使う」と案内する）。ログイン ID はそのまま参加者 ID になる（記録・書き出し・管理画面に出る）。英数字・`-`・`_` の 3〜32 文字、大文字小文字だけの違いは重複とみなす。
-  - 当面、記録・書き出し（zip・分析用の表）・バックアップ・管理画面のすべてに学籍番号がそのまま出る仕様とする（研究者の決定）。同意書の見本（`instruments/consent.md`）は「学籍番号で管理し、分析・発表では個人が特定できない形にする」に直した。倫理審査の書類もこれに合わせる。
-- 同意する前だけ、同意画面の「戻る」で開始画面（ログアウトもできる）へ戻れる。同意した後は戻れない。研究者が発行した URL で開いた場合は「戻る」を出さない。
-- **群の割付は「開始する」を押した時**（割付表の次の枠。ブロック無作為化）。登録だけで始めなかった人は枠を使わない。割付表がない・使い切ったときは開始できず、管理画面に通知する。二度押しでも参加者は1人。
-- パスワードは PBKDF2-SHA256（ソルトつき、20 万回）で保存する（`accounts` 表。追記のみ）。同じ ID で 10 回続けて失敗したら 5 分、同じ接続元で参加登録コードを 10 回間違えたら 10 分、受け付けない。
-- ログインの状態はサーバのメモリにだけ持つ（12 時間。再起動したらログインし直す）。開始した後は、これまでどおり参加者ごとの参加コードで通信する（端末の localStorage に保存。学習画面は再起動後も続けられる）。
-- 管理画面での参加コードの発行（URL）は、研究者のテスト用・予備として残す。発行する ID は登録済みのアカウントと重ならない。管理画面に「登録済み・未開始のアカウント」を出す（パスワードのハッシュは出さない）。
-- 未対応：パスワードの再設定（忘れた参加者は、研究者が管理画面で参加コードを発行して続きを頼む形になる。ただし ID が変わるので、途中からの再開はできない）。
+- 参加登録コード・学籍番号の ID・パスワードによる登録とログインは、2026-12-15 に**廃止**した（学籍番号をサーバに保存しないため）。
+  代わりに 1 人 1 つの参加トークン付き URL を使う（下の 2026-12-15 の決定）。`accounts` 表・`REGISTRATION_CODE`・
+  `/login.html`・`/api/account/*` はなくなった。
 
 ## 2026-12-08 の決定（学習目標外の質問。rule_version v1.5-dev.2）
 

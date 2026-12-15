@@ -60,17 +60,29 @@
     <div class="card">
       <h2>使い方（遠隔・非同期の実施）</h2>
       <ol class="meta" style="margin:0;padding-left:1.4em">
-        <li>「参加コードを発行」で1人ずつ発行し、表示された URL を参加者にメールで送ります。群は割付表（ブロック無作為化）の順に自動で決まり、参加者には表示されません。</li>
-        <li>参加者は都合のよい時間に URL を開き、同意 → 環境確認 → 練習 → 事前テスト → 課題 → 課題（後半）→ 事後テスト → アンケートと自動で進みます。</li>
+        <li>「参加 URL の発行」で人数分をまとめて発行し、CSV を書き出します。1 人に 1 つの URL（/s/&lt;トークン&gt;）を送ります。</li>
+        <li>学籍番号・氏名・メールアドレスと参加者 ID（P001 など）・URL の対応は、<strong>このサーバに置かず</strong>、募集に使った Google フォームのスプレッドシートなどで管理してください。</li>
+        <li>参加者が URL を初めて開いたときに、割付表（ブロック無作為化）の順に群が決まります（参加者には表示されません）。中断しても同じ URL から再開できます。</li>
+        <li>参加者は、同意 → 環境確認 → 履修状況 → 事前テスト → 練習 → 課題 → 課題（後半）→ 事後テスト → アンケートと自動で進みます。</li>
         <li>この画面で進行状況を確認できます（5秒ごとに更新）。問題があれば「停止」で参加を止められます。</li>
-        <li>氏名・メールと参加コードの対応表はこのサーバに置かず、別に保管してください。</li>
       </ol>
     </div>
 
     <div class="card">
-      <h2>参加コードの発行</h2>
+      <h2>参加 URL の発行</h2>
+      <form class="row" id="invite">
+        <label>人数 <input type="number" id="i-count" min="1" max="500" value="10" style="width:80px"></label>
+        <label>メモ <input type="text" id="i-note" style="width:200px" placeholder="例：第1回募集（個人情報は書かない）"></label>
+        <button class="primary">発行</button>
+        <button type="button" id="invites-csv">発行済みの一覧（CSV）</button>
+      </form>
+      <div id="invites" class="meta"></div>
+      <div id="alloc" class="meta"></div>
+    </div>
+
+    <div class="card">
+      <h2>参加者の手動発行（予備確認・負荷試験用）</h2>
       <form class="row" id="create">
-        <label>ID <input type="text" id="c-id" placeholder="空欄で自動（P001…）" style="width:180px"></label>
         <label>群
           <select id="c-group">
             <option value="auto">割付表に従う</option>
@@ -79,11 +91,9 @@
           </select>
         </label>
         <label>メモ <input type="text" id="c-note" style="width:200px" placeholder="個人情報は書かない"></label>
-        <button class="primary">発行</button>
+        <button>発行</button>
       </form>
       <div id="created" class="meta"></div>
-      <div id="alloc" class="meta"></div>
-      <div id="accounts" class="meta"></div>
     </div>
 
     <div class="card" id="alerts-card" hidden>

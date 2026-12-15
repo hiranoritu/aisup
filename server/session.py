@@ -30,6 +30,7 @@ from .render import segments
 from .response_check import check_response
 from .support import (LLM_SUPPORT_TYPES, build_clarify, grade_choice, grade_code, grade_text_llm, norm_output)
 from .support_build import SUPPORT_SPEC_VERSION, RuleContext
+from .version import app_version
 from .tasks import Task
 
 if TYPE_CHECKING:
@@ -541,6 +542,7 @@ class ParticipantSession:
                 "allocation_file_hash": self.app.allocation_hash,
                 "rule_version": self.engine.rule_version, "config_hash": self.engine.cfg_hash,
                 "server_config_hash": self.app.server_cfg_hash,
+                "app_version": app_version(),
                 "structure_analyzer": getattr(self.engine.analyzer, "version_label", self.engine.analyzer.name),
                 "phases": [p["id"] for p in self.app.phases],
                 "sandbox_image": self.app.server_cfg["sandbox"]["image"]}, task_id="")

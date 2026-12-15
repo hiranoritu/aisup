@@ -13,7 +13,13 @@ COPY tasks tasks
 COPY materials materials
 COPY prompts prompts
 COPY instruments instruments
+COPY supports supports
 COPY server_config.json .
+# 動いているコードの版（論文に載せる版と一致させるため。deploy/setup_server.sh が git から渡す。server/version.py）
+ARG APP_COMMIT=unknown
+ARG APP_TAG=
+ARG APP_DIRTY=
+ENV APP_COMMIT=$APP_COMMIT APP_TAG=$APP_TAG APP_DIRTY=$APP_DIRTY
 ENV PYTHONUNBUFFERED=1
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s CMD python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/healthz',timeout=4)"

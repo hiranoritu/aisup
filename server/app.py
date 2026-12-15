@@ -16,6 +16,7 @@ import io
 import json
 import mimetypes
 import os
+import re
 import secrets
 import sqlite3
 import sys
@@ -27,13 +28,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Optional
 from urllib.parse import parse_qs, urlparse
 
-from engine.config import load_config, make_config
+from engine.config import config_hash, load_config, make_config
 from engine.structure import get_analyzer
 from engine.core import replay
 from engine.events import dump_jsonl
 from engine.export import export
 
-from .accounts import AccountError, LoginSessions, hash_password, validate_new_account, verify_password
+from .version import app_version
 from .analysis import (PRETEST_SUMMARY_COLS, SUPPORT_SUMMARY_COLS, build_tables, summarize_pretest,
                        summarize_responses, summarize_supports)
 from .timeline import build_timeline
@@ -87,11 +88,22 @@ def _sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
 
 
+class NoAllocation(Exception):
+    """参加トークンで初めてアクセスしたが、割付表がない・使い切った。"""
+
+
+_TOKEN_IN_PATH = re.compile(r"(/s/)[A-Za-z0-9_-]+|([?&]t=)[^&\s]+")
+
+
+def redact_tokens(text: str) -> str:
+    """アクセスログに参加トークン（/s/<トークン>・?t=）を残さない。"""
+    return _TOKEN_IN_PATH.sub(lambda m: (m.group(1) or m.group(2)) + "***", text)
+
+
 class App:
     def __init__(self, server_cfg: dict, data_dir: str, engine_cfg: Optional[dict] = None,
                  llm: Optional[LLMClient] = None, sandbox: Optional[DockerSandbox] = None,
-                 admin_token: Optional[str] = None, clock=time.time,
-                 registration_code: Optional[str] = None) -> None:
+                 admin_token: Optional[str] = None, clock=time.time) -> None:
         self.server_cfg = server_cfg
         self.server_cfg_hash = server_config_hash(server_cfg)
         self.engine_cfg = engine_cfg or make_config()
@@ -154,9 +166,6 @@ class App:
                     print(f"警告：支援問題バンク：{w}", file=sys.stderr)
             self.rule_builder = RuleSupportBuilder(self.sandbox, server_cfg, self.bank)
         self.admin_token = admin_token
-        # 参加者の自己登録（2026-12-08）。参加登録コードがなければ登録を受け付けない
-        self.registration_code = registration_code or None
-        self.logins = LoginSessions(clock)
         self._create_lock = threading.RLock()
         # 教材（内容のハッシュを版として閲覧イベントとエクスポートに記録する）
         self.materials = []
@@ -249,12 +258,47 @@ class App:
         if url:
             def send():
                 try:
-                    req = urllib.request.Request(url, data=json.dumps({"text": message}).encode("utf-8"),
+                    # Slack は text、Discord は content を読む
+                    req = urllib.request.Request(url, data=json.dumps({"text": message, "content": message}).encode("utf-8"),
                                                  headers={"Content-Type": "application/json"})
                     urllib.request.urlopen(req, timeout=10).close()
                 except OSError as e:
                     sys.stderr.write(f"[ALERT] webhook failed: {e}\n")
             threading.Thread(target=send, daemon=True).start()
+
+    def system_usage(self) -> dict[str, Any]:
+        """CPU の使用率（前回の呼び出しからの平均）とメモリの使用率。/proc がない環境では None。"""
+        out: dict[str, Any] = {"cpu_percent": None, "mem_used_percent": None, "mem_total_mb": None, "load1": None}
+        try:
+            with open("/proc/stat", encoding="ascii") as f:
+                vals = [int(x) for x in f.readline().split()[1:]]
+            idle, total = vals[3] + (vals[4] if len(vals) > 4 else 0), sum(vals)
+            prev = getattr(self, "_cpu_prev", None)
+            self._cpu_prev = (idle, total)
+            if prev and total > prev[1]:
+                out["cpu_percent"] = round(100.0 * (1 - (idle - prev[0]) / (total - prev[1])), 1)
+            mem = {}
+            with open("/proc/meminfo", encoding="ascii") as f:
+                for line in f:
+                    k, v = line.split(":", 1)
+                    mem[k] = int(v.split()[0])
+            if mem.get("MemTotal"):
+                out["mem_total_mb"] = round(mem["MemTotal"] / 1024)
+                out["mem_used_percent"] = round(100.0 * (1 - mem.get("MemAvailable", 0) / mem["MemTotal"]), 1)
+            out["load1"] = os.getloadavg()[0]
+        except (OSError, ValueError, IndexError):
+            pass
+        return out
+
+    def record_server_run(self) -> dict[str, Any]:
+        """サーバの起動を記録する（コミット・タグ・規則の版・設定のハッシュ。論文に載せる版と一致させるため）。"""
+        info = {"app_version": app_version(), "rule_version": self.engine_cfg["rule_version"],
+                "config_hash": config_hash(self.engine_cfg), "server_config_hash": self.server_cfg_hash,
+                "llm_provider": self.server_cfg["llm_provider"],
+                "support_generation": self.server_cfg["support"]["support_generation"],
+                "support_bank_status": self.server_cfg["support"]["support_bank_status"]}
+        self.store.add_server_run(self.clock(), info)
+        return info
 
     def on_session_end(self, s: ParticipantSession) -> None:
         self.backup(f"end_{s.pid}")
@@ -295,12 +339,21 @@ class App:
 
     # ---------------------------------------------------------------- 管理
     def create_participant(self, pid: Optional[str], group: str = "auto", note: str = "",
-                           from_account: bool = False) -> dict[str, Any]:
-        """参加コードの発行。group="auto" は割付表の次の枠（ブロック無作為化）を使う。"""
+                           token: Optional[str] = None) -> dict[str, Any]:
+        """参加者を作る。group="auto" は割付表の次の枠（ブロック無作為化）を使う。
+        token を渡すと（参加トークン）それを参加コードにする。参加者 ID は仮の ID（P001 など）だけを使う。"""
         with self._create_lock:            # 同時に開始しても同じ枠を2人に割り付けない
-            return self._create_participant(pid, group, note, from_account)
+            return self._create_participant(pid, group, note, token)
 
-    def _create_participant(self, pid: Optional[str], group: str, note: str, from_account: bool) -> dict[str, Any]:
+    def _next_pid(self) -> str:
+        taken = {p["participant_id"].lower() for p in self.store.participants()} | \
+            {i["participant_id"].lower() for i in self.store.invites()}
+        k = len(taken) + 1
+        while f"P{k:03d}".lower() in taken:
+            k += 1
+        return f"P{k:03d}"
+
+    def _create_participant(self, pid: Optional[str], group: str, note: str, token: Optional[str]) -> dict[str, Any]:
         existing = self.store.participants()
         slot = None
         if group == "auto":
@@ -315,84 +368,75 @@ class App:
             assignment = "manual"
         if group not in ("adaptive", "uniform"):
             raise BadRequest("group must be auto|adaptive|uniform")
-        ids = {p["participant_id"] for p in existing}
-        # 研究者が発行する ID は、参加者が登録したアカウントの ID とも重ならないようにする
-        taken = {i.lower() for i in ids} | ({a["login_id"].lower() for a in self.store.accounts()}
-                                            if not from_account else set())
+        ids = {p["participant_id"].lower() for p in existing}
         if not pid:
-            k = len(ids) + 1
-            while f"P{k:03d}".lower() in taken:
-                k += 1
-            pid = f"P{k:03d}"
-        if pid.lower() in taken:
+            pid = self._next_pid()
+        # 参加トークンの仮の ID は、その参加トークンでだけ使える
+        inv_ids = {i["participant_id"].lower(): i["invite_token"] for i in self.store.invites()}
+        if pid.lower() in ids or (pid.lower() in inv_ids and inv_ids[pid.lower()] != token):
             raise BadRequest("participant exists")
         if not all(c.isalnum() or c in "-_" for c in pid):
             raise BadRequest("participant_id: alnum, - and _ only")
-        token = secrets.token_urlsafe(18)
+        token = token or secrets.token_urlsafe(24)
         self.store.add_participant(pid, token, group, self.clock(), note, slot)
         s = self.session(pid)
         s.start_session(assignment, slot)
         return {"participant_id": pid, "group": group, "token": token, "assignment": assignment, "slot": slot}
 
-    # ---------------------------------------------------------------- 参加者アカウント（2026-12-08）
-    def register_account(self, login_id: str, password: str, code: str, client: str) -> str:
-        """アカウントを作り、ログインの鍵を返す。群の割付はまだしない（開始ボタンで行う）。"""
-        if not self.registration_code:
-            raise AccountError("現在、参加の登録を受け付けていません。")
-        if self.logins.code_locked(client):
-            raise AccountError("参加登録コードの誤りが続いたため、しばらく登録できません。時間をおいて試してください。")
-        if not secrets.compare_digest(str(code or "").strip().encode(), self.registration_code.encode()):
-            self.logins.code_failed(client)
-            raise AccountError("参加登録コードが正しくありません。")
-        login_id = str(login_id or "").strip()
-        validate_new_account(login_id, password)
-        if any(p["participant_id"].lower() == login_id.lower() for p in self.store.participants()):
-            raise AccountError("この学籍番号はすでに登録されています。ログインしてください。")
-        if not self.store.add_account(login_id, hash_password(password), self.clock()):
-            raise AccountError("この学籍番号はすでに登録されています。ログインしてください。")
-        return self.logins.issue(login_id)
+    # ---------------------------------------------------------------- 参加トークン（2026-12-15）
+    def issue_invites(self, count: int, note: str = "") -> list[dict[str, Any]]:
+        """1 人 1 つの参加トークン付き URL を発行する。仮の参加者 ID（P001 など）は発行時に決める。
+        学籍番号・氏名・メールアドレスはサーバに保存しない（対応表は研究者がサーバの外で管理する）。"""
+        if not isinstance(count, int) or isinstance(count, bool) or not 1 <= count <= 500:
+            raise BadRequest("count: 1〜500")
+        out = []
+        with self._create_lock:
+            for _ in range(count):
+                pid = self._next_pid()
+                tok = secrets.token_urlsafe(24)          # 192 ビット（URL に使える 32 文字）
+                self.store.add_invite(tok, pid, self.clock(), str(note)[:100])
+                out.append({"participant_id": pid, "invite_token": tok})
+        return out
 
-    def login_account(self, login_id: str, password: str) -> str:
-        login_id = str(login_id or "").strip()
-        if self.logins.login_locked(login_id):
-            raise AccountError("ログインの失敗が続いたため、しばらくログインできません。5 分ほど待ってから試してください。")
-        acc = self.store.account(login_id) if login_id else None
-        if acc is None or not verify_password(str(password or ""), acc["password_hash"]):
-            if login_id:
-                self.logins.login_failed(login_id)
-            raise AccountError("ID またはパスワードが正しくありません。")
-        self.logins.login_ok(login_id)
-        return self.logins.issue(acc["login_id"])
+    def invite_rows(self) -> list[dict[str, Any]]:
+        """管理画面・CSV 用：参加トークンごとの状態（開始したか、今の状態）。"""
+        started = {p["participant_id"]: p for p in self.store.participants()}
+        rows = []
+        for i in self.store.invites():
+            p = started.get(i["participant_id"])
+            status = None
+            if p is not None:
+                s = self.session(p["participant_id"])
+                with s.lock:
+                    status = s.status
+            rows.append({"participant_id": i["participant_id"], "invite_token": i["invite_token"],
+                         "created_t": i["created_t"], "note": i["note"], "started": p is not None,
+                         "group": p["group"] if p else None, "status": status})
+        return rows
 
-    def _participant_of(self, login_id: str) -> Optional[dict[str, Any]]:
-        return next((p for p in self.store.participants() if p["participant_id"] == login_id), None)
-
-    def account_status(self, login_id: str) -> dict[str, Any]:
-        p = self._participant_of(login_id)
-        status = None
+    def participant_for_token(self, tok: str) -> Optional[dict[str, Any]]:
+        """参加コードから参加者。参加トークンで初めてアクセスしたときは、ここで割付表から群を割り付けて参加者を作る。
+        同じ参加トークンで再びアクセスすると同じ参加者になる（中断からの再開）。"""
+        if not tok:
+            return None
+        p = self.store.participant_by_token(tok)
         if p is not None:
-            s = self.session(login_id)
-            with s.lock:
-                status = s.status
-        return {"login_id": login_id, "started": p is not None, "status": status}
-
-    def account_start(self, login_id: str) -> dict[str, Any]:
-        """開始ボタン。初回はここで群を割り付ける（割付表の次の枠）。2回目以降は同じ参加コードを返す。"""
-        with self._create_lock:            # 開始ボタンの二度押しでも参加者は1人
-            return self._account_start(login_id)
-
-    def _account_start(self, login_id: str) -> dict[str, Any]:
-        p = self._participant_of(login_id)
-        if p is None:
-            try:
-                self.create_participant(login_id, "auto", note="self_registered", from_account=True)
-            except BadRequest as e:
-                if "割付表" in str(e):
-                    self.notify(f"{login_id}: 開始できない（割付表がない、または使い切った）")
-                    raise AccountError("現在、参加を受け付けていません。研究の担当者に連絡してください。")
-                raise
-            p = self._participant_of(login_id)
-        return {"token": p["token"], "status": self.account_status(login_id)["status"]}
+            return p
+        inv = self.store.invite(tok)
+        if inv is None:
+            return None
+        with self._create_lock:            # 同じ URL を同時に開いても参加者は 1 人
+            p = self.store.participant_by_token(tok)
+            if p is None:
+                try:
+                    self.create_participant(inv["participant_id"], "auto", note="invite", token=tok)
+                except BadRequest as e:
+                    if "割付表" in str(e):
+                        self.notify(f"{inv['participant_id']}: 開始できない（割付表がない、または使い切った）")
+                        raise NoAllocation()
+                    raise
+                p = self.store.participant_by_token(tok)
+        return p
 
     def overview(self) -> list[dict[str, Any]]:
         out = []
@@ -464,6 +508,7 @@ class App:
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
             z.writestr("manifest.json", json.dumps({
                 "exported_t": self.clock(), "rule_version": self.engine_cfg["rule_version"],
+                "app_version": app_version(), "server_runs": self.store.server_runs(),
                 "server_config": self.server_cfg, "server_config_hash": self.server_cfg_hash,
                 "prompts": {k: {"path": os.path.relpath(p.path, abspath(".")), "version": p.version}
                             for k, p in self.prompts.items()},
@@ -559,8 +604,8 @@ class Handler(BaseHTTPRequestHandler):
     app: App = None  # type: ignore[assignment]
     server_version = "aisup/1"
 
-    def log_message(self, fmt, *args):  # アクセスログは標準エラーへ（本文は出さない）
-        sys.stderr.write("%s %s\n" % (self.log_date_time_string(), fmt % args))
+    def log_message(self, fmt, *args):  # アクセスログは標準エラーへ（本文と参加トークンは出さない）
+        sys.stderr.write("%s %s\n" % (self.log_date_time_string(), redact_tokens(fmt % args)))
 
     # -------------------------------------------------------------- 共通
     def _send(self, status: int, body: bytes, ctype: str, extra: Optional[dict] = None) -> None:
@@ -595,7 +640,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _participant(self) -> ParticipantSession:
         tok = self.headers.get("X-Token", "")
-        p = self.app.store.participant_by_token(tok) if tok else None
+        p = self.app.participant_for_token(tok) if tok else None
         if p is None:
             raise PermissionError("invalid token")
         return self.app.session(p["participant_id"])
@@ -624,6 +669,9 @@ class Handler(BaseHTTPRequestHandler):
             route(self, parse_qs(url.query))
         except PermissionError as e:
             self._json(403, {"error": str(e)})
+        except NoAllocation:
+            self._json(503, {"error": "not_accepting",
+                             "message": "現在、参加を受け付けていません。研究の担当者に連絡してください。"})
         except NotSynced as e:
             self._json(409, {"error": "not_synced", "acked": e.acked})
         except OtherPage:
@@ -646,8 +694,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _static(self, path: str) -> None:
         root = WEB
-        if path in ("/", "/index.html"):
-            path = "/index.html"
+        if path in ("/", "/index.html") or (path.startswith("/s/") and path.count("/") == 2):
+            path = "/index.html"            # 参加トークン付き URL（/s/<トークン>）も学習画面。トークンは画面が読む
         elif path in ("/admin", "/admin/"):
             path = "/admin.html"
         elif path.startswith("/materials/"):   # 教材内の画像など
@@ -668,43 +716,6 @@ class Handler(BaseHTTPRequestHandler):
                          "sandbox_waiting": self.app.sandbox.waiting})
 
     # -------------------------------------------------------------- 参加者アカウント（2026-12-08）
-    def _account(self) -> str:
-        login_id = self.app.logins.resolve(self.headers.get("X-Account-Token", ""))
-        if login_id is None:
-            raise PermissionError("login required")
-        return login_id
-
-    def _account_call(self, fn) -> None:
-        try:
-            self._json(200, fn())
-        except AccountError as e:
-            self._json(400, {"error": "account", "message": str(e)})
-
-    def api_account_register(self, _q):
-        b = self._body()
-        client = self.client_address[0] if self.client_address else ""
-        self._account_call(lambda: {"account_token": self.app.register_account(
-            b.get("login_id"), b.get("password"), b.get("registration_code"), client)})
-
-    def api_account_login(self, _q):
-        b = self._body()
-        self._account_call(lambda: {"account_token": self.app.login_account(b.get("login_id"), b.get("password"))})
-
-    def api_account_me(self, _q):
-        self._json(200, self.app.account_status(self._account()))
-
-    def api_account_start(self, _q):
-        login_id = self._account()
-        self._account_call(lambda: self.app.account_start(login_id))
-
-    def api_account_logout(self, _q):
-        self.app.logins.revoke(self.headers.get("X-Account-Token", ""))
-        self._json(200, {"ok": True})
-
-    def api_account_config(self, _q):
-        """登録画面の表示用（登録を受け付けているか）。"""
-        self._json(200, {"registration_open": bool(self.app.registration_code)})
-
     # -------------------------------------------------------------- 学習者 API
     def api_state(self, _q):
         self._json(200, self._participant().state())
@@ -828,14 +839,46 @@ class Handler(BaseHTTPRequestHandler):
                                         "remaining": sum(1 for r in self.app.allocation if int(r["slot"]) not in used),
                                         "hash": self.app.allocation_hash},
                          "alerts": self.app.alerts[-20:],
-                         # 登録しただけでまだ開始していないアカウント（パスワードは返さない）
-                         "accounts_not_started": [
-                             a for a in self.app.store.accounts()
-                             if a["login_id"] not in {p["participant_id"] for p in self.app.store.participants()}],
+                         # 参加トークン：発行数と、まだ開いていない数
+                         "invites": {"issued": len(self.app.store.invites()),
+                                     "not_started": sum(1 for r in self.app.invite_rows() if not r["started"])},
+                         "app_version": app_version(),
                          "sandbox": {"running": self.app.sandbox.running, "waiting": self.app.sandbox.waiting},
                          "rule_version": self.app.engine_cfg["rule_version"],
                          "server_config_hash": self.app.server_cfg_hash,
                          "llm_provider": self.app.server_cfg["llm_provider"]})
+
+    def api_admin_invites(self, _q):
+        """参加トークン付き URL をまとめて発行する（ADMIN_TOKEN が必要）。"""
+        self._admin()
+        b = self._body()
+        rows = self.app.issue_invites(b.get("count"), str(b.get("note", "")))
+        base = self._public_base()
+        self._json(200, {"invites": [{**r, "url": f"{base}/s/{r['invite_token']}"} for r in rows]})
+
+    def api_admin_invites_csv(self, _q):
+        """発行した参加トークンの一覧（CSV）。学籍番号との対応は研究者がサーバの外で管理する。"""
+        self._admin()
+        base = self._public_base()
+        rows = [{"participant_id": r["participant_id"], "url": f"{base}/s/{r['invite_token']}", "note": r["note"],
+                 "created": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(r["created_t"])),
+                 "started": r["started"], "status": r["status"] or ""} for r in self.app.invite_rows()]
+        body = _csv_text(["participant_id", "url", "note", "created", "started", "status"], rows).encode("utf-8")
+        self._send(200, body, "text/csv; charset=utf-8",
+                   {"Content-Disposition": 'attachment; filename="invites.csv"'})
+
+    def _public_base(self) -> str:
+        """参加者に渡す URL の先頭。環境変数 PUBLIC_BASE_URL（例 https://xxx.duckdns.org）、なければ要求の Host。"""
+        base = os.environ.get("PUBLIC_BASE_URL", "").rstrip("/")
+        if base:
+            return base
+        host = self.headers.get("Host", "localhost")
+        return f"{'https' if self.headers.get('X-Forwarded-Proto') == 'https' else 'http'}://{host}"
+
+    def api_admin_system(self, _q):
+        """サーバ全体の CPU・メモリの使用率（負荷試験で記録する。Linux の /proc から読む）。"""
+        self._admin()
+        self._json(200, self.app.system_usage())
 
     def api_admin_create(self, _q):
         self._admin()
@@ -905,12 +948,6 @@ class Handler(BaseHTTPRequestHandler):
 ROUTES = {
     ("GET", "/healthz"): Handler.api_healthz,
     ("GET", "/api/state"): Handler.api_state,
-    ("GET", "/api/account/config"): Handler.api_account_config,
-    ("POST", "/api/account/register"): Handler.api_account_register,
-    ("POST", "/api/account/login"): Handler.api_account_login,
-    ("GET", "/api/account/me"): Handler.api_account_me,
-    ("POST", "/api/account/start"): Handler.api_account_start,
-    ("POST", "/api/account/logout"): Handler.api_account_logout,
     ("POST", "/api/hello"): Handler.api_hello,
     ("POST", "/api/events"): Handler.api_events,
     ("POST", "/api/consent"): Handler.api_consent,
@@ -940,6 +977,9 @@ ROUTES = {
     ("GET", "/api/admin/analysis"): Handler.api_admin_analysis,
     ("GET", "/api/admin/timeline"): Handler.api_admin_timeline,
     ("POST", "/api/admin/backup"): Handler.api_admin_backup,
+    ("POST", "/api/admin/invites"): Handler.api_admin_invites,
+    ("GET", "/api/admin/invites.csv"): Handler.api_admin_invites_csv,
+    ("GET", "/api/admin/system"): Handler.api_admin_system,
 }
 
 
@@ -966,10 +1006,7 @@ def main(argv: Optional[list[str]] = None) -> None:
     if not admin or len(admin) < 8:
         sys.exit("環境変数 ADMIN_TOKEN を設定してください（管理画面の認証。8文字以上）")
     ecfg = load_config(a.engine_config) if a.engine_config else make_config()
-    reg = os.environ.get("REGISTRATION_CODE") or None
-    if reg is not None and len(reg) < 6:
-        sys.exit("環境変数 REGISTRATION_CODE は 6 文字以上にしてください（参加登録コード）")
-    app = App(cfg, a.data, ecfg, admin_token=admin, registration_code=reg)
+    app = App(cfg, a.data, ecfg, admin_token=admin)
     if not app.sandbox.available():
         sys.exit(f"サンドボックスのイメージ {cfg['sandbox']['image']} がない。"
                  f" `docker build -t {cfg['sandbox']['image']} sandbox/` を実行してください。")
@@ -977,13 +1014,14 @@ def main(argv: Optional[list[str]] = None) -> None:
         app.judge_inputs(t)
     if not app.allocation:
         print("注意: 割付表がありません（python -m server.allocation で作成。手動割付のみ可能。"
-              "参加者は登録しても開始できません）", file=sys.stderr)
-    if not reg:
-        print("注意: 環境変数 REGISTRATION_CODE がないため、参加者の登録を受け付けません", file=sys.stderr)
+              "参加トークンの URL を開いても開始できません）", file=sys.stderr)
+    info = app.record_server_run()
     app.start_ticker()
     srv = make_server(app, a.host, a.port)
-    print(f"llm={cfg['llm_provider']} rule_version={ecfg['rule_version']} server_config={app.server_cfg_hash}")
-    print(f"参加者の入口（登録・ログイン）: http://{a.host}:{a.port}/   管理画面: http://{a.host}:{a.port}/admin")
+    v = info["app_version"]
+    print(f"commit={v['commit']} tag={v['tag'] or '-'} dirty={v['dirty']} llm={cfg['llm_provider']} "
+          f"rule_version={ecfg['rule_version']} server_config={app.server_cfg_hash}")
+    print(f"参加者の入口：管理画面で発行する参加トークン付き URL（/s/<トークン>）   管理画面: http://{a.host}:{a.port}/admin")
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

@@ -4,15 +4,11 @@
 // - 操作（実行・質問・提出など）は after_seq を付け、未適用のイベントがあればサーバが断るので、送り切ってから再試行する。
 "use strict";
 
-// 参加コード：研究者が発行した URL（?t=）か、ログインして開始したときに端末に保存したもの（login.html）
-const URL_TOKEN = new URLSearchParams(location.search).get("t") || "";
-let STORED_TOKEN = "";
-try { STORED_TOKEN = localStorage.getItem("aisup:session") || ""; } catch (_) { /* 使えない環境 */ }
-const TOKEN = URL_TOKEN || STORED_TOKEN;
-function toLogin() {
-  if (!URL_TOKEN) { try { localStorage.removeItem("aisup:session"); } catch (_) { /* 使えない環境 */ } }
-  location.replace("/login.html");
-}
+// 参加コード：研究者が発行した 1 人 1 つの URL（/s/<トークン>。2026-12-15）。手動で発行した参加者の ?t= も読む
+const PATH_TOKEN = (location.pathname.match(/^\/s\/([A-Za-z0-9_-]+)\/?$/) || [])[1] || "";
+const URL_TOKEN = PATH_TOKEN || new URLSearchParams(location.search).get("t") || "";
+const TOKEN = URL_TOKEN;
+const NO_TOKEN_MSG = "研究の担当者から届いた URL をそのまま開いてください。";
 const PAGE_ID = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2)) + "";
 const $ = (id) => document.getElementById(id);
 const el = (tag, attrs = {}, ...kids) => {

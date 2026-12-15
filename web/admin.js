@@ -16,7 +16,7 @@ async function api(path, body) {
   return r;
 }
 
-function learnerUrl(token) { return `${location.origin}/?t=${encodeURIComponent(token)}`; }
+function learnerUrl(token) { return `${location.origin}/s/${encodeURIComponent(token)}`; }
 function td(text, cls) { const e = document.createElement("td"); e.textContent = text ?? ""; if (cls) e.className = cls; return e; }
 function btn(label, fn, cls) { const b = document.createElement("button"); b.textContent = label; b.onclick = fn; if (cls) b.className = cls; return b; }
 function mmss(s) { return s == null ? "" : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }
@@ -31,14 +31,14 @@ async function refresh() {
     return;
   }
   $("login").hidden = true; $("main").hidden = false;
-  $("meta").textContent = `LLM: ${data.llm_provider} ／ 規則: ${data.rule_version} ／ サーバ設定: ${data.server_config_hash}`;
+  const v = data.app_version || {};
+  $("meta").textContent = `版: ${v.tag || "（タグなし）"} ${String(v.commit || "").slice(0, 12)}${v.dirty ? "（未コミットの変更あり）" : ""}`
+    + ` ／ LLM: ${data.llm_provider} ／ 規則: ${data.rule_version} ／ サーバ設定: ${data.server_config_hash}`;
   $("alloc").textContent = data.allocation.total
     ? `割付表: 残り ${data.allocation.remaining} / ${data.allocation.total} 枠（ハッシュ ${data.allocation.hash}）`
     : "割付表がありません。サーバで python -m server.allocation を実行して作成してください（手動割付のみ可能。参加者は登録しても開始できません）。";
-  const na = data.accounts_not_started || [];
-  $("accounts").textContent = na.length
-    ? `登録済み・未開始のアカウント（${na.length}）: ` + na.map((a) => a.login_id).join(", ")
-    : "登録済み・未開始のアカウントはありません。";
+  const inv = data.invites || { issued: 0, not_started: 0 };
+  $("invites").textContent = `発行済みの参加 URL: ${inv.issued} 件（まだ開かれていないもの ${inv.not_started} 件）`;
   $("sandbox").textContent = `実行中 ${data.sandbox.running}・待ち ${data.sandbox.waiting}`;
   const al = $("alerts"); al.textContent = "";
   for (const a of data.alerts.slice().reverse()) {
@@ -221,21 +221,34 @@ $("login-form").addEventListener("submit", (e) => {
 $("create").addEventListener("submit", async (e) => {
   e.preventDefault();
   try {
-    const r = await (await api("/api/admin/participants", { participant_id: $("c-id").value.trim(), group: $("c-group").value, note: $("c-note").value })).json();
+    const r = await (await api("/api/admin/participants", { group: $("c-group").value, note: $("c-note").value })).json();
     $("created").textContent = `${r.participant_id}（${r.group === "adaptive" ? "適応群" : "一律群"}・${r.assignment === "block_randomized" ? `割付表 ${r.slot} 番` : "手動"}）: ${learnerUrl(r.token)}`;
-    $("c-id").value = ""; $("c-note").value = "";
+    $("c-note").value = "";
   } catch (err) { toast("発行できません: " + err.message); }
   refresh();
 });
+$("invite").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const n = Number($("i-count").value);
+  try {
+    const r = await (await api("/api/admin/invites", { count: n, note: $("i-note").value })).json();
+    toast(`${r.invites.length} 件発行しました。一覧を CSV で書き出します`);
+    $("i-note").value = "";
+    downloadFile("/api/admin/invites.csv", "invites", "csv");
+  } catch (err) { toast("発行できません: " + err.message); }
+  refresh();
+});
+$("invites-csv").addEventListener("click", () => downloadFile("/api/admin/invites.csv", "invites", "csv"));
 $("backup").addEventListener("click", () => post("/api/admin/backup", {}));
-async function download(path, name) {
+async function downloadFile(path, name, ext) {
   try {
     const blob = await (await api(path)).blob();
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = `${name}_${Date.now()}.zip`; a.click();
+    a.href = URL.createObjectURL(blob); a.download = `${name}_${Date.now()}.${ext}`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   } catch (e) { toast("失敗: " + e.message); }
 }
+const download = (path, name) => downloadFile(path, name, "zip");
 $("export").addEventListener("click", () => download("/api/admin/export", "aisup_export"));
 $("analysis").addEventListener("click", () => download("/api/admin/analysis", "aisup_analysis"));
 

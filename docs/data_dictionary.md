@@ -17,12 +17,18 @@
 
 | 項目 | 型 | 意味 | 用途 |
 |---|---|---|---|
-| participant_id | str | 匿名参加者 ID（例：P001）。氏名などとの対応表はシステムの外で管理します | 全部 |
-| token | str | 参加コード。**書き出しには含めません** | — |
+| participant_id | str | 仮の参加者 ID（例：P001）。**学籍番号・氏名・メールアドレスはサーバに保存しません**。対応表は研究者がシステムの外（募集の Google フォームのスプレッドシート）で管理します（2026-12-15） | 全部 |
+| token | str | 参加コード（参加トークン付き URL のトークンと同じ値）。**書き出しには含めません** | — |
 | grp | str | 群：`adaptive`（適応支援群）または `uniform`（一律支援群） | 全部 |
-| created_t | float | 参加コードを発行した時刻 | 質 |
-| note | str | 実験者のメモ。`loadtest` は負荷試験用で、分析と集計から除きます | 質 |
+| created_t | float | 参加者ができた時刻（参加トークン付き URL では、初めて開いた時刻） | 質 |
+| note | str | `invite`（参加トークン付き URL）、実験者のメモ。`loadtest` は負荷試験用で、分析と集計から除きます | 質 |
 | slot | int? | ブロック無作為化の割付表の行番号 | 再 |
+
+**invites テーブル**（2026-12-15。追記のみ）：参加トークン付き URL（`/s/<invite_token>`）。`invite_token`（192 ビット。書き出しには含めない）、
+`participant_id`（発行時に決める仮の ID）、`created_t`（発行時刻）、`note`（発行時のメモ）。初めて開いたときに participants に行ができる。
+
+**server_runs テーブル**（2026-12-15。追記のみ）：サーバの起動ごとに 1 行。`app_version`（commit・tag・dirty・source）、`rule_version`・
+`config_hash`・`server_config_hash`・`llm_provider`・`support_generation`・`support_bank_status`。書き出しの manifest.json にも入ります。
 
 ## 2. 全イベント共通の項目
 
@@ -55,6 +61,7 @@
 | | allocation_slot / allocation_file_hash | int? / str? | 割付表の行と、割付表のハッシュ | 再 |
 | | rule_version / config_hash | str | 判定規則の版と、規則の設定のハッシュ | 再 |
 | | server_config_hash | str | サーバ設定（モデル・時間上限など）のハッシュ | 再 |
+| | app_version | object | 動いているコードの版 {commit, tag, dirty, source}（2026-12-15。論文に載せる版と一致させるため） | 再 |
 | | phases | list | フェーズの並び（id・種類・時間上限・課題） | 再 |
 | | sandbox_image / structure_analyzer | str | 実行環境のイメージと構造解析器の版 | 再 |
 | PHASE_START | phase / kind | str | フェーズ ID と種類（consent・envcheck・tasks・test・questionnaire） | RQ3, 質 |

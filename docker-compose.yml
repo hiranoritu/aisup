@@ -1,5 +1,6 @@
 # 本番構成（仕様 v1.2 §14, §15.6, §15.7）。手作業の設定を残さないため、構築はこのファイルと deploy/ のスクリプトだけで行う。
 #   必要な環境変数（deploy/.env）：DOMAIN, ACME_EMAIL, OPENAI_API_KEY, ADMIN_TOKEN, ALERT_WEBHOOK_URL（任意）
+#   参加者の登録コードはない（2026-12-15。管理画面で 1 人 1 つの参加トークン付き URL を発行する）
 #   起動： docker compose --env-file deploy/.env up -d --build
 services:
   sandbox-image:
@@ -11,13 +12,21 @@ services:
     profiles: ["build"]
 
   app:
-    build: .
+    build:
+      context: .
+      args:
+        # deploy/setup_server.sh が git のコミット・タグを入れる
+        APP_COMMIT: ${APP_COMMIT:-unknown}
+        APP_TAG: ${APP_TAG:-}
+        APP_DIRTY: ${APP_DIRTY:-}
     image: aisup-app:latest
     restart: unless-stopped
     environment:
       OPENAI_API_KEY: ${OPENAI_API_KEY}
       ADMIN_TOKEN: ${ADMIN_TOKEN}
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      # 参加者に渡す URL の先頭（管理画面で発行する /s/<トークン> の URL に使う）
+      PUBLIC_BASE_URL: https://${DOMAIN}
     volumes:
       - ./data:/app/data
       # サンドボックスのコンテナを起動するため Docker を操作する（ホストの管理者権限に近い。アプリ以外を同居させない）

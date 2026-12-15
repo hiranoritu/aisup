@@ -16,13 +16,11 @@
 			roll_size 20mb
 			roll_keep 5
 		}
-		# 参加コード（?t=…）をアクセスログに残さない
+		# 参加トークン（/s/<トークン> と ?t=…）をアクセスログに残さない（2026-12-15）
 		format filter {
 			wrap json
 			fields {
-				request>uri query {
-					delete t
-				}
+				request>uri regexp "(/s/)[A-Za-z0-9_-]+|([?&]t=)[^&]*" "${1}${2}***"
 			}
 		}
 	}
