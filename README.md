@@ -217,6 +217,14 @@ OpenAI の確認（モデル変更時も実行）：`OPENAI_API_KEY=... python -
 - サイクルを選ぶと、そのサイクルの項目を強調し、右に HS の規則と h1〜h4、RU の規則 1〜4 をこのサイクルの値で評価した表（✓・✗・？＝Unknown で決まらない。実際に使われた規則に色）、保留（Pending）の理由、Unknown の特徴量、人手確認の印、全特徴量を出す。
 - 判定は保存済みのログを今の規則の版で再生して作り、保存済みの介入判断（DECISION）と一致するかを画面上部に出す（一致しなければ件数と項目）。記録は増やさない。学習者の文字列は textContent で表示する。
 
+## 2026-12-15 の決定（支援問題の作り方 sp-2 とスキップの扱い。rule_version は変えない）
+
+- 詳細と判断の記録は `REPORT_support_bank.md`。仕様は `docs/spec_v1.5.md` §6 の【sp-2】。
+- 支援問題は LLM が自由に作らず、問題バンク（`supports/`）とルールで組み立てる（`server/support_build.py`・`server/support_rules.py`・`server/support_bank.py`）。設定 `support.support_generation`（"rule" が既定、"llm" で従来の生成）。SUPPORT_SHOWN に `support_spec_version="sp-2"`、`source`（learner_program／ai_response／fallback／bank）などを記録。
+- 問題バンクは main の4課題の**下書き**（status=draft）。研究者が確認して reviewed にする。評価実験では `support.support_bank_status="main"`（reviewed だけを使う。足りなければ起動時に警告）。一覧は `python -m server.support_catalog` で `docs/支援問題一覧.md` に書き出す。
+- スキップは表示から30秒たってから・理由を必ず選ぶ。形だけの解答に `low_engagement` の印（記録のみ）。分析用の表に `supports_summary.csv`（スキップ・形だけの解答・出どころの割合）と `self_explain_grading.csv`（自己説明の観点ごとの判定と根拠。人手の確認用）を足した。
+- テスト：sp-1 からあるテストは `tests/server_helpers.py` の make_app で従来の生成（llm）とスキップの待ち 0 秒を既定にしている。sp-2 のテストは設定を明示する。
+
 ## 2026-12-14 の決定（C の分母と最小量。rule_version v1.5-dev.4）
 
 - 詳細と、dev.3 から判定が変わるテストの一覧は `REPORT_v1.5-dev.4.md`。

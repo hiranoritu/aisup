@@ -46,6 +46,8 @@ class GenResult:
     key: dict[str, Any] = field(default_factory=dict)       # 正答・ヒント（サーバだけが持つ）
     attempts: list[Attempt] = field(default_factory=list)
     source_block: Optional[str] = None                      # 使った AI コード "response_id:block_id"
+    # sp-2（2026-12-15）：SUPPORT_SHOWN に残す作り方の記録（support_spec_version・generation・source・バンクの ID など）
+    meta: dict[str, Any] = field(default_factory=dict)
 
 
 def numbered(code: str) -> str:
@@ -114,11 +116,12 @@ class SupportGenerator:
                 attempts.append(Attempt(res, "", verification, int(elapsed * 1000)))
                 public["support_type"] = support_type
                 return GenResult(True, "", public, key, attempts,
-                                 f"{response_id}:{block_id}" if block_id is not None else None)
+                                 f"{response_id}:{block_id}" if block_id is not None else None,
+                                 {"generation": "llm", "source": "llm"})
             except GenFail as e:
                 ver = e.detail if isinstance(e.detail, dict) else ({"detail": e.detail} if e.detail else None)
                 attempts.append(Attempt(res, e.reason, ver, int((time.monotonic() - t0) * 1000)))
-        return GenResult(False, attempts[-1].reason, attempts=attempts)
+        return GenResult(False, attempts[-1].reason, attempts=attempts, meta={"generation": "llm", "source": "llm"})
 
     # 型ごとの検証。戻り値 (public, key, verification)
     def _build_decompose(self, o, opp, _code):
@@ -280,12 +283,18 @@ def grade_text_llm(llm: LLMClient, prompt: Prompt, public: dict, key: dict, answ
     try:
         obj = parse_json_text(res.text)
         crit = {int(c["index"]): int(c["met"]) for c in obj["criteria"]}
+        evidence = {int(c["index"]): str(c.get("evidence") or "") for c in obj["criteria"]}
         if set(crit) != set(range(len(rubric))) or not set(crit.values()) <= {0, 1}:
             raise ValueError("criteria mismatch")
     except (ValueError, KeyError, TypeError) as e:
         return res, {"correct": None, "error": f"grade_parse_error:{e}", "met_count": None, "rubric_n": len(rubric)}
     met = [rubric[i] for i in range(len(rubric)) if crit[i] == 1]
+    ids = key.get("rubric_ids") or [str(i) for i in range(len(rubric))]
+    # 観点ごとの判定と根拠の箇所（人手の確認用。sp-2 で追加）
+    criteria = [{"index": i, "id": ids[i], "text": rubric[i], "met": crit[i], "evidence": evidence.get(i, "")}
+                for i in range(len(rubric))]
     unmet = [rubric[i] for i in range(len(rubric)) if crit[i] == 0]
     # correct（全観点を満たした）は記録と再挑戦の判断に使い、学習者には見せない（2026-11-24 決定）
     return res, {"correct": not unmet, "met": met, "unmet": unmet, "met_count": len(met), "rubric_n": len(rubric),
+                 "criteria": criteria,
                  "feedback": str(obj.get("feedback", ""))}

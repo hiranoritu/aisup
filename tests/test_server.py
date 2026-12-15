@@ -39,7 +39,7 @@ def passive_cycle(s, q, feats, script):
     script.features[q] = feats
     r = s.submit_prompt(q)
     if s.support is not None and s.support["support_type"] != "clarify_question":
-        s.support_end(s.support["opportunity_id"], "skipped")
+        s.support_end(s.support["opportunity_id"], "skipped", skip_reason=0)
     paste_from_response(s)
     s.run_code(s.engine.doc.text, "")
     return r
@@ -346,7 +346,7 @@ def test_support_run_is_in_support_and_excluded_from_T(tmp_path):
     assert sup["support_type"] == "predict_verify"
     with pytest.raises(BadRequest):
         s.support_run(sup["opportunity_id"], PROG_A, "")      # 選択式では実行できない
-    s.support_end(sup["opportunity_id"], "skipped")
+    s.support_end(sup["opportunity_id"], "skipped", skip_reason=0)
     paste_from_response(s)
     s.run_code(s.engine.doc.text, "")
     close_cycle(s)
@@ -408,7 +408,7 @@ def test_skip_respects_setting(tmp_path):
     script.features["q3"] = F(h2=1)
     opp = s.submit_prompt("q3")["state"]["support"]["opportunity_id"]
     with pytest.raises(BadRequest):
-        s.support_end(opp, "skipped")
+        s.support_end(opp, "skipped", skip_reason=0)
 
 
 def test_force_next_phase_aborts_support_and_session_completes(tmp_path):
@@ -473,7 +473,7 @@ def test_restart_restores_state_and_replay_matches_without_llm(tmp_path):
     rep = replay(app2.store.events(s.pid), app2.engine_cfg)
     assert [d.to_dict() for d in rep.decisions] == logged
     # 復元後もそのまま続けられる
-    s2.support_end(after["support"]["opportunity_id"], "skipped")
+    s2.support_end(after["support"]["opportunity_id"], "skipped", skip_reason=0)
     assert s2.state()["support"] is None
 
 

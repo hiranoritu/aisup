@@ -19,13 +19,16 @@ import time
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
 from engine import pointer_ops
+from engine.clex import lex
 from engine.core import Engine
+from engine.document import origin_cycle, origin_kind
 from engine.events import Event
 
 from .features import extract_features
 from .render import segments
 from .response_check import check_response
 from .support import (LLM_SUPPORT_TYPES, build_clarify, grade_choice, grade_code, grade_text_llm, norm_output)
+from .support_build import SUPPORT_SPEC_VERSION, RuleContext
 from .tasks import Task
 
 if TYPE_CHECKING:
@@ -104,6 +107,8 @@ class ParticipantSession:
         self.last_compile: Optional[dict] = None
         self.last_run: Optional[dict] = None
         self.support: Optional[dict[str, Any]] = None
+        # sp-2：問題バンクから出した問題の ID（(課題, 種類) → ID の列。同じ学習者にまだ出していないものを選ぶため）
+        self.bank_shown: dict[tuple[str, str], list[str]] = {}
         self.pending: dict[str, dict[str, Any]] = {}
         self.last_decision: Optional[dict] = None
         # LLM の利用量
@@ -243,16 +248,23 @@ class ParticipantSession:
         elif typ == "RUN":
             self.last_run = p
         elif typ == "SUPPORT_SHOWN":
+            # window_t：いま表示している問題（初回・再挑戦）を見せ始めた時刻。focus：支援中のタブの非表示と復帰
             self.support = {"shown_t": ev.t, "attempts": 0, "hint_used": False, "done": False,
-                            "results": [], **p}
+                            "results": [], "window_t": ev.t, "focus": [], **p}
+            if p.get("bank_kind") and p.get("bank_item_id"):
+                self.bank_shown.setdefault((ev.task_id, p["bank_kind"]), []).append(p["bank_item_id"])
             if p.get("support_type") == "clarify_question":
                 self.pending[p["prompt_event_id"]] = {"text": p["public"]["original_text"]}
         elif typ == "SUPPORT_ANSWER" and self.support:
             self.support["attempts"] = p.get("attempt", self.support["attempts"] + 1)
             self.support["results"].append(p.get("result"))
+            self.support["window_t"] = ev.t              # 結果を見せた時点から再挑戦の問題を見ている
             self.support["done"] = bool(p.get("done"))
         elif typ == "SUPPORT_HINT" and self.support:
             self.support["hint_used"] = True
+            self.support["window_t"] = ev.t              # 再挑戦はヒントを見せた時点から
+        elif typ == "FOCUS_CHANGE" and self.support:
+            self.support["focus"].append((ev.t, bool(p.get("away"))))
         elif typ == "SUPPORT_END":
             self.support = None
 
@@ -443,7 +455,9 @@ class ParticipantSession:
                              "max_duration_s": sc["support"]["max_duration_s"],
                              "snapshot_interval_s": sc["snapshot_interval_s"],
                              "freeform_feedback": sc["support"]["freeform_feedback"],
-                             "necessity_rating": sc["support"].get("necessity_rating")},
+                             "necessity_rating": sc["support"].get("necessity_rating"),
+                             "skip_min_seconds": sc["support"]["skip_min_seconds"],
+                             "skip_reasons": sc["support"].get("skip_reasons") or []},
             }
             if ph is None or self.status != ACTIVE:
                 return st
@@ -503,6 +517,7 @@ class ParticipantSession:
                 "hint_used": s["hint_used"], "hint": key.get("hint") if s["hint_used"] else None,
                 "done": s["done"], "results": [public_result(s["public"]["kind"], r) for r in s["results"]],
                 "deadline_t": s["shown_t"] + self.app.server_cfg["support"]["max_duration_s"],
+                "skip_after_t": s["shown_t"] + float(self.app.server_cfg["support"]["skip_min_seconds"]),
                 "now_t": self.clock(), "response_id": s.get("response_id")}
 
     # ================================================================ 参加の開始・再開・管理
@@ -892,7 +907,8 @@ class ParticipantSession:
                 self.emit("SUPPORT_SHOWN", {"opportunity_id": dec["opportunity_id"],
                                             "support_type": dec["support_type"], "timing": "pre_send",
                                             "phase": task.phase, "prompt_event_id": draft.event_id,
-                                            "public": public, "key": key})
+                                            "public": public, "key": key,
+                                            "support_spec_version": SUPPORT_SPEC_VERSION, "generation": "fixed"})
                 return {"stage": "pre_send_support"}
         return self._send_to_ai(draft.event_id, text, text, dec)
 
@@ -1003,8 +1019,15 @@ class ParticipantSession:
                                       **check_response(rid, res.text, list(task.target_functions))})
         if not (dec and dec["support_type"] and dec["timing"] == "post_response"):
             return {"stage": "done"}
-        # 回答後型：AI 回答は読み取り専用で表示しつつ、支援問題を生成・検証
-        gen = a.generator.generate(dec["support_type"], dec["opportunity_id"], task, rid, res.text)
+        # 回答後型：AI 回答は読み取り専用で表示しつつ、支援問題を作る。
+        # sp-2（既定 "rule"）：問題バンクとルールで組み立てる。"llm"：従来どおり LLM が作る
+        if a.server_cfg["support"]["support_generation"] == "rule":
+            with self.lock:
+                ctx = self._rule_context(task, rid, res.text, dec.get("prev_cycle_id"))
+            gen = a.rule_builder.generate(dec["support_type"], dec["opportunity_id"], ctx)
+        else:
+            gen = a.generator.generate(dec["support_type"], dec["opportunity_id"], task, rid, res.text)
+        meta = {"support_spec_version": SUPPORT_SPEC_VERSION, **gen.meta}
         with self.lock:
             attempts = []
             for at in gen.attempts:
@@ -1015,13 +1038,30 @@ class ParticipantSession:
             if not gen.ok:
                 self.emit("SUPPORT_INFEASIBLE", {"opportunity_id": dec["opportunity_id"],
                                                  "support_type": dec["support_type"], "reason": gen.reason,
-                                                 "attempts": attempts})
+                                                 "attempts": attempts, **meta})
                 return {"stage": "done", "infeasible": gen.reason}
             self.emit("SUPPORT_SHOWN", {"opportunity_id": dec["opportunity_id"], "support_type": dec["support_type"],
                                         "timing": "post_response", "phase": task.phase, "prompt_event_id": prompt_event_id,
                                         "response_id": rid, "source_block": gen.source_block,
-                                        "public": gen.public, "key": gen.key, "generation_attempts": attempts})
+                                        "public": gen.public, "key": gen.key, "generation_attempts": attempts,
+                                        **meta})
             return {"stage": "post_response_support"}
+
+    def _rule_context(self, task: Task, rid: str, text: str, prev_cycle_id: Optional[str]) -> RuleContext:
+        """組み立ての材料。直前のサイクル（RU(n−1) を判定したサイクル）で AI 由来（貼り付け・写し）と判定された
+        文字が今もエディタにあれば、その文字を含む行（1 始まり）を渡す。"""
+        doc = self.engine.doc
+        src = doc.text
+        lines: set[int] = set()
+        if prev_cycle_id:
+            ln = 1
+            for ch, o in zip(src, doc.origins):
+                if not ch.isspace() and origin_kind(o) in ("ai", "ai_transcribed") and origin_cycle(o) == prev_cycle_id:
+                    lines.add(ln)
+                if ch == "\n":
+                    ln += 1
+        shown = {k: list(v) for (tid, k), v in self.bank_shown.items() if tid == task.task_id}
+        return RuleContext(self.pid, task, rid, text, src, lines or None, shown)
 
     # ================================================================ 支援UI
     def _require_support(self, opportunity_id: str) -> dict[str, Any]:
@@ -1050,12 +1090,21 @@ class ParticipantSession:
                 raise BadRequest("not answerable")
             kind = s["public"]["kind"]
             attempt = s["attempts"] + 1
+            # sp-2：形だけの解答の判定に使う時間（サーバの受信時刻。採点の待ち時間は含めない）
+            received_t = self.clock()
+            window_t = s.get("window_t", s["shown_t"])
+            hidden_s = _hidden_seconds(s.get("focus", []), window_t, received_t)
         a = self.app
         extra: dict[str, Any] = {}
         if kind == "choice":
             if not isinstance(answer, int):
                 raise BadRequest("answer must be choice index")
             result = grade_choice(s["key"], answer)
+            # sp-2：選んだ誤りの選択肢がどの誤解にもとづくか（説明文をフィードバックに使う）
+            mids = s["key"].get("choice_misconceptions") or []
+            if not result["correct"] and 0 <= answer < len(mids) and mids[answer]:
+                result["misconception"] = mids[answer]
+                result["misconception_feedback"] = (s["key"].get("misconception_feedback") or {}).get(mids[answer])
         elif kind == "code":
             if not isinstance(answer, str):
                 raise BadRequest("answer must be code")
@@ -1078,10 +1127,12 @@ class ParticipantSession:
         done = bool(result.get("correct")) or attempt >= max_attempts or result.get("self_assess", False)
         if done:
             result = self._final_feedback(s, result)
+        engagement = low_engagement(kind, answer, round(received_t - window_t - hidden_s, 3), hidden_s,
+                                    s["public"].get("starter_code", ""), a.server_cfg["support"]["low_engagement"])
         with self.lock:
             s = self._require_support(opportunity_id)
             self.emit("SUPPORT_ANSWER", {"opportunity_id": opportunity_id, "attempt": attempt, "answer": answer,
-                                         "result": result, "done": done, **extra})
+                                         "result": result, "done": done, **engagement, **extra})
             return {"result": public_result(kind, result), "done": done}
 
     def _final_feedback(self, s: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
@@ -1134,7 +1185,7 @@ class ParticipantSession:
             return {"ok": out.ok, "compile": out.compile, "run": run}
 
     def support_end(self, opportunity_id: str, reason: str, necessity: Any = None,
-                    rating_ms: Any = None) -> dict[str, Any]:
+                    rating_ms: Any = None, skip_reason: Any = None) -> dict[str, Any]:
         if reason not in ("completed", "skipped", "aborted", "timeout"):
             raise BadRequest("reason")
         rating_cfg = self.app.server_cfg["support"].get("necessity_rating")
@@ -1144,8 +1195,26 @@ class ParticipantSession:
                 raise BadRequest("no such support")
             if s["support_type"] == "clarify_question":
                 raise BadRequest("use clarify_submit")
-            if reason == "skipped" and not self.app.server_cfg["support"]["allow_skip"]:
+            sc = self.app.server_cfg["support"]
+            skip_extra: dict[str, Any] = {}
+            if reason == "skipped" and not sc["allow_skip"]:
                 raise BadRequest("skip not allowed")
+            if reason == "skipped":
+                # sp-2：支援を表示してから skip_min_seconds たつまでスキップを受け付けない（サーバの記録時刻で判定）
+                elapsed = self.clock() - s["shown_t"]
+                if float(sc["skip_min_seconds"]) > 0 and elapsed < float(sc["skip_min_seconds"]):
+                    self.emit("SUPPORT_SKIP_REJECTED", {"opportunity_id": opportunity_id,
+                                                        "support_type": s["support_type"],
+                                                        "reason": "skip_rejected_early",
+                                                        "elapsed_s": round(elapsed, 3),
+                                                        "required_s": sc["skip_min_seconds"]})
+                    raise BadRequest("skip_rejected_early")
+                reasons = sc.get("skip_reasons") or []
+                if reasons:
+                    if not isinstance(skip_reason, int) or isinstance(skip_reason, bool) or \
+                            not 0 <= skip_reason < len(reasons):
+                        raise BadRequest("skip_reason required")
+                    skip_extra = {"skip_reason": reasons[skip_reason], "skip_reason_index": skip_reason}
             if reason == "completed" and not s["done"]:
                 raise BadRequest("not completed")
             if reason == "completed" and rating_cfg:
@@ -1158,8 +1227,68 @@ class ParticipantSession:
                                              "scale_max": len(choices), "rating_ms": _int_or_none(rating_ms),
                                              "question_version": hashlib.sha256(json.dumps(
                                                  rating_cfg, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:12]})
-            self.emit("SUPPORT_END", {"opportunity_id": opportunity_id, "reason": reason})
+            self.emit("SUPPORT_END", {"opportunity_id": opportunity_id, "reason": reason, **skip_extra})
             return {"state": self.state()}
+
+    def support_skip_dialog(self, opportunity_id: str, action: str) -> dict[str, Any]:
+        """スキップの理由を選ぶ画面を開いた（open）・支援に戻った（back）の記録。"""
+        if action not in ("open", "back"):
+            raise BadRequest("action")
+        with self.lock:
+            s = self._require_support(opportunity_id)
+            if s["support_type"] == "clarify_question":
+                raise BadRequest("use clarify_submit")
+            self.emit("SUPPORT_SKIP_DIALOG", {"opportunity_id": opportunity_id, "action": action,
+                                              "elapsed_s": round(self.clock() - s["shown_t"], 3)})
+            return {"state": self.state()}
+
+
+def _hidden_seconds(focus: list[tuple[float, bool]], t0: float, t1: float) -> float:
+    """[t0, t1] のうちタブが非表示（フォーカスを失っていた）だった秒数。"""
+    total, since = 0.0, None
+    for t, away in focus:
+        if away and since is None:
+            since = t
+        elif not away and since is not None:
+            total += max(0.0, min(t, t1) - max(since, t0))
+            since = None
+    if since is not None:
+        total += max(0.0, t1 - max(since, t0))
+    return round(total, 3)
+
+
+def _changed_tokens(a: str, b: str) -> int:
+    import difflib
+    av = [t.value for t in lex(a).tokens if t.kind != "comment"]
+    bv = [t.value for t in lex(b).tokens if t.kind != "comment"]
+    sm = difflib.SequenceMatcher(None, av, bv, autojunk=False)
+    return sum(max(i2 - i1, j2 - j1) for tag, i1, i2, j1, j2 in sm.get_opcodes() if tag != "equal")
+
+
+def low_engagement(kind: str, answer: Any, response_s: float, hidden_s: float, starter: str,
+                   cfg: dict[str, Any]) -> dict[str, Any]:
+    """形だけの解答の印（sp-2。記録だけで、判定や支援の選択には使わない）。
+    response_s は問題（再挑戦ではヒント・結果）を表示してから解答を受けるまでの秒数から、タブの非表示の秒数を引いた値。"""
+    conds: list[str] = []
+    out: dict[str, Any] = {"response_s": response_s, "hidden_s": hidden_s}
+    if kind == "choice":
+        if response_s < float(cfg["choice_min_s"]):
+            conds.append("choice_fast")
+    elif kind == "text":
+        chars = len(str(answer).strip())
+        out["answer_chars"] = chars
+        if chars < int(cfg["text_min_chars"]):
+            conds.append("text_short")
+        if response_s < float(cfg["text_min_s"]):
+            conds.append("text_fast")
+    elif kind == "code":
+        ch = _changed_tokens(starter, str(answer))
+        out["changed_tokens"] = ch
+        if ch < int(cfg["code_min_changed_tokens"]):
+            conds.append("code_few_changes")
+    out["low_engagement"] = 1 if conds else 0
+    out["low_engagement_conditions"] = conds
+    return out
 
 
 def _int_or_none(v: Any) -> Optional[int]:

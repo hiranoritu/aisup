@@ -75,13 +75,26 @@ class Script:
 def make_app(tmp_path, script: Script, sandbox=None, server_overrides: Optional[dict] = None,
              clock=None, engine_cfg: Optional[dict] = None) -> App:
     # 実験の流れはテスト用に固定する（本番の phases を変えてもテストが壊れないように）
-    base = {"llm_provider": "fake", "phases": TEST_PHASES, "allocation_file": None}
-    cfg = make_server_config({**base, **(server_overrides or {})})
+    # 支援問題は、sp-1 からあるテストでは従来どおり LLM（台本）で作り、スキップの待ち時間を 0 にする。
+    # sp-2（問題バンク・ルールでの組み立て・30 秒のスキップ）のテストは server_overrides で明示する
+    base = {"llm_provider": "fake", "phases": TEST_PHASES, "allocation_file": None,
+            "support": {"support_generation": "llm", "skip_min_seconds": 0}}
+    cfg = make_server_config(base)
+    if server_overrides:
+        _deep_merge(cfg, server_overrides)
     kw = {} if clock is None else {"clock": clock}
     app = App(cfg, str(tmp_path), engine_cfg=engine_cfg, llm=FuncLLM(script, "scripted"),
               sandbox=sandbox or FakeSandbox(), admin_token="admintoken", **kw)
     app.background = lambda fn: fn()      # 裏の処理（比較用の特徴抽出）をテストでは同期で行う
     return app
+
+
+def _deep_merge(base: dict, upd: dict) -> None:
+    for k, v in upd.items():
+        if isinstance(v, dict) and isinstance(base.get(k), dict):
+            _deep_merge(base[k], v)
+        else:
+            base[k] = v
 
 
 class Clock:

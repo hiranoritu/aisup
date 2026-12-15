@@ -56,6 +56,9 @@ EVENT_TYPES = frozenset({
     # 2026-12-13 参加者の一時停止（停止中はフェーズの時間上限を減らさない）
     "PAUSE_START",              # {phase, remaining_s, pause_used_s, pause_left_s}
     "PAUSE_END",                # {phase, paused_s, by: participant|limit|phase_end|stopped|expired}
+    # 2026-12-15 支援のスキップ（sp-2）
+    "SUPPORT_SKIP_REJECTED",    # {opportunity_id, support_type, reason: skip_rejected_early, elapsed_s, required_s}
+    "SUPPORT_SKIP_DIALOG",      # {opportunity_id, action: open|back, elapsed_s}  スキップの理由を選ぶ画面
 })
 
 

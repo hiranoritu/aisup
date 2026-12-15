@@ -201,7 +201,7 @@ def test_necessity_rating_not_asked_on_skip(tmp_path):
     passive_cycle(s, "q2", F(h2=1), script)
     script.features["q3"] = F(h2=1)
     opp = s.submit_prompt("q3")["state"]["support"]["opportunity_id"]
-    s.support_end(opp, "skipped")
+    s.support_end(opp, "skipped", skip_reason=0)
     assert events_of(app, s, "SUPPORT_RATING") == []
     assert events_of(app, s, "SUPPORT_END")[-1].payload["reason"] == "skipped"
 

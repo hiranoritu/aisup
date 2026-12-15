@@ -19,7 +19,7 @@ from engine.core import Engine, replay
 from engine.events import Event
 from engine.export import _CYCLE_COLS, _DECISION_COLS, DECISION_REASONS
 
-TABLES = ("participants", "cycles", "opportunities", "supports", "tests", "responses")
+TABLES = ("participants", "cycles", "opportunities", "supports", "tests", "responses", "self_explain_grading")
 
 
 def _cell(v: Any) -> Any:
@@ -265,6 +265,10 @@ SUPPORT_COLS = [
     "decision_t", "shown_t", "end_t", "end_reason", "end_by", "decision_to_shown_s", "duration_s", "rating_s",
     "duration_excl_rating_s", "answers", "retried", "hint_used", "skipped", "support_runs", "correct",
     "met_count", "rubric_n", "send_mode", "rating", "rating_label", "generation_attempts", "generation_ms",
+    # sp-2（2026-12-15）：作り方・スキップ・形だけの解答
+    "support_spec_version", "generation", "source", "bank_item_id", "bank_status", "repeat_shown", "input",
+    "lines", "line_reason", "distractor_misconceptions", "skip_reason", "skip_rejected_early", "skip_dialog_opened",
+    "skip_dialog_back", "low_engagement_answers", "low_engagement", "low_engagement_conditions", "first_response_s",
 ]
 
 
@@ -282,6 +286,14 @@ def support_rows(pid: str, group: str, evs: list[Event]) -> list[dict[str, Any]]
                          "end_t": None, "end_reason": None, "end_by": None, "answers": 0, "hint_used": False,
                          "support_runs": 0, "correct": None, "met_count": None, "rubric_n": None, "send_mode": None,
                          "rating": None, "rating_label": None, "rating_ms": None,
+                         "support_spec_version": p.get("support_spec_version"), "generation": p.get("generation"),
+                         "source": p.get("source"), "bank_item_id": p.get("bank_item_id"),
+                         "bank_status": p.get("bank_status"), "repeat_shown": p.get("repeat_shown"),
+                         "input": p.get("input"), "lines": p.get("lines"), "line_reason": p.get("line_reason"),
+                         "distractor_misconceptions": [d.get("misconception") for d in
+                                                       p.get("distractor_misconceptions") or []] or None,
+                         "skip_reason": None, "skip_rejected_early": 0, "skip_dialog_opened": 0, "skip_dialog_back": 0,
+                         "low_engagement_answers": 0, "low_engagement_conditions": [], "first_response_s": None,
                          "generation_attempts": len(gens),
                          "generation_ms": sum(int(g.get("elapsed_ms") or 0) for g in gens) if gens else None}
             continue
@@ -291,26 +303,114 @@ def support_rows(pid: str, group: str, evs: list[Event]) -> list[dict[str, Any]]
         if e.type == "SUPPORT_ANSWER":
             if p.get("self_assessment") is None:
                 r["answers"] += 1
+                if r["first_response_s"] is None:
+                    r["first_response_s"] = p.get("response_s")
+                if p.get("low_engagement"):
+                    r["low_engagement_answers"] += 1
+                    r["low_engagement_conditions"] += [c for c in p.get("low_engagement_conditions") or []
+                                                       if c not in r["low_engagement_conditions"]]
             res = p.get("result") or {}
             for k in ("correct", "met_count", "rubric_n"):
                 if k in res:
                     r[k] = res[k]
         elif e.type == "SUPPORT_HINT":
             r["hint_used"] = True
+        elif e.type == "SUPPORT_SKIP_REJECTED":
+            r["skip_rejected_early"] += 1
+        elif e.type == "SUPPORT_SKIP_DIALOG":
+            r["skip_dialog_opened" if p.get("action") == "open" else "skip_dialog_back"] += 1
         elif e.type == "SUPPORT_RUN":
             r["support_runs"] += 1
         elif e.type == "SUPPORT_RATING":
             r.update({"rating": p.get("rating"), "rating_label": p.get("rating_label"), "rating_ms": p.get("rating_ms")})
         elif e.type == "SUPPORT_END" and r["end_t"] is None:
-            r.update({"end_t": e.t, "end_reason": p.get("reason"), "end_by": p.get("by"), "send_mode": p.get("send_mode")})
+            r.update({"end_t": e.t, "end_reason": p.get("reason"), "end_by": p.get("by"), "send_mode": p.get("send_mode"),
+                      "skip_reason": p.get("skip_reason")})
     out = []
     for r in rows.values():
         dur = _secs(r["shown_t"], r["end_t"])
         rating_s = None if r["rating_ms"] is None else round(r["rating_ms"] / 1000, 3)
         r.update({"decision_to_shown_s": _secs(r["decision_t"], r["shown_t"]), "duration_s": dur, "rating_s": rating_s,
                   "duration_excl_rating_s": None if dur is None else round(max(0.0, dur - (rating_s or 0.0)), 3),
-                  "retried": r["answers"] >= 2, "skipped": r["end_reason"] == "skipped"})
+                  "retried": r["answers"] >= 2, "skipped": r["end_reason"] == "skipped",
+                  "low_engagement": (1 if r["low_engagement_answers"] else 0) if r["answers"] else None,
+                  "low_engagement_conditions": r["low_engagement_conditions"] or None})
         out.append({k: r.get(k) for k in SUPPORT_COLS})
+    return out
+
+
+SUPPORT_SUMMARY_SOURCES = ("learner_program", "ai_response", "fallback", "bank", "llm")
+SUPPORT_SUMMARY_COLS = [
+    "participant_id", "group", "support_type", "shown", "skipped", "skip_rate", "skip_reason_counts",
+    "skip_rejected_early", "answers", "low_engagement_answers", "low_engagement_rate", "repeat_shown",
+] + [f"source_{s}" for s in SUPPORT_SUMMARY_SOURCES] + [f"source_{s}_ratio" for s in SUPPORT_SUMMARY_SOURCES]
+
+
+def summarize_supports(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """sp-2：参加者ごと・群ごと（participant_id="ALL"）・支援の種類ごとの、スキップの割合と理由の内訳、
+    30 秒前のスキップの拒否の件数、形だけの解答の割合、問題の出どころ（source）の割合。質問の具体化は除く。"""
+    agg: dict[tuple, dict[str, Any]] = {}
+    for r in rows:
+        if r.get("support_type") == "clarify_question":
+            continue
+        for pid in (r["participant_id"], "ALL"):
+            k = (pid, r["group"], r["support_type"])
+            a = agg.setdefault(k, {"shown": 0, "skipped": 0, "reasons": {}, "rejected": 0, "answers": 0, "low": 0,
+                                   "repeat": 0, "src": {s: 0 for s in SUPPORT_SUMMARY_SOURCES}})
+            a["shown"] += 1
+            if r.get("skipped"):
+                a["skipped"] += 1
+                if r.get("skip_reason"):
+                    a["reasons"][r["skip_reason"]] = a["reasons"].get(r["skip_reason"], 0) + 1
+            a["rejected"] += int(r.get("skip_rejected_early") or 0)
+            a["answers"] += int(r.get("answers") or 0)
+            a["low"] += int(r.get("low_engagement_answers") or 0)
+            a["repeat"] += int(r.get("repeat_shown") or 0)
+            if r.get("source") in a["src"]:
+                a["src"][r["source"]] += 1
+    out = []
+    for (pid, grp, st), a in sorted(agg.items(), key=lambda kv: (kv[0][0] == "ALL", str(kv[0]))):
+        row = {"participant_id": pid, "group": grp, "support_type": st, "shown": a["shown"], "skipped": a["skipped"],
+               "skip_rate": round(a["skipped"] / a["shown"], 3), "skip_reason_counts": _cell(a["reasons"]) if a["reasons"] else None,
+               "skip_rejected_early": a["rejected"], "answers": a["answers"], "low_engagement_answers": a["low"],
+               "low_engagement_rate": round(a["low"] / a["answers"], 3) if a["answers"] else None,
+               "repeat_shown": a["repeat"]}
+        for s in SUPPORT_SUMMARY_SOURCES:
+            row[f"source_{s}"] = a["src"][s]
+            row[f"source_{s}_ratio"] = round(a["src"][s] / a["shown"], 3)
+        out.append(row)
+    return out
+
+
+# ======================================================================== 自己説明の採点の確認用
+SELF_EXPLAIN_GRADING_COLS = [
+    "participant_id", "group", "opportunity_id", "task_id", "attempt", "source", "line_reason", "lines",
+    "highlighted_code", "answer", "rubric_id", "criterion", "met", "evidence", "feedback", "llm_call_id",
+    "human_met", "human_note",
+]
+
+
+def self_explain_grading_rows(pid: str, group: str, evs: list[Event]) -> list[dict[str, Any]]:
+    """sp-2：自己説明の解答ごと・観点ごとの LLM の判定と根拠の箇所（人手の確認用。human_met・human_note は空欄）。"""
+    shown: dict[str, dict[str, Any]] = {}
+    out = []
+    for e in evs:
+        p = e.payload
+        if e.type == "SUPPORT_SHOWN" and p.get("support_type") == "self_explain":
+            shown[p.get("opportunity_id")] = {**p, "task_id": e.task_id}
+        elif e.type == "SUPPORT_ANSWER" and p.get("opportunity_id") in shown and p.get("self_assessment") is None:
+            s = shown[p["opportunity_id"]]
+            res = p.get("result") or {}
+            code = (s.get("public") or {}).get("code", "").splitlines()
+            lines = (s.get("public") or {}).get("highlight_lines") or []
+            hl = "\n".join(code[i - 1] for i in lines if 1 <= i <= len(code))
+            for c in res.get("criteria") or [{"index": None, "id": None, "text": None, "met": None, "evidence": None}]:
+                out.append({"participant_id": pid, "group": group, "opportunity_id": p["opportunity_id"],
+                            "task_id": s["task_id"], "attempt": p.get("attempt"), "source": s.get("source"),
+                            "line_reason": s.get("line_reason"), "lines": lines, "highlighted_code": hl,
+                            "answer": p.get("answer"), "rubric_id": c.get("id"), "criterion": c.get("text"),
+                            "met": c.get("met"), "evidence": c.get("evidence"), "feedback": res.get("feedback"),
+                            "llm_call_id": p.get("llm_call_id"), "human_met": None, "human_note": None})
     return out
 
 
@@ -427,6 +527,7 @@ def build_tables(participants: list[dict[str, Any]], events_of: Callable[[str], 
         rows["supports"].extend(support_rows(pid, group, evs))
         rows["tests"].extend(test_rows(pid, group, evs, instruments, phase_instrument))
         rows["responses"].extend(response_rows(pid, group, eng, evs))
+        rows["self_explain_grading"].extend(self_explain_grading_rows(pid, group, evs))
     cols = {
         "participants": _union_cols(rows["participants"]),
         "cycles": ["participant_id", "group"] + _CYCLE_COLS,
@@ -434,6 +535,7 @@ def build_tables(participants: list[dict[str, Any]], events_of: Callable[[str], 
         "supports": SUPPORT_COLS,
         "tests": TEST_COLS,
         "responses": RESPONSE_COLS,
+        "self_explain_grading": SELF_EXPLAIN_GRADING_COLS,
     }
     return {k: (cols[k], [{c: _cell(r.get(c)) for c in cols[k]} for r in rows[k]]) for k in TABLES}
 

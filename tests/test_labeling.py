@@ -20,7 +20,7 @@ def _run_participant(app, script, group, tag):
         r = s.submit_prompt(q)
         if (r.get("state") or {}).get("support"):          # 支援が出たら閉じる（打ち切りの確認用）
             sup = r["state"]["support"]
-            s.support_end(sup["opportunity_id"], "skipped")
+            s.support_end(sup["opportunity_id"], "skipped", skip_reason=0)
             if sup["support_type"] == "clarify_question":
                 s.clarify_submit(sup["opportunity_id"], None, "", "skipped")
         base = s.next_seq

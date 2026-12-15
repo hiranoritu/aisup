@@ -39,7 +39,7 @@ def run_participant(app, script, group, bg, pre, post, rate=True):
         else:
             s.support_end(sup["opportunity_id"], "completed", 0)
     elif sup is not None:
-        s.support_end(sup["opportunity_id"], "skipped")
+        s.support_end(sup["opportunity_id"], "skipped", skip_reason=0)
     passive_cycle(s, "q3", F(h2=1), script)
     s.force_next_phase()                                   # 主課題 → 後続課題
     s.force_next_phase()                                   # 後続課題 → 事後テスト

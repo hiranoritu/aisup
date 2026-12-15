@@ -34,7 +34,7 @@ from engine.events import dump_jsonl
 from engine.export import export
 
 from .accounts import AccountError, LoginSessions, hash_password, validate_new_account, verify_password
-from .analysis import build_tables, summarize_responses
+from .analysis import SUPPORT_SUMMARY_COLS, build_tables, summarize_responses, summarize_supports
 from .timeline import build_timeline
 from .fake_llm import make_fake_llm
 from .llm import LLMClient, OpenAIClient
@@ -44,6 +44,8 @@ from .session import BadRequest, Busy, NotSynced, OtherPage, ParticipantSession
 from .settings import abspath, load_server_config, server_config_hash, validate_server_config
 from .store import EventStore
 from .support import LLM_SUPPORT_TYPES, SupportGenerator
+from .support_bank import load_bank
+from .support_build import RuleSupportBuilder
 from .tasks import load_tasks, task_ids_from_phases
 
 WEB = abspath("web")
@@ -137,6 +139,19 @@ class App:
         self.llm = llm
         self.sandbox = sandbox or DockerSandbox(SandboxConfig(**server_cfg["sandbox"]))
         self.generator = SupportGenerator(self.llm, self.prompts, self.sandbox, server_cfg)
+        # sp-2：問題バンク（支援を出す main の課題だけ）。形式の誤りは起動時に例外。足りない問題は警告
+        sc = server_cfg["support"]
+        self.bank = None
+        self.bank_warnings: list[str] = []
+        self.rule_builder = None
+        if sc["support_generation"] == "rule":
+            self.bank = load_bank(abspath(sc["supports_dir"]), [t.task_id for t in self.tasks if t.phase == "main"],
+                                  sc["support_bank_status"])
+            self.bank_warnings = list(self.bank.warnings)
+            if sc["support_bank_status"] == "main":
+                for w in self.bank_warnings:
+                    print(f"警告：支援問題バンク：{w}", file=sys.stderr)
+            self.rule_builder = RuleSupportBuilder(self.sandbox, server_cfg, self.bank)
         self.admin_token = admin_token
         # 参加者の自己登録（2026-12-08）。参加登録コードがなければ登録を受け付けない
         self.registration_code = registration_code or None
@@ -427,6 +442,9 @@ class App:
         summ = summarize_responses(tables["responses"][1])
         z.writestr("analysis/responses_summary.csv",
                    _csv_text(["hs_now", "followup", "responses", "full_program", "full_program_ratio"], summ))
+        # sp-2（2026-12-15）：支援の種類ごとのスキップ・形だけの解答・問題の出どころ（参加者ごとと群ごと）
+        z.writestr("analysis/supports_summary.csv",
+                   _csv_text(SUPPORT_SUMMARY_COLS, summarize_supports(tables["supports"][1])))
         z.writestr("analysis/README.txt",
                    "分析用の表。1 行の単位と列の意味は docs/data_dictionary.md の「分析用の表」。\n"
                    f"rule_version={self.engine_cfg['rule_version']}  判定はログの再生で作成。負荷試験の参加者（note=loadtest）は除く。\n")
@@ -789,7 +807,11 @@ class Handler(BaseHTTPRequestHandler):
     def api_support_end(self, _q):
         b = self._body()
         self._json(200, self._synced(b).support_end(str(b.get("opportunity_id", "")), str(b.get("reason", "")),
-                                                    b.get("necessity"), b.get("rating_ms")))
+                                                    b.get("necessity"), b.get("rating_ms"), b.get("skip_reason")))
+
+    def api_support_skip_dialog(self, _q):
+        b = self._body()
+        self._json(200, self._synced(b).support_skip_dialog(str(b.get("opportunity_id", "")), str(b.get("action", ""))))
 
     # -------------------------------------------------------------- 管理 API
     def api_admin_overview(self, _q):
@@ -904,6 +926,7 @@ ROUTES = {
     ("POST", "/api/support/hint"): Handler.api_support_hint,
     ("POST", "/api/support/run"): Handler.api_support_run,
     ("POST", "/api/support/end"): Handler.api_support_end,
+    ("POST", "/api/support/skip_dialog"): Handler.api_support_skip_dialog,
     ("GET", "/api/admin/overview"): Handler.api_admin_overview,
     ("POST", "/api/admin/participants"): Handler.api_admin_create,
     ("POST", "/api/admin/stop"): Handler.api_admin_stop,

@@ -8,6 +8,7 @@ let prevText = "";          // 直前に送った編集後のエディタ内容
 let pendingSel = null;      // beforeinput 時点の選択範囲
 let pendingPaste = null;    // paste イベントのクリップボード文字列
 let timerHandle = null;
+const drafts = {};          // 支援の記述式の書きかけ（スキップの理由の画面から戻ったときに消さない）
 
 // ------------------------------------------------------------------ 状態の反映
 async function load() {
@@ -366,6 +367,7 @@ function renderSupport() {
   if (!sp) { ov.hidden = true; ov.dataset.key = ""; return; }
   ov.hidden = false;
   startTimer(sp);
+  if (ov.dataset.key === "skip:" + sp.opportunity_id) return;   // スキップの理由を選んでいる途中
   // 同じ状態なら作り直さない（入力途中の文字を消さない）
   const key = `${sp.opportunity_id}:${sp.attempts}:${sp.hint_used}:${sp.done}`;
   if (ov.dataset.key === key) return;
@@ -387,7 +389,11 @@ function renderSupport() {
   if (sp.hint) body.append(el("div", { class: "hint", text: "ヒント: " + sp.hint }));
   if (!sp.done) {
     if (sp.attempts >= 1 && !sp.hint_used) act.prepend(el("button", { type: "button", text: "ヒントを見る", onclick: () => hint(sp) }));
-    if (S.settings.allow_skip) act.prepend(el("button", { type: "button", text: "スキップ", onclick: () => endSupport(sp, "skipped") }));
+    if (S.settings.allow_skip) {
+      const wait = sp.skip_after_t != null ? Math.ceil(sp.skip_after_t - sp.now_t) : 0;
+      act.prepend(el("button", { id: "ov-skip", type: "button", disabled: wait > 0,
+        text: wait > 0 ? `スキップ（あと ${wait} 秒）` : "スキップ", onclick: () => renderSkipReasons(sp) }));
+    }
   } else if (!(last && last.self_assess)) {
     const rating = S.settings.necessity_rating;
     if (rating) act.append(el("button", { class: "primary", type: "button", text: "次へ", onclick: () => renderRating(sp, rating) }));
@@ -416,10 +422,50 @@ function renderRating(sp, rating) {
   } }));
 }
 
+// sp-2（2026-12-15）：スキップは理由を 1 つ選んでから。「戻る」で支援に戻れる（どちらの操作も記録する）
+function renderSkipReasons(sp) {
+  action("/api/support/skip_dialog", { opportunity_id: sp.opportunity_id, action: "open" }).catch(() => {});
+  const body = $("ov-body"), act = $("ov-actions");
+  $("overlay").dataset.key = "skip:" + sp.opportunity_id;   // 状態の更新で支援の画面に戻さない
+  body.textContent = "";
+  act.textContent = "";
+  body.append(el("div", { class: "q", text: "スキップする理由を 1 つ選んでください。" }));
+  const name = "sk-" + sp.opportunity_id;
+  const box = el("div", { class: "choices", role: "radiogroup" });
+  (S.settings.skip_reasons || []).forEach((c, i) => {
+    box.append(el("label", { class: "choice" }, el("input", { type: "radio", name, value: String(i) }), el("span", { text: c })));
+  });
+  body.append(box);
+  act.append(el("button", { type: "button", text: "戻る", onclick: () => {
+    action("/api/support/skip_dialog", { opportunity_id: sp.opportunity_id, action: "back" }).catch(() => {});
+    $("overlay").dataset.key = "";
+    renderSupport();
+  } }));
+  act.append(el("button", { class: "primary", type: "button", text: "スキップする", onclick: async () => {
+    const v = box.querySelector("input:checked");
+    if (!v) return toast("理由を 1 つ選んでください");
+    clearInterval(timerHandle);
+    try {
+      S = (await action("/api/support/end", { opportunity_id: sp.opportunity_id, reason: "skipped", skip_reason: Number(v.value) })).state;
+    } catch (e) {
+      if (String(e.message).includes("skip_rejected_early")) toast("まだスキップできません。もう少し問題を読んでください。");
+    }
+    $("overlay").dataset.key = "";
+    await load();
+  } }));
+}
+
 function startTimer(sp) {
   const offset = Date.now() / 1000 - sp.now_t;   // サーバ時刻との差
   const tick = () => {
-    const left = Math.max(0, Math.round(sp.deadline_t - (Date.now() / 1000 - offset)));
+    const now = Date.now() / 1000 - offset;
+    const skip = $("ov-skip");
+    if (skip && sp.skip_after_t != null) {
+      const wait = Math.ceil(sp.skip_after_t - now);
+      skip.disabled = wait > 0;
+      skip.textContent = wait > 0 ? `スキップ（あと ${wait} 秒）` : "スキップ";
+    }
+    const left = Math.max(0, Math.round(sp.deadline_t - now));
     $("ov-timer").textContent = `残り ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
     if (left <= 0) {
       clearInterval(timerHandle);
@@ -460,6 +506,7 @@ function renderChoice(sp, body, act, last) {
   if (last) {
     body.append(verdict(last));
     if (sp.done && last.actual_output != null) body.append(el("div", { class: "note", text: "実際の実行結果:" }), el("pre", { class: "src", text: last.actual_output }));
+    if (last.misconception_feedback) body.append(el("div", { class: "hint", text: last.misconception_feedback }));
     if (sp.done && last.explanation) body.append(el("div", { text: last.explanation }));
     if (!sp.done) body.append(el("div", { class: "note", text: "もう一度選べます（再挑戦は1回）。" }));
   }
@@ -472,6 +519,9 @@ function renderChoice(sp, body, act, last) {
 
 function renderText(sp, body, act, last) {
   const ta = el("textarea", { rows: 4, placeholder: "自分の言葉で説明してください", disabled: sp.done });
+  const dk = sp.opportunity_id + ":" + sp.attempts;
+  ta.value = drafts[dk] || "";
+  ta.addEventListener("input", () => (drafts[dk] = ta.value));
   guardPaste(ta, "support_text");          // 記述式の回答欄（2026-11-24 決定）
   body.append(ta);
   if (last) {

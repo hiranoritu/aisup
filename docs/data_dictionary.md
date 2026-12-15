@@ -213,15 +213,30 @@
 | | key | object | 正解・模範解答・ヒント・採点の観点（学習者には見せません） | 再 |
 | | generation_attempts[] | list | 生成の試行ごとの {elapsed_ms, llm_call_id, reason, verification}。生成の所要時間と、作り直した理由 | 費 |
 | | source_block | str | 問題の題材にした回答のコード | 再 |
+| | support_spec_version | str | 支援問題の仕様の版（sp-2：2026-12-15 から） | 再 |
+| | generation | str | 問題の作り方：rule（問題バンクとルール）／llm（LLM が作る。従来）／fixed（質問の具体化） | 再 |
+| | source | str? | 問題の出どころ：learner_program（学習者のプログラム）／ai_response（今回の AI の回答）／fallback（予備問題）／bank（問題の分解・自力応用）／llm | RQ3, 再 |
+| | bank_kind / bank_item_id / bank_status | str? | 問題バンクから出した問題の種類・ID・status（draft／reviewed）。組み立てた問題では空 | 再 |
+| | repeat_shown | int? | 予備問題・バンクの問題を一巡して同じ問題をもう一度出したら 1 | RQ3 |
+| | input | str? | 動作予測に使った入力 | 再 |
+| | distractor_misconceptions[] | list? | 誤りの選択肢ごとの {choice_index, misconception（誤解の ID）, transform（変換規則。予備問題では空）} | RQ3, 再 |
+| | verification / construction_tried[] | object / list | 組み立ての検査の結果（変換規則ごとの結果）と、組み立てを試して使えなかった出どころと理由 | 再 |
+| | lines / line_reason / rubric_ids | list / str / list | 自己説明で説明させた行、選んだ理由（deref_assign・ptr_param_def・ptr_call・loop_index）、採点の観点の ID | RQ3, 再 |
 | SUPPORT_INFEASIBLE | opportunity_id / support_type | str | 支援を出せなかった機会と種類 | RQ3, 費 |
 | | reason | str | 出せなかった理由（生成の失敗・検証の不合格・時間切れなど） | RQ3, 費 |
 | | attempts[] | list | 生成の試行ごとの所要ミリ秒と理由 | 費 |
+| | support_spec_version / generation / source / construction_tried | — | SUPPORT_SHOWN と同じ（sp-2）。no_bank_item・no_fallback_item はバンクに使える問題がない | 再 |
 | SUPPORT_ANSWER | opportunity_id / attempt | str / int | 機会と、何回目の回答か（2 以上は再挑戦） | RQ3 |
 | | answer | any | 学習者の回答（選択肢の番号、記述、P-A では {choice, sentence, mode}） | RQ3 |
 | | result | object? | 採点結果（correct、記述式の観点の met・unmet、コードのテスト結果など） | RQ3 |
 | | self_assessment | list? | 自己評価式の支援での 0/1 の自己評価 | RQ3 |
 | | done | bool | この回答で支援が終わるか | RQ3 |
 | | llm_call_id | str? | 記述式の採点に使った LLM_CALL | 費 |
+| | result.criteria[] | list? | 記述式の観点ごとの {index, id, text, met, evidence（根拠として回答から抜き出した語句）}（sp-2） | RQ3, 質 |
+| | result.misconception / result.misconception_feedback | str? | 選んだ誤りの選択肢の誤解の ID と、見せた説明文（sp-2） | RQ3 |
+| | response_s / hidden_s | float | 問題（再挑戦ではヒント、ヒントを見ていなければ前の結果）を表示してから解答を受けるまでの秒数（サーバの受信時刻。タブの非表示の秒数 hidden_s を引いた値） | RQ3, 質 |
+| | low_engagement / low_engagement_conditions | int / list | 形だけの解答の印（1／0）と当たった条件：choice_fast（選択式 8 秒未満）、text_short（記述 10 文字未満）、text_fast（記述 15 秒未満）、code_few_changes（初期コードからの変更 5 トークン未満）。判定や支援の選択には使いません（sp-2） | RQ3, 質 |
+| | answer_chars / changed_tokens | int? | 記述の文字数、コードの初期コードからの変更トークン数 | RQ3 |
 | SUPPORT_HINT | opportunity_id / hint | str | ヒントを見た | RQ3 |
 | SUPPORT_RUN | code / stdin / compile / run / ok / error | — | 支援の UI の中での実行。RU と自発行動から除きます | RQ3 |
 | | wait_ms / run_ms | int | COMPILE と同じ | 費 |
@@ -233,6 +248,11 @@
 | | reason | str | completed ／ skipped ／ aborted ／ timeout | RQ3 |
 | | by | str? | 中断の契機（phase_timeout・expired・admin_stop など） | RQ3, 質 |
 | | send_mode | str? | P-A の送信方法（appended・original） | RQ3 |
+| | skip_reason / skip_reason_index | str? / int? | スキップの理由（もう分かっている・時間を使いたくない・問題の意味が分からない。必須。sp-2） | RQ3 |
+| SUPPORT_SKIP_REJECTED | opportunity_id / support_type / reason / elapsed_s / required_s | — | 表示から 30 秒（skip_min_seconds）たつ前に届いたスキップを受け付けなかった（reason=skip_rejected_early。sp-2） | RQ3, 質 |
+| SUPPORT_SKIP_DIALOG | opportunity_id / action / elapsed_s | — | スキップの理由を選ぶ画面を開いた（open）、支援に戻った（back）（sp-2） | RQ3 |
+
+**スキップ（sp-2、2026-12-15）**：質問の具体化以外の支援は、表示から 30 秒たつまでスキップできません（画面はボタンに残り秒数を出し、サーバも SUPPORT_SHOWN の時刻から判定します）。スキップするには理由を 1 つ選びます。質問の具体化は「原文のまま送る」を選べる形式なので、これまでどおりです。
 
 支援 1 回の所要時間は SUPPORT_SHOWN から SUPPORT_END までの時間から、必要性の評価に答えた時間（SUPPORT_RATING.rating_ms）を除いたものです。
 
@@ -388,6 +408,24 @@ v1.5-dev.4（2026-12-14）で C の分母を変え、列を足した（dev.3 ま
 | send_mode | P-A の送信方法（appended・original） |
 | rating, rating_label | 必要性の評価（1〜4） |
 | generation_attempts, generation_ms | 生成の試行回数と、生成にかかった時間の合計 |
+| support_spec_version, generation, source | 支援問題の仕様の版・作り方・出どころ（§7。sp-2） |
+| bank_item_id, bank_status, repeat_shown | 問題バンクの問題の ID・status・一巡後の再提示か |
+| input, lines, line_reason, distractor_misconceptions | 動作予測の入力、自己説明の行と選んだ理由、誤りの選択肢の誤解の ID |
+| skip_reason, skip_rejected_early, skip_dialog_opened, skip_dialog_back | スキップの理由、30 秒前のスキップを拒否した回数、理由の画面を開いた・戻った回数 |
+| low_engagement_answers, low_engagement, low_engagement_conditions, first_response_s | 形だけの解答の数、1 つでもあれば 1、当たった条件、初回の解答までの秒数 |
+
+`supports_summary.csv`（sp-2）：参加者ごと（participant_id）と群ごと（participant_id=ALL）・支援の種類ごとの、提示数、スキップ数と割合、スキップの理由の内訳、30 秒前のスキップの拒否の件数、解答数と形だけの解答の割合、一巡後の再提示の数、問題の出どころ（source）ごとの数と割合。質問の具体化は除きます。
+
+### 10.4b 自己説明の採点の確認表 `self_explain_grading.csv`（1 行 = 自己説明の解答 × 採点の観点。sp-2）
+
+| 列 | 意味 |
+|---|---|
+| participant_id, group, opportunity_id, task_id, attempt | 参加者・機会・課題・何回目の解答か |
+| source, line_reason, lines, highlighted_code | 問題の出どころ、行を選んだ理由、説明させた行とそのコード |
+| answer | 学習者の解答 |
+| rubric_id, criterion, met, evidence, feedback | 観点の ID と内容、LLM の判定（1／0）、根拠の箇所、学習者に返したフィードバック |
+| llm_call_id | 採点に使った LLM_CALL |
+| human_met, human_note | 人手の確認を書き込む空欄 |
 
 ### 10.5 テスト表 `tests.csv`（1 行 = 参加者 × 事前・事後テストの設問）
 

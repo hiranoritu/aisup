@@ -45,6 +45,27 @@ DEFAULT_SERVER_CONFIG: dict[str, Any] = {
         "allow_skip": True,             # §13-5 既定：許す
         "block_copy_during_support": True,   # §13-4 既定：支援終了まで AI 回答からのコピー禁止
         "freeform_feedback": "rubric_llm",   # §13-3 案A "rubric_llm" / 案B "self_assess"
+        # ---- sp-2（2026-12-15）：支援問題の作り方とスキップの扱い。値は暫定（予備実験で見直す） ----
+        # "rule"：問題バンク（supports/）とルールで組み立てる（既定）／"llm"：従来どおり LLM が問題を作る
+        "support_generation": "rule",
+        "supports_dir": "supports",
+        # 問題バンクのどの status を使うか。"pilot"：draft と reviewed／"main"：reviewed だけ（評価実験）
+        "support_bank_status": "pilot",
+        # 支援を表示してからこの秒数たつまでスキップを受け付けない（質問の具体化は対象外）
+        "skip_min_seconds": 30,
+        # スキップの理由（必ず 1 つ選ぶ）
+        "skip_reasons": ["もう分かっている", "時間を使いたくない", "問題の意味が分からない"],
+        # 形だけの解答の印（low_engagement。記録だけ）
+        "low_engagement": {"choice_min_s": 8, "text_min_chars": 10, "text_min_s": 15, "code_min_changed_tokens": 5},
+        # 動作予測：誤りの選択肢の数（これより少なければ予備問題）と、出力の行数の上限
+        "min_distractors": 2,
+        "max_distractors": 3,
+        "predict_max_output_lines": 5,
+        "predict_question": "このプログラムを実行すると何が出力されますか。",
+        "predict_hint": "1 行ずつたどり、それぞれの変数の値がどう変わるかを書き出してみてください。",
+        # 自己説明：選ぶ行の数の上限と問題文
+        "self_explain_max_lines": 3,
+        "self_explain_question": "色の付いた行は何をしていますか。この行がないと結果がどう変わるかも含めて説明してください。",
         # 支援ごとの必要性の評価（2026-12-01 決定）：支援のフィードバックの後に 1 問だけ、両群同じ文面・必須。
         # 学習者が完了した支援（reason=completed）で尋ねる。スキップ・時間切れ・P-A（送信前の具体化）では尋ねない。
         # None にすると尋ねない。rating は 1〜len(choices)（SUPPORT_RATING）
@@ -170,6 +191,10 @@ def validate_server_config(cfg: dict[str, Any]) -> list[str]:
             errs.append("環境変数 OPENAI_API_KEY がない")
     if cfg["support"]["freeform_feedback"] not in ("rubric_llm", "self_assess"):
         errs.append("support.freeform_feedback must be rubric_llm|self_assess")
+    if cfg["support"]["support_generation"] not in ("rule", "llm"):
+        errs.append("support.support_generation must be rule|llm")
+    if cfg["support"]["support_bank_status"] not in ("pilot", "main"):
+        errs.append("support.support_bank_status must be pilot|main")
     return errs
 
 
