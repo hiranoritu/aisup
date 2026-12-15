@@ -84,6 +84,10 @@ docker compose --env-file deploy/.env up -d --build app caddy
 
 echo "== 毎日のバックアップ（3:30。age で暗号化して大学のクラウドへ。研究室の PC は pull_backup.sh で取り込む）"
 [ -s deploy/age_recipients.txt ] || echo "注意: deploy/age_recipients.txt（age の公開鍵）がありません。バックアップは失敗して通知されます"
+if grep -q '^age1pq1' deploy/age_recipients.txt 2>/dev/null; then
+  echo "注意: age_recipients.txt に耐量子の鍵（age1pq1…）があります。このサーバの age（$(age --version 2>/dev/null)）では暗号化できません。"
+  echo "      手元で age-keygen -pq=false -o ~/aisup_age_key.txt で作り直した公開鍵（age1＋58 文字）に置き換えてください"
+fi
 echo "30 3 * * * root $APP_DIR/deploy/backup_daily.sh >> $APP_DIR/data/backups/backup.log 2>&1" > /etc/cron.d/aisup-backup
 chmod 644 /etc/cron.d/aisup-backup
 
