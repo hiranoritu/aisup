@@ -253,7 +253,7 @@
 | SUPPORT_SKIP_REJECTED | opportunity_id / support_type / reason / elapsed_s / required_s | — | 表示から 30 秒（skip_min_seconds）たつ前に届いたスキップを受け付けなかった（reason=skip_rejected_early。sp-2） | RQ3, 質 |
 | SUPPORT_SKIP_DIALOG | opportunity_id / action / elapsed_s | — | スキップの理由を選ぶ画面を開いた（open）、支援に戻った（back）（sp-2） | RQ3 |
 
-**スキップ（sp-2、2026-12-15）**：質問の具体化以外の支援は、表示から 30 秒たつまでスキップできません（画面はボタンに残り秒数を出し、サーバも SUPPORT_SHOWN の時刻から判定します）。スキップするには理由を 1 つ選びます。質問の具体化は「原文のまま送る」を選べる形式なので、これまでどおりです。
+**スキップ（sp-2、2026-12-15）**：質問の具体化以外の支援は、表示から 30 秒たつまでスキップできません（画面は 30 秒たつまでスキップのボタンを出しません（2026-12-15。それまでは残り秒数を付けて押せない状態で出していました）。サーバも SUPPORT_SHOWN の時刻から判定します）。スキップするには理由を 1 つ選びます。質問の具体化は「原文のまま送る」を選べる形式なので、これまでどおりです。
 
 支援 1 回の所要時間は SUPPORT_SHOWN から SUPPORT_END までの時間から、必要性の評価に答えた時間（SUPPORT_RATING.rating_ms）を除いたものです。
 

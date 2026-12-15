@@ -398,9 +398,10 @@ function renderSupport() {
   if (!sp.done) {
     if (sp.attempts >= 1 && !sp.hint_used) act.prepend(el("button", { type: "button", text: "ヒントを見る", onclick: () => hint(sp) }));
     if (S.settings.allow_skip) {
+      // 2026-12-15：スキップのボタンは、表示から skip_min_seconds たつまで出さない（残り秒数も出さない）
       const wait = sp.skip_after_t != null ? Math.ceil(sp.skip_after_t - sp.now_t) : 0;
-      act.prepend(el("button", { id: "ov-skip", type: "button", disabled: wait > 0,
-        text: wait > 0 ? `スキップ（あと ${wait} 秒）` : "スキップ", onclick: () => renderSkipReasons(sp) }));
+      act.prepend(el("button", { id: "ov-skip", type: "button", hidden: wait > 0, text: "スキップ",
+        onclick: () => renderSkipReasons(sp) }));
     }
   } else if (!(last && last.self_assess)) {
     const rating = S.settings.necessity_rating;
@@ -468,11 +469,7 @@ function startTimer(sp) {
   const tick = () => {
     const now = Date.now() / 1000 - offset;
     const skip = $("ov-skip");
-    if (skip && sp.skip_after_t != null) {
-      const wait = Math.ceil(sp.skip_after_t - now);
-      skip.disabled = wait > 0;
-      skip.textContent = wait > 0 ? `スキップ（あと ${wait} 秒）` : "スキップ";
-    }
+    if (skip && sp.skip_after_t != null) skip.hidden = Math.ceil(sp.skip_after_t - now) > 0;
     const left = Math.max(0, Math.round(sp.deadline_t - now));
     $("ov-timer").textContent = `残り ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
     if (left <= 0) {
