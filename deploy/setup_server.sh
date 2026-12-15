@@ -63,6 +63,12 @@ else
   echo "DuckDNS は使わない（DOMAIN=$DOMAIN）"
 fi
 
+echo "== ASan（メモリの誤りの検査）が動くようにする"
+# Ubuntu 23.10 以降の既定（vm.mmap_rnd_bits=32）では、サンドボックスの gcc 12 の ASan がどのプログラムでも止まる
+# （sanitizer_error）。値を 28（多くの Linux の既定）に戻し、再起動後も保つ。2026-12-16 に Azure の Ubuntu 24.04 で確認
+echo "vm.mmap_rnd_bits=28" > /etc/sysctl.d/90-aisup-asan.conf
+sysctl -p /etc/sysctl.d/90-aisup-asan.conf
+
 echo "== データとバックアップのディレクトリ"
 mkdir -p data/backups
 chmod 700 data

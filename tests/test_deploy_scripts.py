@@ -151,3 +151,5 @@ def test_setup_script_for_azure():
     # DuckDNS は DUCKDNS_ENABLED=true のときだけ。false なら cron を消す
     assert 'if [ "$DUCKDNS_ENABLED" = "true" ]' in s and "rm -f /etc/cron.d/aisup-duckdns" in s
     assert "server.verify_content" in s                               # サーバの CPU で正答を確かめる
+    # Ubuntu 24.04 で ASan が動くよう、イメージを作る前に vm.mmap_rnd_bits=28 にして保つ
+    assert "vm.mmap_rnd_bits=28" in s and s.index("mmap_rnd_bits") < s.index("docker compose --env-file deploy/.env up")

@@ -115,6 +115,9 @@ OpenAI の確認（モデル変更時も実行）：`OPENAI_API_KEY=... python -
    イメージには git のコミット・タグを入れ、サーバの起動ごとに記録する（`server_runs` 表・SESSION_START の `app_version`・
    書き出しの manifest・管理画面の上部。論文に載せる版と一致させるため）。
    - 注意：Docker が公開するポート（Caddy の 80・443）は ufw の規則より先に処理される。アプリ（8000）は公開していないので外から届かない。
+   - 注意：Ubuntu 24.04 の既定（`vm.mmap_rnd_bits=32`）ではサンドボックスの ASan が動かず、アプリが起動時の参照解の確認で止まる
+     （`reference solution of intro_sum failed: sanitizer_error`）。構築スクリプトが `vm.mmap_rnd_bits=28` にして保つ
+     （`/etc/sysctl.d/90-aisup-asan.conf`。アドレスの無作為化を多くの Linux の既定の強さに戻すもの）。
 9. **割付表**：`docker compose --env-file deploy/.env exec app python -m server.allocation --blocks 10 --seed 20041207 --out data/allocation.csv`。
    種は **20041207**（2026-11-24 決定）、10 ブロック・40 枠（適応20・一律20）。できた表の SHA-256 は
    `0ab7b1eaa0d5df033d3b0c9542f7a453713f797a8527acf423690635a21cfd88`（記録上の `allocation_file_hash` は先頭12桁 `0ab7b1eaa0d5`）。
