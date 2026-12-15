@@ -868,7 +868,7 @@ class Handler(BaseHTTPRequestHandler):
                    {"Content-Disposition": 'attachment; filename="invites.csv"'})
 
     def _public_base(self) -> str:
-        """参加者に渡す URL の先頭。環境変数 PUBLIC_BASE_URL（例 https://xxx.duckdns.org）、なければ要求の Host。"""
+        """参加者に渡す URL の先頭。環境変数 PUBLIC_BASE_URL（例 https://xxx.japaneast.cloudapp.azure.com）、なければ要求の Host。"""
         base = os.environ.get("PUBLIC_BASE_URL", "").rstrip("/")
         if base:
             return base

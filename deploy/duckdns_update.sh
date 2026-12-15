@@ -6,7 +6,10 @@ APP_DIR="${APP_DIR:-/opt/aisup}"
 ENV_FILE="${ENV_FILE:-$APP_DIR/deploy/.env}"
 # shellcheck disable=SC1090
 [ -f "$ENV_FILE" ] && set -a && . "$ENV_FILE" && set +a
-[ -n "${DUCKDNS_SUBDOMAIN:-}" ] && [ -n "${DUCKDNS_TOKEN:-}" ] || { echo "DUCKDNS_SUBDOMAIN / DUCKDNS_TOKEN がない" >&2; exit 1; }
+if [ -z "${DUCKDNS_SUBDOMAIN:-}" ] || [ -z "${DUCKDNS_TOKEN:-}" ]; then
+  echo "DUCKDNS_SUBDOMAIN / DUCKDNS_TOKEN がない" >&2
+  exit 1
+fi
 
 STATE="${STATE_FILE:-$APP_DIR/data/duckdns_failures}"
 # ip= を空にすると、DuckDNS が要求元の IP を使う

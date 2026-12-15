@@ -59,7 +59,7 @@ def _appdir(tmp: Path, recipients: bool = True) -> Path:
         (app / "deploy" / "age_recipients.txt").write_text("age1examplepublickey\n")
     (app / "deploy" / ".env").write_text(
         f"AGE_RECIPIENTS_FILE={app}/deploy/age_recipients.txt\nRCLONE_PRIMARY=univ:aisup\n"
-        "RCLONE_SECONDARY=oci:aisup\nALERT_WEBHOOK_URL=https://hooks.example/x\n"
+        "ALERT_WEBHOOK_URL=https://hooks.example/x\n"
         "DUCKDNS_SUBDOMAIN=aisup-test\nDUCKDNS_TOKEN=tok123\n")
     return app
 
@@ -73,7 +73,7 @@ def _run(script: str, tmp: Path, app: Path, **env):
     return r, calls
 
 
-def test_backup_encrypts_and_sends_to_both_destinations(tmp_path):
+def test_backup_encrypts_and_sends_to_university_cloud(tmp_path):
     app = _appdir(tmp_path)
     r, calls = _run("backup_daily.sh", tmp_path, app)
     assert r.returncode == 0, r.stderr
@@ -82,8 +82,8 @@ def test_backup_encrypts_and_sends_to_both_destinations(tmp_path):
     assert outs[0].read_bytes().startswith(b"FAKE-AGE recipients=age1examplepublickey")
     # サーバには暗号化していない日次の複製を残さない
     assert not list((app / "data" / "backups").glob("daily_*.sqlite3*"))
-    assert any(c.startswith("rclone copy --no-traverse") and c.endswith("univ:aisup") for c in calls)
-    assert any(c.endswith("oci:aisup") for c in calls)
+    assert [c for c in calls if c.startswith("rclone")] == [c for c in calls if c.endswith("univ:aisup")]
+    assert len([c for c in calls if c.startswith("rclone copy --no-traverse")]) == 1   # 送り先は大学のクラウドだけ
     assert not any(c.startswith("curl webhook") for c in calls)
     assert "events=5" in r.stdout
 
@@ -96,18 +96,11 @@ def test_backup_without_public_key_fails_and_notifies(tmp_path):
     assert not list((app / "data" / "backups").glob("*")) if (app / "data" / "backups").exists() else True
 
 
-def test_backup_primary_failure_is_an_error(tmp_path):
+def test_backup_upload_failure_is_an_error(tmp_path):
     app = _appdir(tmp_path)
     r, calls = _run("backup_daily.sh", tmp_path, app, RCLONE_FAIL="univ")
     assert r.returncode != 0
-    assert any(c.startswith("curl webhook") and "主の保存先" in c for c in calls)
-
-
-def test_backup_secondary_failure_only_warns(tmp_path):
-    app = _appdir(tmp_path)
-    r, calls = _run("backup_daily.sh", tmp_path, app, RCLONE_FAIL="oci")
-    assert r.returncode == 0, r.stderr
-    assert any(c.startswith("curl webhook") and "補助の保存先" in c for c in calls)
+    assert any(c.startswith("curl webhook") and "大学のクラウド" in c for c in calls)
 
 
 def test_duckdns_update_ok_and_notifies_after_three_failures(tmp_path):
@@ -135,6 +128,8 @@ def test_compose_and_env_have_no_registration_code_and_dockerfile_copies_support
     assert "REGISTRATION_CODE" not in compose and "REGISTRATION_CODE" not in env
     assert "COPY supports supports" in docker and "ARG APP_COMMIT" in docker
     assert "PUBLIC_BASE_URL" in compose and "APP_COMMIT" in compose
+    # 2026-12-15：Azure。DuckDNS は既定で使わない・Oracle Object Storage は使わない
+    assert "DUCKDNS_ENABLED=false" in env and "RCLONE_SECONDARY" not in env
     caddy = (ROOT / "deploy" / "Caddyfile").read_text(encoding="utf-8")
     assert "(/s/)" in caddy                                           # 参加トークンをアクセスログに残さない
 
@@ -143,3 +138,16 @@ def test_support_review_list_runs():
     r = subprocess.run([str(ROOT / ".venv" / "bin" / "python") if (ROOT / ".venv").exists() else "python",
                         "-m", "server.support_review", "list"], cwd=ROOT, capture_output=True, text=True, timeout=60)
     assert r.returncode == 0 and "main_swap" in r.stdout
+
+
+def test_setup_script_for_azure():
+    s = (ROOT / "deploy" / "setup_server.sh").read_text(encoding="utf-8")
+    # ufw：22 を許可してから有効にする。受信は 22・80・443 だけ
+    allows = [l.strip() for l in s.splitlines() if l.strip().startswith("ufw allow")]
+    assert allows == ["ufw allow 22/tcp", "ufw allow 80/tcp", "ufw allow 443/tcp"]
+    assert s.index("ufw allow 22/tcp") < s.index("ufw --force enable")
+    assert "ufw default deny incoming" in s
+    assert "iptables" not in s                                        # Oracle 用の処理は入れない
+    # DuckDNS は DUCKDNS_ENABLED=true のときだけ。false なら cron を消す
+    assert 'if [ "$DUCKDNS_ENABLED" = "true" ]' in s and "rm -f /etc/cron.d/aisup-duckdns" in s
+    assert "server.verify_content" in s                               # サーバの CPU で正答を確かめる

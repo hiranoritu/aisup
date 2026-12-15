@@ -9,7 +9,8 @@ DEST="${2:-$HOME/aisup_backups}"
 APP_DIR="${APP_DIR:-/opt/aisup}"
 mkdir -p "$DEST"
 rsync -az --ignore-existing --include 'daily_*.tar.gz.age' --exclude '*' "$REMOTE:$APP_DIR/data/backups/" "$DEST/"
-latest=$(ls -t "$DEST"/daily_*.tar.gz.age 2>/dev/null | head -1 || true)
+# ファイル名の日時の順に並べた最後のもの（daily_YYYYmmdd_HHMMSS）
+latest=$(find "$DEST" -maxdepth 1 -type f -name 'daily_*.tar.gz.age' | sort | tail -1)
 if [ -z "$latest" ]; then
   echo "$(date '+%Y-%m-%dT%H:%M:%S%z') pulled; no encrypted backup yet"
   exit 0

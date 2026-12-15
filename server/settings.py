@@ -88,7 +88,7 @@ DEFAULT_SERVER_CONFIG: dict[str, Any] = {
         "wall_s": 3.0,
         "cpu_s": 2,
         "output_bytes": 65536,
-        "max_concurrent": 2,       # Oracle Always Free（2 OCPU）に合わせる。負荷試験で見直す
+        "max_concurrent": 2,       # サーバの CPU 数に合わせる（Azure B2s は 2 vCPU）。負荷試験で見直す
         "queue_timeout_s": 60,
     },
     "tasks_dir": "tasks",

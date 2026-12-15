@@ -74,57 +74,68 @@ OpenAI の確認（モデル変更時も実行）：`OPENAI_API_KEY=... python -
   費用は応答の `usage` と `llm_prices`（**料金は OpenAI の公式の価格表で確認してから使う**）から見積もる。表にないモデルが応答したら、表で最も高い料金で見積もって実験者に一度通知する。
 - 外部AI利用の疑い（§15.2）は記録のみで介入判断に使わない（`engine/config.py` の `policy.contamination_policy`。§13-9 案A）。
 
-## 本番の構築（Oracle Cloud Always Free・東京・Arm＋DuckDNS＋Caddy。サーバまわりの費用 0 円。§15.7）
+## 本番の構築（Azure for Students・Ubuntu 24.04・x86_64・Japan East＋Caddy。§15.8）
 
-学習者用 AI の利用料（OpenAI API）はこの構成とは別にかかる。
+2026-12-15 に Oracle Cloud から Azure for Students に変えた。仮想マシンの料金は Azure for Students のクレジットから引かれる
+（金額は Azure の料金計算ツールで確かめる）。学習者用 AI の利用料（OpenAI API）は別にかかる。
 
-1. **OCI**：ホームリージョンを**東京**にしてアカウントを作る（後から変えられない）。Ampere A1・Ubuntu 22.04/24.04 aarch64 で、
-   **2 OCPU・メモリ 6GB から始め、負荷試験の結果で調整する**。「out of host capacity」なら別の AD か時間をおいて再試行。
-   VCN のセキュリティ・リストで TCP 80/443 の受信を許可し、SSH は鍵だけにする。できれば予約済みパブリック IP を付ける。
-   - 回収（reclaim）の条件は、7 日間にわたり CPU（95 パーセンタイル）・ネットワーク・**メモリ**の使用率がすべて 20% 未満であること。
-     **メモリを多く割り当てるほど使用率が下がり、この条件に当たりやすくなる**ので、メモリは必要な分だけにする（12GB は割り当てない）。
-     予備実験の前に 1 週間、使用率を観察する。
-2. **DuckDNS**：サブドメイン（例 `aisup-lab.duckdns.org`）を取り、トークンを控える。`deploy/.env` の `DOMAIN`・`DUCKDNS_SUBDOMAIN`・
-   `DUCKDNS_TOKEN` に入れる（トークンはコミットしない）。構築スクリプトが今の IP に向け、以後 5 分ごとに更新する
-   （`deploy/duckdns_update.sh`。3 回続けて失敗したら通知）。証明書は Caddy が Let's Encrypt から自動で取る。
-3. **バックアップの鍵**（研究者の手元で 1 回だけ）：`age-keygen -o ~/aisup_age_key.txt` で鍵を作る。**秘密鍵（このファイル）は
+1. **仮想マシンの作成**（Azure ポータル →「仮想マシン」→「作成」）
+   - サブスクリプション：Azure for Students。リソース グループ：新規（例 `aisup`）。
+   - 地域：**(Asia Pacific) Japan East**。イメージ：**Ubuntu Server 24.04 LTS - x64 Gen2**。
+   - サイズ：**B2s（2 vCPU・メモリ 4GB）を推奨。負荷試験の結果で見直す**。B シリーズは CPU を常に使い続けると
+     「CPU クレジット」が減って遅くなる種類なので、負荷試験では CPU の使用率とあわせて、Azure の「メトリック」で
+     CPU クレジットの残りも見る。
+   - 認証：**SSH 公開キー**（パスワードは使わない）。ユーザー名は例 `azureuser`。
+   - 受信ポート：最初は SSH（22）だけ。ディスク：Standard SSD（容量は 64GB 程度）。
+2. **ネットワーク セキュリティ グループで 80・443 を開ける**：仮想マシン →「ネットワーク」→「受信ポートの規則を追加する」で、
+   宛先ポート `80,443`・プロトコル TCP・アクション「許可」の規則を作る。SSH（22）は、できればソースを自分の IP に絞る。
+   サーバの中でも ufw で 22・80・443 だけを許可する（構築スクリプトが設定する）。
+3. **DNS 名を付ける**：仮想マシンの「概要」→「DNS 名」の「構成」→ パブリック IP の構成で、割り当てを**静的**にし、
+   DNS 名ラベル（例 `aisup-lab`）を入れて保存する。`aisup-lab.japaneast.cloudapp.azure.com` のような名前になる。
+   これを `deploy/.env` の `DOMAIN` にそのまま入れる（Caddy が Let's Encrypt の証明書を自動で取る）。DuckDNS は使わない
+   （`DUCKDNS_ENABLED=false`。true にしたときだけ 5 分ごとの IP の更新を入れる）。
+4. **自動シャットダウンを無効にする**：仮想マシン →「操作」→「自動シャットダウン」→「オフ」→ 保存
+   （非同期の実験なので、夜間に止まると参加者が続けられない）。
+5. **予算のアラートを設定する**：「コストの管理と請求」→「予算」で、サブスクリプションの予算（例：月 ＿＿ ドル）を作り、
+   50%・80%・100% でメールが届くようにする。Azure for Students はクレジットを使い切るとリソースが止まるので、
+   「Education」のページでクレジットの残りも定期的に確かめる。
+6. **バックアップの鍵**（研究者の手元で 1 回だけ）：`age-keygen -o ~/aisup_age_key.txt` で鍵を作る。**秘密鍵（このファイル）は
    手元だけで保管し、サーバに置かない**（別の安全な場所にも控える。なくすとバックアップを復号できない）。表示された公開鍵（`age1…`）を
    サーバの `/opt/aisup/deploy/age_recipients.txt` に書く（1 行 1 鍵。共同研究者の公開鍵を足してもよい）。
-4. **rclone の保存先**（サーバで `sudo rclone config`。root の設定になる）：
-   - 主：大学のクラウド（大学の Google Workspace なら `drive`、Microsoft 365 なら `onedrive`）。リモート名を `univ` にし、
-     専用のフォルダ（例 `aisup-backups`）を作る。ブラウザでの認可は、手元の PC で `rclone authorize "drive"` を実行して貼り付ける。
-   - 補助：Oracle Object Storage（無料枠 20GB）。バケットを作り、「顧客秘密キー」を発行して、rclone の `s3`（provider `Other`、
-     エンドポイント `https://<ネームスペース>.compat.objectstorage.ap-tokyo-1.oraclecloud.com`）でリモート名 `oci` を作る。
-   - `deploy/.env` の `RCLONE_PRIMARY=univ:aisup-backups`・`RCLONE_SECONDARY=oci:aisup-backups`。
-   - サーバに置くのは書き込み用の認可だけで、送るファイルは暗号化済み（サーバが乗っ取られても中身は読めない）。
-5. **サーバ**：リポジトリを `/opt/aisup` に置き（`git clone`。本番はタグを付けたコミットを `git checkout`）、`deploy/env.example` を
-   `deploy/.env` にコピーして値を入れ、`sudo bash deploy/setup_server.sh`。Docker・ファイアウォール・DuckDNS・HTTPS・
-   毎日のバックアップ（cron 3:30）まで設定される。コードを更新したときも同じスクリプトを実行する。
+7. **rclone の保存先**（サーバで `sudo rclone config`。root の設定になる）：大学のクラウド（大学の Google Workspace なら `drive`、
+   Microsoft 365 なら `onedrive`）。リモート名を `univ` にし、専用のフォルダ（例 `aisup-backups`）を作る。ブラウザでの認可は、
+   手元の PC で `rclone authorize "drive"` を実行して貼り付ける。`deploy/.env` の `RCLONE_PRIMARY=univ:aisup-backups`。
+   サーバに置くのは書き込み用の認可だけで、送るファイルは暗号化済み（サーバが乗っ取られても中身は読めない）。
+8. **サーバ**：SSH でログインし、リポジトリを `/opt/aisup` に置く（`git clone`。本番はタグを付けたコミットを `git checkout`）。
+   `deploy/env.example` を `deploy/.env` にコピーして値を入れ、`sudo bash deploy/setup_server.sh`。Docker・ufw（22・80・443）・
+   HTTPS・毎日のバックアップ（cron 3:30）まで設定され、最後にこのサーバ（x86_64）のサンドボックスで問題の正答を確かめる
+   （`python -m server.verify_content`。「正答の確認: OK」と出ること）。何度実行しても同じ結果になる。コードを更新したときも同じスクリプトを実行する。
    イメージには git のコミット・タグを入れ、サーバの起動ごとに記録する（`server_runs` 表・SESSION_START の `app_version`・
    書き出しの manifest・管理画面の上部。論文に載せる版と一致させるため）。
-6. **割付表**：`docker compose --env-file deploy/.env exec app python -m server.allocation --blocks 10 --seed 20041207 --out data/allocation.csv`。
+   - 注意：Docker が公開するポート（Caddy の 80・443）は ufw の規則より先に処理される。アプリ（8000）は公開していないので外から届かない。
+9. **割付表**：`docker compose --env-file deploy/.env exec app python -m server.allocation --blocks 10 --seed 20041207 --out data/allocation.csv`。
    種は **20041207**（2026-11-24 決定）、10 ブロック・40 枠（適応20・一律20）。できた表の SHA-256 は
    `0ab7b1eaa0d5df033d3b0c9542f7a453713f797a8527acf423690635a21cfd88`（記録上の `allocation_file_hash` は先頭12桁 `0ab7b1eaa0d5`）。
-   macOS と Linux（arm64, Python 3.12）で同じ表になることを確認済み。表示されたハッシュがこれと違えば使わない。以後変えない。
-7. **参加 URL の発行**：管理画面（`https://<ドメイン>/admin`、`ADMIN_TOKEN`）の「参加 URL の発行」で人数分を発行し、CSV
-   （participant_id・url）を書き出す。**学籍番号と URL の対応は、募集に使った Google フォームのスプレッドシートで管理し、サーバには置かない**。
-   1 人に 1 つの URL を送る。群は、その URL を初めて開いたときに割付表から決まる。中断しても同じ URL で再開できる。
-8. **死活監視**：外部の監視サービス（UptimeRobot など）に `https://<ドメイン>/healthz` を登録する。`ALERT_WEBHOOK_URL`（Slack/Discord）を
-   設定すると、利用上限・内部エラー・期限切れ・完了・バックアップの失敗・DuckDNS の更新の失敗を通知する。
-9. **負荷試験**（本番データと分けて行う）：`python -m server.loadtest --url https://<ドメイン> --admin-token ... --n 10 --minutes 5`。
-   応答時間に加えて、試験中のサーバの **CPU とメモリの使用率の最大値と平均値**を出す（管理 API `/api/admin/system`。2 秒ごと）。
-   結果でインスタンスのメモリを調整する。
+   macOS（arm64）と Linux（arm64・x86_64、Python 3.12）で同じ表になることを確認済み。表示されたハッシュがこれと違えば使わない。以後変えない。
+10. **参加 URL の発行**：管理画面（`https://<ドメイン>/admin`、`ADMIN_TOKEN`）の「参加 URL の発行」で人数分を発行し、CSV
+    （participant_id・url）を書き出す。**学籍番号と URL の対応は、募集に使った Google フォームのスプレッドシートで管理し、サーバには置かない**。
+    1 人に 1 つの URL を送る。群は、その URL を初めて開いたときに割付表から決まる。中断しても同じ URL で再開できる。
+11. **死活監視**：外部の監視サービス（UptimeRobot など）に `https://<ドメイン>/healthz` を登録する。`ALERT_WEBHOOK_URL`（Slack/Discord）を
+    設定すると、利用上限・内部エラー・期限切れ・完了・バックアップの失敗を通知する。
+12. **負荷試験**（本番データと分けて行う）：`python -m server.loadtest --url https://<ドメイン> --admin-token ... --n 10 --minutes 5`。
+    応答時間に加えて、試験中のサーバの **CPU とメモリの使用率の最大値と平均値**を出す（管理 API `/api/admin/system`。2 秒ごと）。
+    結果でサイズ（B2s）とサンドボックスの同時実行数（`sandbox.max_concurrent`、既定 2）を見直す。
 
 ### バックアップ（毎日 3:30。`deploy/backup_daily.sh`）
 
 1. SQLite のオンラインバックアップで一貫した複製を作り、割付表と一緒に tar.gz にまとめる。
 2. **age で、`age_recipients.txt` の公開鍵に向けて暗号化**する（`daily_YYYYmmdd_HHMMSS.tar.gz.age`）。暗号化していない日次の複製はサーバに残さない。
-3. rclone で**主（大学のクラウド）と補助（Oracle Object Storage）**へ送る。主に送れなければ失敗、補助だけ失敗なら警告として、
-   `ALERT_WEBHOOK_URL` に通知する。サーバ上の暗号化したファイルは 60 日分残す（外の保存先は消さない）。ログは `data/backups/backup.log`。
-4. **研究室の PC**（3 つ目の保存先）：`deploy/pull_backup.sh ubuntu@<ドメイン> ~/aisup_backups` を毎日実行する（cron / launchd）。
+3. rclone で**大学のクラウド**へ送る。送れなければ `ALERT_WEBHOOK_URL` に通知する。サーバ上の暗号化したファイルは 60 日分残す
+   （外の保存先は消さない）。ログは `data/backups/backup.log`。（2026-12-15 に Oracle Object Storage への送信はやめた）
+4. **研究室の PC**（2 つ目の保存先）：`deploy/pull_backup.sh ubuntu@<ドメイン> ~/aisup_backups` を毎日実行する（cron / launchd）。
    暗号化したファイルだけを取り込む。`AGE_IDENTITY=~/aisup_age_key.txt` を付けると、最新のものを復号してイベント数を確かめる（復号したものは残さない）。
 
-手動で確かめる：サーバで `sudo bash deploy/backup_daily.sh` を実行し、両方の保存先にファイルができること、手元で復号できることを確かめる。
+手動で確かめる：サーバで `sudo bash deploy/backup_daily.sh` を実行し、大学のクラウドにファイルができること、研究室の PC に取り込めること、手元で復号できることを確かめる。
 
 ### 復号と復元（研究者の手元で）
 
@@ -134,12 +145,13 @@ deploy/restore_backup.sh daily_20270110_033000.tar.gz.age ~/aisup_age_key.txt ./
 #  → ./restored/events.sqlite3 と allocation.csv（イベント数・参加者数・整合性の確認を表示）
 ```
 
-新しいサーバへ戻すとき：手順 1〜5 で構築し、`docker compose --env-file deploy/.env down` → `restored/events.sqlite3` と
+新しいサーバへ戻すとき：手順 1〜8 で構築し、`docker compose --env-file deploy/.env down` → `restored/events.sqlite3` と
 `allocation.csv` を `/opt/aisup/data/` に置く → `docker compose --env-file deploy/.env up -d`。サーバ起動時にイベントを再生して
-全参加者の状態が戻る。参加 URL もデータベースにあるので、同じ URL で再開できる（DuckDNS を新しい IP に向ければよい）。
+全参加者の状態が戻る。参加 URL もデータベースにあるので、新しいサーバに同じ DNS 名を付ければ、同じ URL で再開できる（名前が変わる場合は、発行済みの URL の
+ドメインの部分を新しい名前に読み替えて参加者に知らせる）。
 予備実験の前に一度試す。
 
-**国内VPSへの移行**（無料枠の条件変更・回収・容量不足・性能不足のとき）：上の「新しいサーバへ戻すとき」と同じ。
+**別のサーバへの移行**（クレジットの不足・性能不足などのとき）：上の「新しいサーバへ戻すとき」と同じ。
 
 **セキュリティの注意**：アプリのコンテナはサンドボックスを起動するため Docker ソケットを使う（ホストの管理者権限に近い）。このサーバにはアプリ以外を置かない。学習者のコードは別の使い捨てコンテナ（ネットワークなし・読み取り専用・nobody・資源制限）で動く。参加トークン（`/s/<トークン>`・`?t=`）はアクセスログから除き（Caddy とアプリの両方）、Referrer も送らない。サーバには学籍番号・氏名・メールアドレスを置かない。
 
@@ -266,6 +278,15 @@ deploy/restore_backup.sh daily_20270110_033000.tar.gz.age ~/aisup_age_key.txt ./
 - サイクルを選ぶと、そのサイクルの項目を強調し、右に HS の規則と h1〜h4、RU の規則 1〜4 をこのサイクルの値で評価した表（✓・✗・？＝Unknown で決まらない。実際に使われた規則に色）、保留（Pending）の理由、Unknown の特徴量、人手確認の印、全特徴量を出す。
 - 判定は保存済みのログを今の規則の版で再生して作り、保存済みの介入判断（DECISION）と一致するかを画面上部に出す（一致しなければ件数と項目）。記録は増やさない。学習者の文字列は textContent で表示する。
 
+## 2026-12-15 の決定（Azure への変更）
+
+- サーバを Oracle Cloud から **Azure for Students（Ubuntu 24.04・x86_64・Japan East）** に変えた（Oracle が使えなかったため）。詳細は `REPORT_azure.md`。
+- ドメインは Azure の DNS 名（`xxx.japaneast.cloudapp.azure.com`）をそのまま使う。DuckDNS は `DUCKDNS_ENABLED`（既定 false）で切り替え。
+- ファイアウォールは ufw（22・80・443 だけ）。Oracle 用の iptables の処理はなくした。
+- バックアップの保存先は大学のクラウド（rclone）と研究室の PC（pull_backup.sh）の 2 か所。Oracle Object Storage はやめた。
+- 推奨サイズは B2s（2 vCPU・4GB）。負荷試験の結果で見直す。Oracle のアイドル回収の説明は削除した。
+- 問題の正答をサーバの CPU で確かめる `python -m server.verify_content` を足し、構築スクリプトの最後に実行する。
+
 ## 2026-12-15 の作業（公開の準備：統合とタグ v1.5.0-rc.1）
 
 - feature ブランチを main に統合し、タグ `v1.5.0-rc.1` を付けた（予備実験用の候補版）。支援問題バンクの確認（reviewed）と同意書の確定で
@@ -285,7 +306,8 @@ deploy/restore_backup.sh daily_20270110_033000.tar.gz.age ~/aisup_age_key.txt ./
   スプレッドシート）で管理する。登録・ログインの画面（学籍番号の入力欄）と `accounts` 表を取り除いた。同意書の見本も直した。
   参加トークンは Caddy とアプリのアクセスログから伏せる。管理画面の手動発行は、予備確認・負荷試験用として ID 欄なし（自動の P###）で残す。
 - 本番の構成：DuckDNS（5 分ごとの IP 更新）＋ Oracle Cloud Always Free ＋ Caddy。バックアップは age（公開鍵だけをサーバに置く）で
-  暗号化し、rclone で大学のクラウド（主）と Oracle Object Storage（補助）へ。研究室の PC への取り込みも残す（上の「本番の構築」）。
+  暗号化し、rclone で大学のクラウド（主）と Oracle Object Storage（補助）へ。研究室の PC への取り込みも残す。
+  → 同じ日に **Azure for Students（Ubuntu 24.04・x86_64・Japan East）** に変更（下の「Azure への変更」と `REPORT_azure.md`）。
 - 動いているコードの版（コミット・タグ）を、サーバの起動ごとに `server_runs` 表に、参加者ごとに SESSION_START の `app_version` に残す。
   main に統合するときにタグ（例 `v1.5.0`）を付け、本番はタグのコミットから作る。
 - 負荷試験で CPU とメモリの使用率の最大値と平均値を記録する。インスタンスは 2 OCPU・6GB から始める。
@@ -397,7 +419,7 @@ deploy/restore_backup.sh daily_20270110_033000.tar.gz.age ~/aisup_age_key.txt ./
 
 - [ ] **実ブラウザでの確認**（v1.2 の画面）：同意〜終了の流れ、貼り付けの遮断、タブ離脱、再開、日本語入力、支援の各型。
 - [ ] **OpenAI 実接続**：API キーを設定して `python -m server.check_llm`。特徴抽出・支援生成・採点のプロンプトの試行と、15秒に収まるか。
-- [ ] **本番サーバでの負荷試験**（Oracle Ampere 2コア・実際の LLM）。手元（Mac・偽LLM・同時実行2）では10名×2分で実行の95%点 220ms・エラー0。
+- [ ] **本番サーバでの負荷試験**（Azure B2s・2 vCPU・実際の LLM。CPU クレジットも見る）。手元（Mac・偽LLM・同時実行2）では10名×2分で実行の95%点 220ms・エラー0。
   支援生成の同時10件（2026-11-24、Mac・実際の LLM・サンドボックス同時実行2）：自己説明 20/20 成功・中央値 7.7秒・最大 9.7秒、動作予測 20/20・最大 5.5秒、5種類混在 20/20・最大 10.2秒（自力応用）。15秒超えなし。本番サーバでも `docker compose ... exec app python -m server.support_load --n 10` で確かめる。
 - [ ] **研究者が用意するもの**：同意書（倫理審査で承認された文面）、質問紙（`instruments/`）、課題・教材・事前事後テストの最終確認、終了画面の文言（`completion_message`）。
 - [ ] **質問特徴抽出の人手ラベルとの一致確認**（`prompts/prompt_features.md`）。
