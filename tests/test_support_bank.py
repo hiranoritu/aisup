@@ -142,7 +142,7 @@ def test_predict_built_from_ai_code_includes_m1_output():
     t = task("main_swap")
     rb = RuleSupportBuilder(SB, CFG, bank())
     g = rb.generate("predict_verify", "opp-1", ctx(code=t.reference_solution))
-    assert g.ok and g.meta["source"] == "ai_response" and g.meta["support_spec_version"] == "sp-2"
+    assert g.ok and g.meta["source"] == "ai_response" and g.meta["support_spec_version"] == "sp-3"
     mids = {d["misconception"] for d in g.meta["distractor_misconceptions"]}
     assert "M1" in mids
     m1 = [d for d in g.meta["distractor_misconceptions"] if d["misconception"] == "M1"][0]
@@ -266,7 +266,7 @@ def test_session_records_spec_version_source_and_rotation(tmp_path):
     script.features["q2"] = F(h2=1)
     s.submit_prompt("q2")
     sh = events_of(app, s, "SUPPORT_SHOWN")[-1].payload
-    assert sh["support_spec_version"] == "sp-2" and sh["generation"] == "rule"
+    assert sh["support_spec_version"] == "sp-3" and sh["generation"] == "rule"
     # 直前のサイクルで貼った AI のコードが残っているので、まず学習者のプログラムで組み立てを試みる
     # （偽サンドボックスでは誤りの選択肢が作れず、予備問題になる）
     assert [x["source"] for x in sh["construction_tried"]][:1] == ["learner_program"]
@@ -303,7 +303,7 @@ def test_llm_generation_still_available(tmp_path):
     script.features["q2"] = F(h2=1)
     s.submit_prompt("q2")
     sh = events_of(app, s, "SUPPORT_SHOWN")[-1].payload
-    assert sh["generation"] == "llm" and sh["support_spec_version"] == "sp-2" and "support" in script.calls
+    assert sh["generation"] == "llm" and sh["support_spec_version"] == "sp-3" and "support" in script.calls
 
 
 def test_grading_csv_has_one_row_per_criterion(tmp_path):
@@ -332,3 +332,21 @@ def test_catalog_is_up_to_date():
                 assert it["id"] in text
     with open("docs/支援問題一覧.md", encoding="utf-8") as f:
         assert f.read() == text, "python -m server.support_catalog で docs/支援問題一覧.md を作り直す"
+
+
+def test_support_shows_learner_code_as_context(tmp_path):
+    """sp-3：支援の画面に学習者の今のコードを一緒に出す（問題のコードと同じなら重ねない）。"""
+    script = Script()
+    app = make_app(tmp_path, script, server_overrides={"support": {"support_generation": "rule"}})
+    s = start(app, "uniform")
+    passive_cycle(s, "q1", F(h2=1), script)
+    script.features["q2"] = F(h2=1)
+    s.submit_prompt("q2")
+    sh = events_of(app, s, "SUPPORT_SHOWN")[-1].payload
+    assert sh["support_spec_version"] == "sp-3"
+    if sh["public"].get("code") == s.engine.doc.text:
+        assert "context_code" not in sh["public"]
+    else:
+        assert sh["public"]["context_code"] == s.engine.doc.text
+    assert s.state()["support"]["public"].get("context_code", s.engine.doc.text) == s.engine.doc.text
+

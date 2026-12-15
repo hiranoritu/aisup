@@ -90,7 +90,6 @@ fieldset.item legend { font-weight: 600; padding: 0 4px; white-space: pre-wrap; 
 .tk-br1 { color: #7b3fbf; }
 .tk-br2 { color: #0f7a9e; }
 .tk-br-bad { color: var(--ng); text-decoration: underline wavy var(--ng); }
-.tk-match { background: rgba(35, 87, 198, .18); outline: 1px solid rgba(35, 87, 198, .55); border-radius: 2px; }
 
 /* 色付き表示を重ねたエディタ */
 .hl-wrap { position: relative; flex: 1; min-width: 0; overflow: hidden; }
@@ -169,6 +168,8 @@ fieldset.item legend { font-weight: 600; padding: 0 4px; white-space: pre-wrap; 
 .ov-actions { display: flex; gap: 8px; justify-content: flex-end; padding: 10px 16px; border-top: 1px solid var(--line);
   flex-wrap: wrap; }
 .ov-body .q { font-weight: 600; white-space: pre-wrap; }
+.context-code summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.context-code pre { max-height: 40vh; overflow: auto; }
 .ov-body pre.src { margin: 0; background: var(--code-bg); border: 1px solid var(--line); border-radius: 6px;
   padding: 6px 0; overflow: auto; font: 13px/1.5 var(--mono); max-height: 36vh; }
 .src .ln { display: block; padding: 0 10px; white-space: pre; }

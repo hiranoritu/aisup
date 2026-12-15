@@ -134,33 +134,16 @@ function attachHighlight(ta) {
   wrap.append(pre, ta);
   ta.classList.add("hl-input");
   let pending = false;
-  let brackets = new Map();     // 位置 → かっこの字句
-  let marked = [];
   const sync = () => { pre.scrollTop = ta.scrollTop; pre.scrollLeft = ta.scrollLeft; };
-  // カーソルの直前か直後のかっこと、その対を強調する
-  const updateMatch = () => {
-    marked.forEach((e) => e.classList.remove("tk-match"));
-    marked = [];
-    if (document.activeElement !== ta || ta.selectionStart !== ta.selectionEnd) return;
-    const c = ta.selectionStart;
-    const t = brackets.get(c - 1) || brackets.get(c);
-    if (!t || !t.match) return;
-    marked = [t.el, t.match.el];
-    marked.forEach((e) => e.classList.add("tk-match"));
-  };
+  // 2026-12-15：カーソル位置のかっこの対を枠で強調する表示は、見にくいとの指摘でやめた（入れ子の深さの色分けは残す）
   const refresh = () => {
     pending = false;
-    const toks = highlightInto(pre, ta.value + "\n");   // 末尾の改行でも高さを合わせる
-    brackets = new Map(toks.filter((t) => t.cls === "bracket").map((t) => [t.pos, t]));
-    marked = [];
-    updateMatch();
+    highlightInto(pre, ta.value + "\n");   // 末尾の改行でも高さを合わせる
     sync();
   };
   const schedule = () => { if (!pending) { pending = true; requestAnimationFrame(refresh); } };
   ta.addEventListener("input", schedule);
   ta.addEventListener("scroll", sync);
-  for (const ev of ["keyup", "mouseup", "focus", "blur", "select"]) ta.addEventListener(ev, updateMatch);
-  document.addEventListener("selectionchange", () => { if (document.activeElement === ta || marked.length) updateMatch(); });
   refresh();
   return { refresh, wrap };
 }

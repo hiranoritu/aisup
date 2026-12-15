@@ -213,7 +213,8 @@
 | | key | object | 正解・模範解答・ヒント・採点の観点（学習者には見せません） | 再 |
 | | generation_attempts[] | list | 生成の試行ごとの {elapsed_ms, llm_call_id, reason, verification}。生成の所要時間と、作り直した理由 | 費 |
 | | source_block | str | 問題の題材にした回答のコード | 再 |
-| | support_spec_version | str | 支援問題の仕様の版（sp-2：2026-12-15 から） | 再 |
+| | support_spec_version | str | 支援問題の仕様の版（sp-2：2026-12-15 から。sp-3：支援の画面に学習者の今のコードを一緒に出す） | 再 |
+| | public.context_code | str? | sp-3：支援を出した時点のエディタの内容（学習者の今のコード）。問題のコードが学習者のプログラムそのものなら入れない | RQ3, 再 |
 | | generation | str | 問題の作り方：rule（問題バンクとルール）／llm（LLM が作る。従来）／fixed（質問の具体化） | 再 |
 | | source | str? | 問題の出どころ：learner_program（学習者のプログラム）／ai_response（今回の AI の回答）／fallback（予備問題）／bank（問題の分解・自力応用）／llm | RQ3, 再 |
 | | bank_kind / bank_item_id / bank_status | str? | 問題バンクから出した問題の種類・ID・status（draft／reviewed）。組み立てた問題では空 | 再 |

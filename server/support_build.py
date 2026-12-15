@@ -24,7 +24,9 @@ from .support_bank import Bank
 from .support_rules import apply_transform, embed_in_harness, functions_only, has_main, pick_lines
 from .tasks import Task
 
-SUPPORT_SPEC_VERSION = "sp-2"
+# sp-2（2026-12-15）：問題バンクとルールによる組み立て、30 秒のスキップ、形だけの解答の印。
+# sp-3（2026-12-15）：支援の画面に学習者の今のコード（public.context_code）を一緒に表示する
+SUPPORT_SPEC_VERSION = "sp-3"
 PREDICT_TYPES = ("predict_verify", "trace_predict")
 
 

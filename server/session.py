@@ -1064,6 +1064,11 @@ class ParticipantSession:
                                                  "support_type": dec["support_type"], "reason": gen.reason,
                                                  "attempts": attempts, **meta})
                 return {"stage": "done", "infeasible": gen.reason}
+            # sp-3（2026-12-15）：支援の画面はコード欄を覆うので、学習者の今のコード（エディタの内容）を一緒に見せる。
+            # 問題のコードが学習者のプログラムそのもの（source=learner_program）のときは重ねて出さない
+            mine = self.engine.doc.text if self.task else ""
+            if mine.strip() and gen.public.get("code") != mine:
+                gen.public["context_code"] = mine
             self.emit("SUPPORT_SHOWN", {"opportunity_id": dec["opportunity_id"], "support_type": dec["support_type"],
                                         "timing": "post_response", "phase": task.phase, "prompt_event_id": prompt_event_id,
                                         "response_id": rid, "source_block": gen.source_block,

@@ -381,6 +381,14 @@ function renderSupport() {
   if (sp.timing === "post_response") body.append(el("div", { class: "note", text: "右の AI の回答は読めます。この問題が終わるとコードを編集・実行できます。" }));
   body.append(el("div", { class: "q", text: p.question }));
   if (p.code) body.append(srcView(p.code, p.highlight_lines || []));
+  // sp-3：支援の画面はコード欄を覆うので、自分の今のコードを見られるようにする。
+  // 問題にコードがないとき（問題の分解）は開いた状態、あるときは閉じた状態で出す
+  if (p.context_code) {
+    const det = el("details", { class: "context-code" },
+      el("summary", { text: "あなたの今のコード（エディタの内容）" }), srcView(p.context_code, []));
+    det.open = !p.code && p.kind !== "code";
+    body.append(det);
+  }
   if (p.stdin) body.append(el("div", { class: "note", text: "標準入力:" }), el("pre", { class: "src", text: p.stdin }));
   const last = sp.results.length ? sp.results[sp.results.length - 1] : null;
   if (p.kind === "choice") renderChoice(sp, body, act, last);
