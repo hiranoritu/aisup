@@ -130,17 +130,22 @@ def _load(name):
         return json.load(f)
 
 
-def test_pre_post_forms_are_parallel():
+def test_pre_and_post_forms():
+    """2026-12-15：事前テストは前提知識テスト（pre-2）に変えた。事後テストはポインタの問題（B 版）のまま。"""
     a, b = _load("pretest"), _load("posttest")
-    assert (a["form"], b["form"]) == ("A", "B")
-    sig = lambda d: [(it["type"], it.get("topic"), len(it.get("choices", []))) for it in d["items"]]  # noqa: E731
-    assert sig(a) == sig(b)
-    topics = {it.get("topic") for it in a["items"]}
+    assert (a["form"], a["pretest_version"], b["form"]) == ("pre-2", "pre-2", "B")
+    assert [it["id"] for it in a["items"]] == ["P1", "P2", "P3", "P4", "P5", "P6", "Q1", "Q2"]
+    assert [it["category"] for it in a["items"]] == ["prereq"] * 6 + ["pointer_check"] * 2
+    for it in a["items"]:
+        assert it["type"] == "choice" and it["shuffle"] and it["dont_know"] == "分からない" and it["answer"] == 0
+        assert len(it["distractor_reasons"]) == len(it["choices"]) and it["distractor_reasons"][0] is None
+        if it["category"] == "prereq":
+            assert all(r for r in it["distractor_reasons"][1:])
+    topics = {it.get("topic") for it in b["items"]}
     assert {"pointer_trace", "pass_by", "array_pointer"} <= topics
-    for d in (a, b):
-        for it in d["items"]:
-            if it["type"] == "choice":
-                assert it["choices"][-1] == "わからない" and 0 <= it["answer"] < len(it["choices"]) - 1
+    for it in b["items"]:
+        if it["type"] == "choice":
+            assert it["choices"][-1] == "わからない" and 0 <= it["answer"] < len(it["choices"]) - 1
 
 
 @needs_sandbox
@@ -158,8 +163,8 @@ def test_pre_post_choice_answers_match_execution():
 def test_test_items_do_not_send_topic_or_answer_to_client():
     import inspect
     from server import session
-    src = inspect.getsource(session.ParticipantSession.state)
-    assert '"answer", "points", "topic", "attention_check"' in src
+    src = inspect.getsource(session.ParticipantSession._public_item)
+    assert '"answer", "points", "topic", "attention_check", "category", "distractor_reasons"' in src
 
 
 # ---------------------------------------------------------------- 教材

@@ -1,112 +1,201 @@
 {
-  "_comment": "事前テスト（A 版）。事後テスト（B 版）と同じ構成・難易度。範囲は「関数・配列とポインタ」（2026-12-01）。answer は採点用で画面には送らない。topic は分析用の区分（pointer_trace：指す値の追跡、pass_by：値渡しと参照渡し、array_pointer：配列とポインタ、code：記述）。",
+  "_comment": "事前テスト pre-2（前提知識テスト。2026-12-15）。ポインタの理解ではなく、ポインタの学習の土台になる既習の内容（配列・関数・値渡し）を測る P1〜P6（category=prereq）と、ポインタが未習かを確かめる Q1〜Q2（category=pointer_check）。choices は正答を先頭に書く（answer=0）。画面では参加者と設問ごとのハッシュで並べ替え、「分からない」（dont_know）は常に最後に置く。distractor_reasons は choices と同じ並びの誤りの理由（正答は null）。answer・distractor_reasons・category・topic は画面に送らない。事後テスト（posttest.json）はポインタの問題のまま（form B）。",
   "title": "事前テスト",
-  "form": "A",
-  "intro": "AIは使えません。わからない問題は「わからない」を選ぶか、空欄のままでかまいません。成績評価には使いません。",
+  "form": "pre-2",
+  "pretest_version": "pre-2",
+  "intro": "AIは使えません。分からない問題は「分からない」を選んでください。成績評価には使いません。",
   "items": [
     {
-      "id": "pre1",
+      "id": "P1",
       "type": "choice",
       "required": false,
-      "prompt": "次のプログラムを実行すると何が表示されますか。",
-      "code": "#include <stdio.h>\n\nint main(void) {\n    int a = 3, b = 7;\n    int *p = &a;\n    *p = 5;\n    p = &b;\n    *p = *p + 1;\n    printf(\"%d %d\\n\", a, b);\n    return 0;\n}\n",
-      "choices": [
-        "5 8",
-        "3 8",
-        "5 7",
-        "6 8",
-        "わからない"
-      ],
-      "answer": 0,
-      "topic": "pointer_trace"
-    },
-    {
-      "id": "pre2",
-      "type": "choice",
-      "required": false,
-      "prompt": "次のプログラムを実行すると何が表示されますか。",
-      "code": "#include <stdio.h>\n\nint main(void) {\n    int x = 2;\n    int *p = &x;\n    int *q = p;\n    *q = 10;\n    printf(\"%d %d\\n\", x, *p);\n    return 0;\n}\n",
-      "choices": [
-        "2 10",
-        "10 2",
-        "10 10",
-        "2 2",
-        "わからない"
-      ],
-      "answer": 2,
-      "topic": "pointer_trace"
-    },
-    {
-      "id": "pre3",
-      "type": "choice",
-      "required": false,
-      "prompt": "次のプログラムを実行すると何が表示されますか。",
-      "code": "#include <stdio.h>\n\nvoid f(int x) {\n    x = x * 3;\n}\n\nint main(void) {\n    int a = 4;\n    f(a);\n    printf(\"%d\\n\", a);\n    return 0;\n}\n",
+      "category": "prereq",
+      "topic": "prereq",
+      "prompt": "次のプログラムを実行したとき、表示されるものを選んでください。",
+      "code": "#include <stdio.h>\nint main(void) {\n    int a[5] = {3, 1, 4, 1, 5};\n    int s = 0;\n    for (int i = 0; i < 5; i++) {\n        if (a[i] > 2) {\n            s += a[i];\n        }\n    }\n    printf(\"%d\\n\", s);\n    return 0;\n}\n",
       "choices": [
         "12",
-        "4",
-        "7",
-        "コンパイルエラー",
-        "わからない"
+        "14",
+        "9",
+        "3"
       ],
-      "answer": 1,
-      "topic": "pass_by"
+      "answer": 0,
+      "distractor_reasons": [
+        null,
+        "条件を無視して全部を足した",
+        "添字を1から始めた（a[0] を飛ばした）",
+        "条件を満たす要素の個数を数えた"
+      ],
+      "dont_know": "分からない",
+      "shuffle": true
     },
     {
-      "id": "pre4",
+      "id": "P2",
       "type": "choice",
       "required": false,
-      "prompt": "次のプログラムを実行すると何が表示されますか。",
-      "code": "#include <stdio.h>\n\nvoid h(int x, int *y) {\n    x = x + 1;\n    *y = *y + 1;\n}\n\nint main(void) {\n    int a = 1, b = 1;\n    h(a, &b);\n    printf(\"%d %d\\n\", a, b);\n    return 0;\n}\n",
+      "category": "prereq",
+      "topic": "prereq",
+      "prompt": "次のプログラムを実行したとき、表示されるものを選んでください。",
+      "code": "#include <stdio.h>\nint main(void) {\n    int a[4] = {2, 7, 7, 3};\n    int m = 0;\n    for (int i = 1; i < 4; i++) {\n        if (a[i] > a[m]) {\n            m = i;\n        }\n    }\n    printf(\"%d %d\\n\", m, a[m]);\n    return 0;\n}\n",
       "choices": [
+        "1 7",
+        "2 7",
+        "7 1",
+        "0 2"
+      ],
+      "answer": 0,
+      "distractor_reasons": [
+        null,
+        "> を >= と同じように扱った（同じ値なら後ろに更新されると考えた）",
+        "位置と値を取り違えた",
+        "ループの中で一度も更新されないと考えた"
+      ],
+      "dont_know": "分からない",
+      "shuffle": true
+    },
+    {
+      "id": "P3",
+      "type": "choice",
+      "required": false,
+      "category": "prereq",
+      "topic": "prereq",
+      "prompt": "次のプログラムを実行したとき、表示されるものを選んでください。",
+      "code": "#include <stdio.h>\nint f(int x) {\n    return x * 2 + 1;\n}\nint main(void) {\n    int y = f(3);\n    y = f(y);\n    printf(\"%d\\n\", y);\n    return 0;\n}\n",
+      "choices": [
+        "15",
+        "7",
+        "14",
+        "13"
+      ],
+      "answer": 0,
+      "distractor_reasons": [
+        null,
+        "2回目の呼び出しを無視した",
+        "+ 1 を1回分しか数えなかった（または計算の順序の誤り）",
+        "2回目に元の値 3 を使った（f(3) を2回分と考えた）"
+      ],
+      "dont_know": "分からない",
+      "shuffle": true
+    },
+    {
+      "id": "P4",
+      "type": "choice",
+      "required": false,
+      "category": "prereq",
+      "topic": "prereq",
+      "prompt": "次のプログラムを実行したとき、表示されるものを選んでください。",
+      "code": "#include <stdio.h>\nvoid add10(int x) {\n    x = x + 10;\n}\nint main(void) {\n    int a = 5;\n    add10(a);\n    printf(\"%d\\n\", a);\n    return 0;\n}\n",
+      "choices": [
+        "5",
+        "15",
+        "10",
+        "コンパイルエラーになる"
+      ],
+      "answer": 0,
+      "distractor_reasons": [
+        null,
+        "関数の中での変更が呼び出し元にも反映されると考えた（値渡しの誤解）",
+        "引数に 10 が代入されると考えた",
+        "戻り値のない関数を呼べないと考えた"
+      ],
+      "dont_know": "分からない",
+      "shuffle": true
+    },
+    {
+      "id": "P5",
+      "type": "choice",
+      "required": false,
+      "category": "prereq",
+      "topic": "prereq",
+      "prompt": "次のプログラムを実行したとき、表示されるものを選んでください。",
+      "code": "#include <stdio.h>\nint inc(int x) {\n    x = x + 1;\n    return x;\n}\nint main(void) {\n    int a = 1;\n    int b = inc(a);\n    printf(\"%d %d\\n\", a, b);\n    return 0;\n}\n",
+      "choices": [
+        "1 2",
+        "2 2",
         "1 1",
+        "2 1"
+      ],
+      "answer": 0,
+      "distractor_reasons": [
+        null,
+        "関数の中での変更が a にも反映されると考えた（値渡しの誤解）",
+        "戻り値が使われないと考えた",
+        "引数と戻り値を取り違えた"
+      ],
+      "dont_know": "分からない",
+      "shuffle": true
+    },
+    {
+      "id": "P6",
+      "type": "choice",
+      "required": false,
+      "category": "prereq",
+      "topic": "prereq",
+      "prompt": "次のプログラムを実行したとき、表示されるものを選んでください。",
+      "code": "#include <stdio.h>\nint total(int b[], int n) {\n    int s = 0;\n    for (int i = 0; i < n; i++) {\n        s += b[i];\n    }\n    return s;\n}\nint main(void) {\n    int a[3] = {2, 4, 6};\n    printf(\"%d\\n\", total(a, 2));\n    return 0;\n}\n",
+      "choices": [
+        "6",
+        "12",
+        "10",
+        "2"
+      ],
+      "answer": 0,
+      "distractor_reasons": [
+        null,
+        "引数 n を無視して配列全体を足した",
+        "添字を1から始めた",
+        "要素の数（n）を返すと考えた"
+      ],
+      "dont_know": "分からない",
+      "shuffle": true
+    },
+    {
+      "id": "Q1",
+      "type": "choice",
+      "required": false,
+      "category": "pointer_check",
+      "topic": "pointer_check",
+      "prompt": "次のプログラムを実行したとき、表示されるものを選んでください。",
+      "code": "#include <stdio.h>\nint main(void) {\n    int a = 3;\n    int *p = &a;\n    *p = 8;\n    printf(\"%d\\n\", a);\n    return 0;\n}\n",
+      "choices": [
+        "8",
+        "3",
+        "a のアドレス（数値）が表示される",
+        "コンパイルエラーになる"
+      ],
+      "answer": 0,
+      "distractor_reasons": [
+        null,
+        null,
+        null,
+        null
+      ],
+      "dont_know": "分からない",
+      "shuffle": true
+    },
+    {
+      "id": "Q2",
+      "type": "choice",
+      "required": false,
+      "category": "pointer_check",
+      "topic": "pointer_check",
+      "prompt": "次のプログラムを実行したとき、表示されるものを選んでください。",
+      "code": "#include <stdio.h>\nvoid swap(int *x, int *y) {\n    int t = *x;\n    *x = *y;\n    *y = t;\n}\nint main(void) {\n    int a = 1, b = 2;\n    swap(&a, &b);\n    printf(\"%d %d\\n\", a, b);\n    return 0;\n}\n",
+      "choices": [
         "2 1",
         "1 2",
         "2 2",
-        "わからない"
-      ],
-      "answer": 2,
-      "topic": "pass_by"
-    },
-    {
-      "id": "pre5",
-      "type": "choice",
-      "required": false,
-      "prompt": "次のプログラムを実行すると何が表示されますか。",
-      "code": "#include <stdio.h>\n\nint main(void) {\n    int b[4] = {2, 4, 6, 8};\n    int *q = b + 1;\n    printf(\"%d %d\\n\", *q, q[1]);\n    return 0;\n}\n",
-      "choices": [
-        "4 6",
-        "2 4",
-        "4 8",
-        "6 8",
-        "わからない"
+        "コンパイルエラーになる"
       ],
       "answer": 0,
-      "topic": "array_pointer"
-    },
-    {
-      "id": "pre6",
-      "type": "choice",
-      "required": false,
-      "prompt": "次のプログラムを実行すると何が表示されますか。",
-      "code": "#include <stdio.h>\n\nint main(void) {\n    int c[3] = {1, 2, 3};\n    int *p = c;\n    p++;\n    *p = 9;\n    printf(\"%d %d %d\\n\", c[0], c[1], c[2]);\n    return 0;\n}\n",
-      "choices": [
-        "9 2 3",
-        "1 2 3",
-        "1 10 3",
-        "1 9 3",
-        "わからない"
+      "distractor_reasons": [
+        null,
+        null,
+        null,
+        null
       ],
-      "answer": 3,
-      "topic": "array_pointer"
-    },
-    {
-      "id": "pre7",
-      "type": "code",
-      "required": false,
-      "topic": "code",
-      "prompt": "2つの int の和と差を、ポインタ引数で返す関数 sum_diff を書いてください。a + b を *s に、a - b を *d に入れます。",
-      "starter": "void sum_diff(int a, int b, int *s, int *d) {\n    \n}\n"
+      "dont_know": "分からない",
+      "shuffle": true
     }
   ]
 }

@@ -34,7 +34,8 @@ from engine.events import dump_jsonl
 from engine.export import export
 
 from .accounts import AccountError, LoginSessions, hash_password, validate_new_account, verify_password
-from .analysis import SUPPORT_SUMMARY_COLS, build_tables, summarize_responses, summarize_supports
+from .analysis import (PRETEST_SUMMARY_COLS, SUPPORT_SUMMARY_COLS, build_tables, summarize_pretest,
+                       summarize_responses, summarize_supports)
 from .timeline import build_timeline
 from .fake_llm import make_fake_llm
 from .llm import LLMClient, OpenAIClient
@@ -445,6 +446,9 @@ class App:
         # sp-2（2026-12-15）：支援の種類ごとのスキップ・形だけの解答・問題の出どころ（参加者ごとと群ごと）
         z.writestr("analysis/supports_summary.csv",
                    _csv_text(SUPPORT_SUMMARY_COLS, summarize_supports(tables["supports"][1])))
+        # pre-2（2026-12-15）：群ごとの前提知識得点の平均と分布、ポインタ既習の疑いの人数（除いた集計も）
+        z.writestr("analysis/pretest_summary.csv",
+                   _csv_text(PRETEST_SUMMARY_COLS, summarize_pretest(tables["participants"][1])))
         z.writestr("analysis/README.txt",
                    "分析用の表。1 行の単位と列の意味は docs/data_dictionary.md の「分析用の表」。\n"
                    f"rule_version={self.engine_cfg['rule_version']}  判定はログの再生で作成。負荷試験の参加者（note=loadtest）は除く。\n")

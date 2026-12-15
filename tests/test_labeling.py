@@ -213,7 +213,7 @@ def test_refuses_different_engine_config(tmp_path, exported):
 def test_questionnaire_has_time_limit():
     from server.settings import DEFAULT_SERVER_CONFIG as D
     limits = {p["id"]: p["time_limit_s"] for p in D["phases"]}
-    assert limits == {"consent": None, "envcheck": None, "background": None, "intro": 600, "pretest": 600, "main": 2700,
+    assert limits == {"consent": None, "envcheck": None, "background": None, "intro": 600, "pretest": 420, "main": 2700,
                       "post": 1500, "posttest": 600, "questionnaire": 600}
 
 

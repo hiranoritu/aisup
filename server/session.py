@@ -25,6 +25,7 @@ from engine.document import origin_cycle, origin_kind
 from engine.events import Event
 
 from .features import extract_features
+from .instruments import choice_text, is_shuffled, pretest_scores, result_of, shown_choices, to_choice
 from .render import segments
 from .response_check import check_response
 from .support import (LLM_SUPPORT_TYPES, build_clarify, grade_choice, grade_code, grade_text_llm, norm_output)
@@ -349,6 +350,8 @@ class ParticipantSession:
         if ph.get("instrument"):
             p["instrument"] = ph["instrument"]
             p["instrument_version"] = self.app.instruments[ph["instrument"]]["version"]
+            if self.app.instruments[ph["instrument"]].get("pretest_version"):
+                p["pretest_version"] = self.app.instruments[ph["instrument"]]["pretest_version"]
         if ph.get("doc"):
             p["doc"] = ph["doc"]
             p["doc_version"] = self.app.docs[ph["doc"]]["version"]
@@ -467,8 +470,7 @@ class ParticipantSession:
             elif kind in ("test", "questionnaire"):
                 inst = self.app.instruments[ph["instrument"]]
                 st["instrument"] = {"title": inst.get("title", ""), "intro": inst.get("intro", ""),
-                                    "items": [{k: v for k, v in it.items() if k not in ("answer", "points", "topic", "attention_check")}
-                                              for it in inst["items"]],
+                                    "items": [self._public_item(it) for it in inst["items"]],
                                     "answers": self.answers.get(ph["id"], {})}
             elif kind == "tasks":
                 chat = []
@@ -506,6 +508,15 @@ class ParticipantSession:
         return {"passed": s.get("passed"), "compile": s.get("compile"),
                 "results": [r if r.get("public") else {"public": False, "pass": r.get("pass")}
                             for r in s.get("results", [])]}
+
+    def _public_item(self, it: dict[str, Any]) -> dict[str, Any]:
+        """画面に送る設問（正答・誤りの理由・区分は送らない）。pre-2 の選択肢は参加者ごとの並び＋「分からない」。"""
+        out = {k: v for k, v in it.items()
+               if k not in ("answer", "points", "topic", "attention_check", "category", "distractor_reasons",
+                            "dont_know", "shuffle")}
+        if is_shuffled(it):
+            out["choices"] = shown_choices(it, self.pid)[0]
+        return out
 
     def _support_public(self) -> Optional[dict[str, Any]]:
         s = self.support
@@ -635,9 +646,17 @@ class ParticipantSession:
             for item_id, ans in (answers or {}).items():
                 if item_id not in items:
                     raise BadRequest(f"unknown item {item_id}")
-                _validate_answer(items[item_id], ans)
+                it = items[item_id]
+                _validate_answer({**it, "choices": shown_choices(it, self.pid)[0]} if is_shuffled(it) else it, ans)
                 if saved.get(item_id) != ans:
                     p = {"phase": ph["id"], "item_id": item_id, "answer": ans}
+                    if is_shuffled(it):
+                        # pre-2：answer は表示した並びの番号。choice は instrument の並びの番号か dont_know
+                        ch = to_choice(it, self.pid, ans)
+                        p.update({"choice": ch, "choice_text": choice_text(it, ch), "result": result_of(it, ch),
+                                  "category": it.get("category")})
+                        if inst.get("pretest_version"):
+                            p["pretest_version"] = inst["pretest_version"]
                     if item_id in tm:
                         p["timing"] = tm[item_id]
                     self.emit(typ, p, task_id="")
@@ -645,9 +664,14 @@ class ParticipantSession:
                 missing = [i for i, it in items.items() if it.get("required") and self.answers.get(ph["id"], {}).get(i) in (None, "")]
                 if missing:
                     raise BadRequest("required: " + ",".join(missing))
+                extra: dict[str, Any] = {}
+                if inst.get("pretest_version"):
+                    got = self.answers.get(ph["id"], {})
+                    extra = pretest_scores(inst, {i: result_of(it, to_choice(it, self.pid, got.get(i)))
+                                                  for i, it in items.items() if is_shuffled(it)})
                 self.emit("FORM_SUBMIT", {"phase": ph["id"], "timing": tm,
                                           "shown_client_t": _int_or_none(shown_client_t),
-                                          "page_id": str(page_id)[:64] if page_id else None}, task_id="")
+                                          "page_id": str(page_id)[:64] if page_id else None, **extra}, task_id="")
                 self._end_phase("completed")
         return {"state": self.state()}
 

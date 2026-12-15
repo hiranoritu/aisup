@@ -18,17 +18,17 @@ from test_server import active_cycle, events_of
 def test_answer_timing_recorded_per_item_and_on_submit(tmp_path):
     app = make_app(tmp_path, Script())
     s = start(app, "adaptive", phase="pretest")
-    tm = {"pre1": {"first_input_client_t": 5000, "last_input_client_t": 7000, "changes": 2, "focus_ms": 2500,
+    tm = {"P1": {"first_input_client_t": 5000, "last_input_client_t": 7000, "changes": 2, "focus_ms": 2500,
                    "extra": 1},
-          "nope": {"first_input_client_t": 1}, "pre2": {"changes": "x"}}
-    s.save_answers({"pre1": 0}, final=False, timing=tm, shown_client_t=1000, page_id="page1")
+          "nope": {"first_input_client_t": 1}, "P2": {"changes": "x"}}
+    s.save_answers({"P1": 0}, final=False, timing=tm, shown_client_t=1000, page_id="page1")
     ans = events_of(app, s, "TEST_ANSWER")[-1].payload
     assert ans["timing"] == {"first_input_client_t": 5000, "last_input_client_t": 7000, "changes": 2, "focus_ms": 2500}
-    s.save_answers({"pre1": 0, "pre2": 1}, final=True, timing=tm, shown_client_t=1000, page_id="page1")
+    s.save_answers({"P1": 0, "P2": 1}, final=True, timing=tm, shown_client_t=1000, page_id="page1")
     sub = events_of(app, s, "FORM_SUBMIT")[-1].payload
     assert sub["phase"] == "pretest" and sub["shown_client_t"] == 1000 and sub["page_id"] == "page1"
-    assert set(sub["timing"]) == {"pre1", "pre2"}                     # 知らない設問は捨てる
-    assert sub["timing"]["pre2"]["changes"] is None                   # 型の違う値は None（0 にしない）
+    assert set(sub["timing"]) == {"P1", "P2"}                     # 知らない設問は捨てる
+    assert sub["timing"]["P2"]["changes"] is None                   # 型の違う値は None（0 にしない）
     assert events_of(app, s, "PHASE_END")[-1].payload["phase"] == "pretest"
 
 

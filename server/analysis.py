@@ -19,6 +19,8 @@ from engine.core import Engine, replay
 from engine.events import Event
 from engine.export import _CYCLE_COLS, _DECISION_COLS, DECISION_REASONS
 
+from .instruments import choice_text, is_shuffled, pretest_scores, result_of, to_choice
+
 TABLES = ("participants", "cycles", "opportunities", "supports", "tests", "responses", "self_explain_grading")
 
 
@@ -66,6 +68,32 @@ def away_time(evs: list[Event]) -> tuple[int, float, int]:
     if start is not None:
         unknown += 1
     return n, round(total, 3), unknown
+
+
+def hidden_between(evs: list[Event], t0: float, t1: float) -> float:
+    """サーバの受信時刻で、[t0, t1] のうちタブが非表示（フォーカスを失っていた）だった秒数（pre-2 の解答時間に使う）。"""
+    total, since = 0.0, None
+    for e in evs:
+        if e.type != "FOCUS_CHANGE":
+            continue
+        if e.payload.get("away"):
+            if since is None:
+                since = e.t
+        elif since is not None:
+            total += max(0.0, min(e.t, t1) - max(since, t0))
+            since = None
+    if since is not None:
+        total += max(0.0, t1 - max(since, t0))
+    return round(total, 3)
+
+
+def _test_results(pid: str, inst: dict[str, Any], got: dict[str, dict[str, Any]]) -> dict[str, Optional[str]]:
+    """pre-2：設問 → correct / wrong / dont_know / None（表示の番号から instrument の並びに戻して採点し直す）。"""
+    out = {}
+    for it in inst.get("items", []):
+        if is_shuffled(it):
+            out[it["id"]] = result_of(it, to_choice(it, pid, got.get(it["id"], {}).get("answer")))
+    return out
 
 
 # ======================================================================== 参加者表
@@ -178,8 +206,16 @@ def participant_row(p: dict[str, Any], evs: list[Event], eng: Engine, instrument
         inst = instruments.get(phase_instrument.get(ph, ""), {})
         items = [it for it in inst.get("items", []) if it.get("type") == "choice" and "answer" in it]
         got = t.get(ph, {})
-        row[f"{ph}_score"] = sum(1 for it in items if got.get(it["id"], {}).get("answer") == it["answer"]) \
-            if ph in starts else None
+        if inst.get("pretest_version"):
+            # pre-2（前提知識テスト）：得点は prereq_score（共変量）と pointer_check_score・pointer_prior_flag。
+            # pretest_score（ポインタの事前テストの得点）は使わない
+            sc = pretest_scores(inst, _test_results(pid, inst, got)) if ph in starts else {}
+            row[f"{ph}_score"] = None
+            for k in ("pretest_version", "prereq_score", "pointer_check_score", "pointer_prior_flag", "dont_know_count"):
+                row[k] = sc.get(k)
+        else:
+            row[f"{ph}_score"] = sum(1 for it in items if got.get(it["id"], {}).get("answer") == it["answer"]) \
+                if ph in starts else None
         row[f"{ph}_choice_items"] = len(items)
         row[f"{ph}_answered"] = sum(1 for it in inst.get("items", []) if got.get(it["id"], {}).get("answer") not in (None, ""))
     # 質問紙（負担・必要性・データの質）
@@ -419,6 +455,9 @@ TEST_COLS = [
     "participant_id", "group", "phase", "form", "instrument_version", "item_id", "item_no", "topic", "type",
     "answered", "answer", "correct", "manual_score", "first_input_client_t", "last_input_client_t", "changes",
     "focus_ms", "time_to_first_input_ms", "submitted",
+    # pre-2（2026-12-15）：選んだ選択肢（instrument の並びの番号か dont_know）、correct / wrong / dont_know、
+    # 解答時間（フェーズの開始からその設問の最初・最後の回答を受けるまでの秒数。サーバの受信時刻で、タブの非表示を除く）
+    "category", "pretest_version", "choice", "choice_text", "result", "answer_first_s", "answer_last_s",
 ]
 
 
@@ -426,6 +465,7 @@ def test_rows(pid: str, group: str, evs: list[Event], instruments: dict[str, dic
               phase_instrument: dict[str, str]) -> list[dict[str, Any]]:
     ans = _last_answers(evs, "TEST_ANSWER")
     started = {e.payload.get("phase"): e.payload for e in evs if e.type == "PHASE_START"}
+    started_t = {e.payload.get("phase"): e.t for e in evs if e.type == "PHASE_START"}
     forms = {e.payload.get("phase"): e.payload for e in evs if e.type == "FORM_SUBMIT"}
     out = []
     for ph in ("pretest", "posttest"):
@@ -434,6 +474,16 @@ def test_rows(pid: str, group: str, evs: list[Event], instruments: dict[str, dic
         inst = instruments.get(phase_instrument.get(ph, ""), {})
         fs = forms.get(ph, {})
         shown = fs.get("shown_client_t")
+        t0 = started_t.get(ph)
+        first_t: dict[str, float] = {}
+        last_t: dict[str, float] = {}
+        for e in evs:
+            if e.type == "TEST_ANSWER" and e.payload.get("phase") == ph:
+                first_t.setdefault(e.payload.get("item_id"), e.t)
+                last_t[e.payload.get("item_id")] = e.t
+
+        def secs(t):
+            return None if t is None or t0 is None else round(t - t0 - hidden_between(evs, t0, t), 3)
         for no, it in enumerate([i for i in inst.get("items", []) if i.get("type") != "note"], 1):
             a = ans.get(ph, {}).get(it["id"], {})
             answer = a.get("answer")
@@ -441,7 +491,15 @@ def test_rows(pid: str, group: str, evs: list[Event], instruments: dict[str, dic
             tm = (fs.get("timing") or {}).get(it["id"]) or a.get("timing") or {}
             answered = answer not in (None, "")
             correct = None
-            if it.get("type") == "choice" and "answer" in it:
+            extra: dict[str, Any] = {"category": it.get("category"), "pretest_version": inst.get("pretest_version")}
+            if is_shuffled(it):
+                ch = to_choice(it, pid, answer)
+                res = result_of(it, ch)
+                correct = res == "correct"
+                extra.update({"choice": ch, "choice_text": choice_text(it, ch), "result": res,
+                              "answer_first_s": secs(first_t.get(it["id"])),
+                              "answer_last_s": secs(last_t.get(it["id"]))})
+            elif it.get("type") == "choice" and "answer" in it:
                 correct = (answer == it["answer"]) if answered else False
             first = tm.get("first_input_client_t")
             out.append({"participant_id": pid, "group": group, "phase": ph, "form": inst.get("form"),
@@ -451,7 +509,37 @@ def test_rows(pid: str, group: str, evs: list[Event], instruments: dict[str, dic
                         "first_input_client_t": first, "last_input_client_t": tm.get("last_input_client_t"),
                         "changes": tm.get("changes"), "focus_ms": tm.get("focus_ms"),
                         "time_to_first_input_ms": first - shown if isinstance(first, int) and isinstance(shown, int) else None,
-                        "submitted": ph in forms})
+                        "submitted": ph in forms, **extra})
+    return out
+
+
+PRETEST_SUMMARY_COLS = ["subset", "group", "n", "prereq_mean", "prereq_sd", "prereq_distribution",
+                        "pointer_check_mean", "pointer_prior_n"]
+
+
+def summarize_pretest(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """pre-2：群ごとの prereq_score の平均・標準偏差・分布と、pointer_prior_flag の人数。
+    subset=all（全員）と excl_pointer_prior（ポインタ既習の疑いの参加者を除く）の両方を出す。事前テストに到達していない
+    参加者（prereq_score が空）は数えない。"""
+    def num(v):
+        return None if v in (None, "") else int(v)
+    out = []
+    for subset in ("all", "excl_pointer_prior"):
+        groups = sorted({r.get("group") for r in rows if r.get("group")}) + ["ALL"]
+        for g in groups:
+            sel = [r for r in rows if num(r.get("prereq_score")) is not None and (g == "ALL" or r.get("group") == g)
+                   and not (subset == "excl_pointer_prior" and num(r.get("pointer_prior_flag")) == 1)]
+            sc = [num(r["prereq_score"]) for r in sel]
+            n = len(sc)
+            mean = sum(sc) / n if n else None
+            sd = (sum((x - mean) ** 2 for x in sc) / (n - 1)) ** 0.5 if n >= 2 else None
+            pcs = [num(r.get("pointer_check_score")) for r in sel if num(r.get("pointer_check_score")) is not None]
+            out.append({"subset": subset, "group": g, "n": n,
+                        "prereq_mean": None if mean is None else round(mean, 3),
+                        "prereq_sd": None if sd is None else round(sd, 3),
+                        "prereq_distribution": _cell({str(k): sc.count(k) for k in range(7)}),
+                        "pointer_check_mean": round(sum(pcs) / len(pcs), 3) if pcs else None,
+                        "pointer_prior_n": sum(1 for r in sel if num(r.get("pointer_prior_flag")) == 1)})
     return out
 
 

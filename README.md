@@ -217,6 +217,13 @@ OpenAI の確認（モデル変更時も実行）：`OPENAI_API_KEY=... python -
 - サイクルを選ぶと、そのサイクルの項目を強調し、右に HS の規則と h1〜h4、RU の規則 1〜4 をこのサイクルの値で評価した表（✓・✗・？＝Unknown で決まらない。実際に使われた規則に色）、保留（Pending）の理由、Unknown の特徴量、人手確認の印、全特徴量を出す。
 - 判定は保存済みのログを今の規則の版で再生して作り、保存済みの介入判断（DECISION）と一致するかを画面上部に出す（一致しなければ件数と項目）。記録は増やさない。学習者の文字列は textContent で表示する。
 
+## 2026-12-15 の決定（事前テストを前提知識テスト pre-2 にする）
+
+- 詳細は `REPORT_pretest.md`。仕様は `docs/spec_v1.5.md` §9。
+- `instruments/pretest.json` を 8 問（P1〜P6：配列・関数・値渡し、Q1〜Q2：ポインタ未習の確認）に差し替えた。選択肢は参加者ごとに並べ替え、「分からない」は最後（`server/instruments.py`）。制限時間は 7 分（`server/settings.py` の phases）。
+- 記録：TEST_ANSWER に choice・result（correct／wrong／dont_know）、FORM_SUBMIT に得点。分析用の表：participants.csv に prereq_score（共変量）・pointer_check_score・pointer_prior_flag、tests.csv に解答時間、`pretest_summary.csv`（群ごとの平均と分布、既習の疑いを除いた集計も）。
+- 事後テストはポインタの問題（B 版）のまま。
+
 ## 2026-12-15 の決定（支援問題の作り方 sp-2 とスキップの扱い。rule_version は変えない）
 
 - 詳細と判断の記録は `REPORT_support_bank.md`。仕様は `docs/spec_v1.5.md` §6 の【sp-2】。

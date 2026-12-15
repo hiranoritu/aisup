@@ -262,11 +262,15 @@
 
 | イベント | 項目 | 型 | 意味 | 用途 |
 |---|---|---|---|---|
-| TEST_ANSWER | phase / item_id | str | pretest（A 版）／ posttest（B 版）と設問 ID。設問の区分（topic：指す値の追跡・値渡しと参照渡し・配列とポインタ・記述）は `instruments/*.json` にあります | RQ2 |
-| | answer | int / str / list | 回答（選択肢の番号、記述、コード）。設問が変わるたびに記録します（約 0.8 秒ごとの自動保存） | RQ2 |
+| TEST_ANSWER | phase / item_id | str | pretest（2026-12-15 から前提知識テスト pre-2。それまでは A 版）／ posttest（B 版）と設問 ID。設問の区分（topic・category）は `instruments/*.json` にあります | RQ2 |
+| | answer | int / str / list | 回答（選択肢の番号、記述、コード）。設問が変わるたびに記録します（約 0.8 秒ごとの自動保存）。pre-2 では**画面に表示した並びでの番号**（選択肢は参加者ごとに並べ替えるため） | RQ2 |
+| | choice / choice_text | int / str | pre-2：instrument に書いた並びの選択肢の番号（「分からない」は `dont_know`）とその文字列 | RQ2 |
+| | result | str | pre-2：correct ／ wrong ／ dont_know | RQ2 |
+| | category / pretest_version | str | pre-2：prereq（P1〜P6）／ pointer_check（Q1〜Q2）と、事前テストの版 | RQ2, 再 |
 | | timing | object? | その時点の設問ごとの回答時間（下の表） | RQ2, 質 |
 | QUESTIONNAIRE_ANSWER | phase / item_id / answer / timing | — | 質問紙（background：履修状況、questionnaire：終了時の質問紙）の回答。記録の仕方は TEST_ANSWER と同じ | RQ3, 質 |
 | FORM_SUBMIT | phase | str | テスト・質問紙を確定して提出した（時間切れのときは記録されません） | 質 |
+| | prereq_score / pointer_check_score / pointer_prior_flag / dont_know_count / pretest_version | int / str | pre-2 の事前テストだけ：前提知識得点（0〜6）、ポインタ確認得点（0〜2）、ポインタ既習の疑い（確認の 2 問とも正解で 1）、「分からない」の数。分析では提出しなかった参加者も含めて回答から計算し直します | RQ2 |
 | | timing | object | 設問 ID → 設問ごとの回答時間（下の表）。提出の時点の値 | RQ2, 質 |
 | | shown_client_t / page_id | int? / str? | 回答の画面を表示した時刻（client_t）とページ | 質 |
 
@@ -342,7 +346,11 @@
 | supports_decided, supports_shown, supports_infeasible | 支援を選んだ回数・提示した回数・出せなかった回数 | RQ3 |
 | support_time_excl_rating_s | 提示した支援の所要時間の合計（必要性の評価の回答時間を除く） | RQ3 |
 | necessity_rating_mean, necessity_ratings_n | 支援ごとの必要性の評価（1〜4）の平均と件数 | RQ3 |
-| pretest_score, posttest_score | 選択式の正解数（記述の設問は含みません。フェーズに到達していなければ空欄） | RQ2 |
+| pretest_score, posttest_score | 選択式の正解数（記述の設問は含みません。フェーズに到達していなければ空欄）。事前テストが pre-2 のときは pretest_score は空欄で、代わりに下の prereq_score を使います | RQ2 |
+| pretest_version | 事前テストの版（pre-2。それより前のポインタの事前テストでは空欄） | 再 |
+| prereq_score | 前提知識得点（P1〜P6 の正答数、0〜6）。**事前の力の調整（共変量）と群の偏りの確認に使います**（2026-12-15 から。それまでの pretest_score の代わり） | RQ2 |
+| pointer_check_score, pointer_prior_flag | ポインタ確認得点（Q1〜Q2 の正答数、0〜2）と、ポインタ既習の疑い（2 問とも正解で 1）。疑いのある参加者を除いた分析と除かない分析を両方行います | RQ2 |
+| dont_know_count | 事前テストで「分からない」を選んだ設問の数 | 質 |
 | pretest_choice_items, posttest_choice_items | 選択式の設問数 | RQ2 |
 | pretest_answered, posttest_answered | 回答した設問数（記述を含む） | RQ2, 質 |
 | q_mental, q_frustration, q_support_burden, q_support_need, q_attention, q_external_ai, q_external_other, q_effort, q_data_use, q_comment | 質問紙の回答（§8） | RQ3, 質 |
@@ -442,6 +450,11 @@ v1.5-dev.4（2026-12-14）で C の分母を変え、列を足した（dev.3 ま
 | first_input_client_t, last_input_client_t, changes, focus_ms | 設問ごとの回答時間（§8）。提出時の値、なければ最後の回答時の値 |
 | time_to_first_input_ms | 回答の画面を表示してから、その設問に最初に答えるまでのミリ秒 |
 | submitted | 提出して確定したか（False は時間切れ） |
+| category, pretest_version | pre-2 の区分（prereq・pointer_check）と版 |
+| choice, choice_text, result | pre-2 の選んだ選択肢（instrument の並びの番号か dont_know）、その文字列、correct・wrong・dont_know（correct 列は result=correct のとき True） |
+| answer_first_s, answer_last_s | pre-2 の解答時間：フェーズの開始から、その設問の最初・最後の回答を受けるまでの秒数（サーバの受信時刻。タブが非表示だった時間を引く） |
+
+`pretest_summary.csv`（pre-2）：群ごと（group=ALL は全体）の、前提知識得点の人数・平均・標準偏差・分布（0〜6 点の人数）、ポインタ確認得点の平均、ポインタ既習の疑いの人数。subset=all（全員）と subset=excl_pointer_prior（疑いのある参加者を除く）の両方を出します。
 
 ### 10.6 回答の表 `responses.csv`（1 行 = 学習者用 AI の回答。2026-12-14）
 
