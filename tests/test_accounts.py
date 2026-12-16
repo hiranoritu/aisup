@@ -141,6 +141,7 @@ def test_http_one_url_register_login_start_learn_and_admin_csv(http):
     assert _req(base + "/api/admin/accounts.csv")[0] == 403
     ov = json.loads(_req(base + "/api/admin/overview", headers=ADMIN)[1])
     assert ov["accounts"] == {"registered": 1, "not_started": 0}
+    assert ov["participants"][0]["login_id"] == "sora_77"             # 管理画面にだけログイン ID を出す（2026-12-16）
     # 書き出し（研究用）にはログイン ID が出ない
     import zipfile
     with zipfile.ZipFile(io.BytesIO(app.export_zip())) as z:

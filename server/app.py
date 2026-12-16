@@ -539,13 +539,16 @@ class App:
     def overview(self) -> list[dict[str, Any]]:
         out = []
         now = self.clock()
+        # 管理画面にだけログイン ID（学籍番号、またはテスト用の ID）を出す（2026-12-16。テスト用の参加者を見分けて削除するため）
+        logins = {a["participant_id"]: a["login_id"] for a in self.store.accounts() if a["participant_id"]}
         for p in self.store.participants():
             s = self.session(p["participant_id"])
             with s.lock:
                 ph = s.phase()
                 dl = s.deadline()
                 out.append({
-                    "participant_id": p["participant_id"], "group": p["group"], "token": p["token"],
+                    "participant_id": p["participant_id"], "login_id": logins.get(p["participant_id"]),
+                    "group": p["group"], "token": p["token"],
                     "slot": p.get("slot"), "note": p["note"], "status": s.status,
                     "paused": s.paused_t is not None, "pause_used_s": int(s.pause_used_s),
                     "phase": ph["id"] if ph else None, "task_id": s.task.task_id if s.task else None,

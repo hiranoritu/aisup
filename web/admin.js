@@ -52,7 +52,7 @@ async function refresh() {
   const tb = $("rows"); tb.textContent = "";
   for (const p of data.participants) {
     const tr = document.createElement("tr");
-    tr.append(td(p.participant_id), td(p.group === "adaptive" ? "適応" : "一律"), td((STATUS[p.status] || p.status) + (p.paused ? "（一時停止中）" : "")),
+    tr.append(td(p.participant_id), td(p.login_id || "（URLで参加）"), td(p.group === "adaptive" ? "適応" : "一律"), td((STATUS[p.status] || p.status) + (p.paused ? "（一時停止中）" : "")),
       td(p.phase), td(p.task_id), td(mmss(p.remaining_s), "num"), td(ago(p.idle_s), "num"),
       td(String(p.cycles), "num"), td(String(p.interventions), "num"), td(String(p.questions), "num"),
       td(p.cost_usd.toFixed(2), "num"), td(String(p.contaminated_cycles), "num"), td(`${p.anomalies}/${p.errors}`, "num"));
@@ -70,7 +70,7 @@ async function refresh() {
       ops.append(" ", btn("停止", () => confirmDo(`${p.participant_id} の参加を停止します。元に戻せません。`, () => post("/api/admin/stop", { participant_id: p.participant_id, reason: "admin" }))));
     }
     // テスト用の参加者の削除（2026-12-16）。元に戻せないので、参加者 ID を打ち込んで確かめる
-    ops.append(" ", btn("削除", () => deleteParticipant(p.participant_id), "danger"));
+    ops.append(" ", btn("削除", () => deleteParticipant(p.participant_id, p.login_id), "danger"));
     tr.append(ops);
     if (p.limits.length || p.errors) tr.style.background = "#fff8e1";
     if (p.limits.some((k) => k.startsWith("block:"))) { tr.style.background = "#fdecea"; tr.title = "AI 利用上限で質問を停止中"; }
@@ -87,8 +87,8 @@ function confirmDo(msg, fn) {
   setTimeout(() => { pending = null; }, 5000);
 }
 
-async function deleteParticipant(pid) {
-  const typed = window.prompt(`${pid} の記録をすべて削除します（テスト用の参加者だけに使ってください）。\n`
+async function deleteParticipant(pid, loginId) {
+  const typed = window.prompt(`${pid}${loginId ? `（ログインID：${loginId}）` : ""} の記録をすべて削除します（テスト用の参加者だけに使ってください）。\n`
     + "アカウントも消え、割付表の枠は次の参加者が使います。元に戻せません。\n"
     + `よければ、参加者 ID「${pid}」を入力してください。`);
   if (typed === null) return;
