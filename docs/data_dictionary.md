@@ -17,7 +17,7 @@
 
 | 項目 | 型 | 意味 | 用途 |
 |---|---|---|---|
-| participant_id | str | 仮の参加者 ID（例：P001）。**学籍番号・氏名・メールアドレスはサーバに保存しません**。対応表は研究者がシステムの外（募集の Google フォームのスプレッドシート）で管理します（2026-12-15） | 全部 |
+| participant_id | str | 仮の参加者 ID（例：P001）。記録・書き出しはこの ID だけ。学籍番号（ログイン ID）との対応はサーバのアカウントの表にだけあり、管理画面の CSV で取り出す（2026-12-16）。氏名・メールアドレスは保存しません | 全部 |
 | token | str | 参加コード（参加トークン付き URL のトークンと同じ値）。**書き出しには含めません** | — |
 | grp | str | 群：`adaptive`（適応支援群）または `uniform`（一律支援群） | 全部 |
 | created_t | float | 参加者ができた時刻（参加トークン付き URL では、初めて開いた時刻） | 質 |
@@ -28,9 +28,9 @@
 `participant_id`（発行時に決める仮の ID）、`created_t`（発行時刻）、`note`（発行時のメモ）。初めて開いたときに participants に行ができる。
 
 **accounts テーブル・account_participants テーブル**（2026-12-16。追記のみ）：入口の URL から登録した参加者。`accounts` は
-`login_id`（参加者が自分で決める ID。学籍番号らしい形は登録で断る）・`password_hash`（PBKDF2-SHA256）・`created_t`。
-`account_participants` は「開始する」を押したときの `login_id_lower` → `participant_id`（仮の ID）。ログイン ID は**書き出し・分析用の表には
-含めず**、管理画面の「アカウントの一覧（CSV）」にだけ出す（募集のフォームと突き合わせて、学籍番号との対応をサーバの外で作るため）。
+`login_id`（**学籍番号**。2026-12-16）・`password_hash`（PBKDF2-SHA256）・`created_t`。
+`account_participants` は「開始する」を押したときの `login_id_lower` → `participant_id`（仮の ID）。学籍番号は**書き出し・分析用の表には
+含めず**、管理画面の「アカウントの一覧（CSV）」にだけ出す。
 participants の `note` は `account`。
 
 **deleted_participants テーブル**（2026-12-16。追記のみ）：管理画面で削除したテスト用の参加者。`participant_id`・`t`（削除した時刻）・

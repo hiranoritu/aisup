@@ -110,14 +110,15 @@ DEFAULT_SERVER_CONFIG: dict[str, Any] = {
         {"id": "questionnaire", "kind": "questionnaire", "time_limit_s": 600,
          "instrument": "instruments/questionnaire.json"},
     ],
-    # 参加者アカウント（2026-12-16）：入口は 1 つの URL。参加者が自分で決める ID とパスワードで登録する（参加登録コードなし）。
-    # reject_id_pattern に当たる ID（学籍番号らしい形：英字 0〜2 字＋数字 5 字以上＋英字 0〜2 字）は登録で断る。
-    # mapping_form_url：登録後に「この ID を募集のフォームに書いてください」と案内するときのリンク（空なら文だけ）
+    # 参加者アカウント（2026-12-16）：入口は 1 つの URL。ログイン ID は学籍番号（研究者の決定。同日、自分で決める ID から変更）。
+    # 参加登録コードなし。記録・書き出しは開始時の仮の参加者 ID（P001 など）だけで、学籍番号はアカウントの表と管理画面の CSV にだけある。
+    # reject_id_pattern：断る ID の正規表現（空なら使わない）。mapping_form_url / mapping_message：登録後に募集のフォームへ
+    # ID を書いてもらう案内（学籍番号をログイン ID にしたので、既定では出さない）
     "account": {
         "self_registration": True,
-        "reject_id_pattern": "^[A-Za-z]{0,2}[0-9]{5,}[A-Za-z]{0,2}$",
+        "reject_id_pattern": "",
         "mapping_form_url": "",
-        "mapping_message": "参加の受付のため、募集のときに回答したフォームに、いま決めた ID を書いてください（学籍番号との対応は研究者だけが扱います）。",
+        "mapping_message": "",
     },
     "session": {
         "expiry_s": 86400,           # 最初に開いてからこの秒数で無効（§13-10）

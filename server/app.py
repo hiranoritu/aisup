@@ -424,7 +424,7 @@ class App:
         login_id = str(login_id or "").strip()
         validate_new_account(login_id, password, ac.get("reject_id_pattern", ""))
         if not self.store.add_account(login_id, hash_password(password), self.clock()):
-            raise AccountError("この ID はすでに使われています。別の ID にするか、ログインしてください。")
+            raise AccountError("この学籍番号はすでに登録されています。ログインしてください。")
         self.logins.registered(client)
         return self.logins.issue(login_id)
 
@@ -436,7 +436,7 @@ class App:
         if acc is None or not verify_password(str(password or ""), acc["password_hash"]):
             if login_id:
                 self.logins.login_failed(login_id)
-            raise AccountError("ID またはパスワードが正しくありません。")
+            raise AccountError("学籍番号またはパスワードが正しくありません。")
         self.logins.login_ok(login_id)
         return self.logins.issue(acc["login_id"])
 
@@ -484,7 +484,7 @@ class App:
     # ---------------------------------------------------------------- 参加トークン（2026-12-15）
     def issue_invites(self, count: int, note: str = "") -> list[dict[str, Any]]:
         """1 人 1 つの参加トークン付き URL を発行する。仮の参加者 ID（P001 など）は発行時に決める。
-        学籍番号・氏名・メールアドレスはサーバに保存しない（対応表は研究者がサーバの外で管理する）。"""
+        URL の参加者の学籍番号はサーバに保存しない（対応表は研究者がサーバの外で管理する）。"""
         if not isinstance(count, int) or isinstance(count, bool) or not 1 <= count <= 500:
             raise BadRequest("count: 1〜500")
         out = []
@@ -997,7 +997,7 @@ class Handler(BaseHTTPRequestHandler):
         self._json(200, {"invites": [{**r, "url": f"{base}/s/{r['invite_token']}"} for r in rows]})
 
     def api_admin_accounts_csv(self, _q):
-        """ログイン ID と仮の参加者 ID の対応（CSV）。募集のフォームの ID と突き合わせて、学籍番号との対応をサーバの外で作る。"""
+        """ログイン ID（学籍番号。2026-12-16）と仮の参加者 ID の対応（CSV）。研究用の書き出しには含めない。"""
         self._admin()
         rows = [{"login_id": r["login_id"], "participant_id": r["participant_id"] or "",
                  "registered": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(r["created_t"])),

@@ -1,5 +1,6 @@
-"""参加者アカウント（2026-12-16）：入口は 1 つの URL。自分で決める ID（学籍番号は使わない）とパスワードで登録 →
-ログイン → 開始画面の開始ボタン。参加登録コードは求めない。記録の参加者 ID は開始時の仮の ID（P001 など）。"""
+"""参加者アカウント（2026-12-16）：入口は 1 つの URL。学籍番号（ログイン ID）とパスワードで登録 →
+ログイン → 開始画面の開始ボタン。参加登録コードは求めない。記録の参加者 ID は開始時の仮の ID（P001 など）で、
+学籍番号は記録・書き出しに含めない。テストの学籍番号は架空のもの。"""
 import csv
 import io
 import json
@@ -30,15 +31,18 @@ def test_password_hash_roundtrip():
     assert not verify_password("x", "garbage")
 
 
-@pytest.mark.parametrize("login_id", ["B233114w", "233114", "ab12345", "B1234567X"])
-def test_student_number_like_ids_are_refused(login_id):
-    with pytest.raises(AccountError, match="学籍番号"):
+@pytest.mark.parametrize("login_id", ["b000001x", "000001", "ab12345", "B1234567X"])
+def test_reject_pattern_still_works_when_configured(login_id):
+    with pytest.raises(AccountError, match="使えません"):
         validate_new_account(login_id, "password123", PATTERN)
 
 
-@pytest.mark.parametrize("login_id", ["neko_2025", "sakura-7", "kumo12", "abc"])
-def test_self_chosen_ids_are_accepted(login_id):
-    validate_new_account(login_id, "password123", PATTERN)
+@pytest.mark.parametrize("login_id", ["b000001x", "B000002Y", "000003", "abc"])
+def test_student_numbers_are_accepted_by_default(login_id, tmp_path):
+    """2026-12-16：ログイン ID は学籍番号。既定の設定では断らない。"""
+    app = _app(tmp_path)
+    assert app.server_cfg["account"]["reject_id_pattern"] == ""
+    app.register_account(login_id, "password123", "c")
 
 
 def test_register_without_code_login_start_allocates_pseudonymous_id(tmp_path):
@@ -65,15 +69,15 @@ def test_register_without_code_login_start_allocates_pseudonymous_id(tmp_path):
 
 def test_registration_validation_and_duplicates(tmp_path):
     app = _app(tmp_path)
-    with pytest.raises(AccountError, match="学籍番号"):
-        app.register_account("B233114w", "password123", "c")
+    with pytest.raises(AccountError, match="半角の英数字"):
+        app.register_account("学籍番号", "password123", "c")
     with pytest.raises(AccountError, match="パスワードを入力"):
         app.register_account("kumo12", "", "c")
     app.register_account("short1", "abc", "c")                      # パスワードの文字数の下限はない
     with pytest.raises(AccountError, match="別のもの"):
         app.register_account("kumo1234", "kumo1234", "c")
     app.register_account("kumo12", "password123", "c")
-    with pytest.raises(AccountError, match="すでに使われています"):
+    with pytest.raises(AccountError, match="すでに登録されています"):
         app.register_account("KUMO12", "password456", "c")
 
 
@@ -119,11 +123,9 @@ def http(tmp_path):
 def test_http_one_url_register_login_start_learn_and_admin_csv(http):
     app, base = http
     st, page = _req(base + "/login.html")
-    assert st == 200 and b"reg-code" not in page and "学籍番号".encode() not in page
+    assert st == 200 and b"reg-code" not in page and "学籍番号".encode() in page
     st, body = _req(base + "/api/account/config")
     assert json.loads(body)["registration_open"] is True
-    st, body = _req(base + "/api/account/register", {"login_id": "B233114w", "password": "password123"})
-    assert st == 400 and "学籍番号" in json.loads(body)["message"]
     st, body = _req(base + "/api/account/register", {"login_id": "sora_77", "password": "password123"})
     acct = {"X-Account-Token": json.loads(body)["account_token"]}
     assert json.loads(_req(base + "/api/account/me", headers=acct)[1])["started"] is False

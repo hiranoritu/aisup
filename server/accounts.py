@@ -1,11 +1,10 @@
-"""参加者アカウント（2026-12-16。12-08 の方式を、学籍番号を使わない形で戻したもの）。
+"""参加者アカウント（2026-12-16）。
 
-- 入口は 1 つの URL（トップページ → /login.html）。参加者が**自分で決める ID**（学籍番号や名前は使わない）と
-  パスワードでアカウントを作り、ログインして開始画面の「開始する」で始める。参加登録コードは求めない（研究者の決定）。
-- 学籍番号らしい形の ID は登録で断る（設定 account.reject_id_pattern）。学籍番号との対応は、参加者が登録後に
-  募集の Google フォームに ID を書くことで、研究者がサーバの外で取る。
-- 記録・書き出しの参加者 ID は、開始したときに割り当てる仮の ID（P001 など）。ログイン ID と仮の ID の対応は
-  サーバの accounts / account_participants 表にあり、管理画面の CSV でだけ見られる。
+- 入口は 1 つの URL（トップページ → /login.html）。**ログイン ID は学籍番号**（研究者の決定。同日、自分で決める ID から変更：
+  募集のフォームはスマホで答え、実験はパソコンで行うので、登録後にフォームへ ID を書いてもらう手間をなくすため）。
+  パスワードでアカウントを作り、ログインして開始画面の「開始する」で始める。参加登録コードは求めない。
+- 記録・書き出しの参加者 ID は、開始したときに割り当てる仮の ID（P001 など）。学籍番号（ログイン ID）と仮の ID の対応は
+  サーバの accounts / account_participants 表にだけあり、管理画面の CSV でだけ見られる。研究用の書き出しには含めない。
 - パスワードは PBKDF2-SHA256（ソルトつき）で保存し、平文は保存しない。
 - ログインの状態はサーバのメモリにだけ持つ（再起動したらログインし直す）。学習画面に入った後は、参加者ごとの
   参加コード（token）で通信するので、再起動しても学習は続けられる。
@@ -55,13 +54,13 @@ def verify_password(password: str, stored: str) -> bool:
 
 def validate_new_account(login_id: str, password: str, reject_id_pattern: str = "") -> None:
     if not LOGIN_ID_RE.match(login_id or ""):
-        raise AccountError("ID は半角の英数字で入力してください（- と _ も使えます。3〜32 文字）。")
+        raise AccountError("学籍番号を半角の英数字で入力してください。")
     if reject_id_pattern and re.search(reject_id_pattern, login_id):
-        raise AccountError("学籍番号は ID に使わないでください。自分で決めた別の ID にしてください。")
+        raise AccountError("この ID は使えません。")
     if not isinstance(password, str) or not PASSWORD_MIN <= len(password) <= PASSWORD_MAX:
         raise AccountError("パスワードを入力してください。")
     if password == login_id:
-        raise AccountError("パスワードは ID と別のものにしてください。")
+        raise AccountError("パスワードは学籍番号と別のものにしてください。")
 
 
 class LoginSessions:

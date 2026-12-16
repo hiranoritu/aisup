@@ -15,7 +15,7 @@
   <div class="page-card acct-card">
     <h2>ログイン</h2>
     <form id="login-form" class="acct-form">
-      <label>ID<input id="login-id" autocomplete="username" required></label>
+      <label>学籍番号<input id="login-id" autocomplete="username" required></label>
       <label>パスワード<input id="login-pw" type="password" autocomplete="current-password" required></label>
       <p id="login-err" class="acct-err" role="alert" hidden></p>
       <div class="acct-actions"><button class="primary" type="submit">ログイン</button></div>
@@ -28,12 +28,11 @@
   <div class="page-card acct-card">
     <h2>アカウントの作成</h2>
     <form id="register-form" class="acct-form">
-      <label>ID（自分で決める）<input id="reg-id" autocomplete="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_\-]{3,32}"></label>
-      <p class="acct-note">半角の英数字（- と _ も使えます）で 3〜32 文字。
-        このあと、募集のときに回答したフォームにこの ID を書いてもらいます。</p>
+      <label>学籍番号<input id="reg-id" autocomplete="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_\-]{3,32}"></label>
+      <p class="acct-note">半角の英数字で入力してください。</p>
       <label>パスワード<input id="reg-pw" type="password" autocomplete="new-password" required></label>
       <label>パスワード（確認）<input id="reg-pw2" type="password" autocomplete="new-password" required></label>
-      <p class="acct-note">途中で中断したときに、この ID とパスワードでログインして再開します。忘れないように控えてください。</p>
+      <p class="acct-note">途中で中断したときに、学籍番号とこのパスワードでログインして再開します。忘れないように控えてください。</p>
       <p id="reg-err" class="acct-err" role="alert" hidden></p>
       <div class="acct-actions"><button class="primary" type="submit">作成する</button></div>
     </form>

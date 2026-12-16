@@ -76,7 +76,7 @@ def test_no_account_table_and_no_personal_fields(tmp_path):
     assert "invites" in tables
     cols = {r[1] for r in db.execute("pragma table_info(invites)")}
     assert cols == {"invite_token", "participant_id", "created_t", "note"}
-    # 2026-12-16 にアカウント（自分で決める ID）を戻したが、学籍番号・氏名・メールの列はない
+    # 2026-12-16 にアカウントを戻した（ログイン ID は学籍番号）。氏名・メールの列はない
     acols = {r[1] for r in db.execute("pragma table_info(accounts)")}
     assert acols == {"login_id", "login_id_lower", "password_hash", "created_t"}
 

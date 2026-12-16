@@ -1,4 +1,4 @@
-// 参加者の入口：アカウントの作成・ログイン・開始（2026-12-08。2026-12-16 に参加登録コードをなくし、ID は自分で決める形にした）。
+// 参加者の入口：アカウントの作成・ログイン・開始（2026-12-08。2026-12-16 に参加登録コードをなくし、ログイン ID は学籍番号にした）。
 // ログインの鍵（account token）は sessionStorage、開始後の参加コードは localStorage に置き、学習画面（/）へ移る。
 "use strict";
 
@@ -58,18 +58,18 @@ async function showStart() {
   $("start").hidden = false;
   if (!me.started) {
     $("start-title").textContent = "開始";
-    $("start-msg").textContent = `${me.login_id} さん、準備ができたら「開始する」を押してください。`
+    $("start-msg").textContent = `学籍番号 ${me.login_id} でログインしています。準備ができたら「開始する」を押してください。`
       + "開始すると、説明と同意、環境の確認のあと、課題に進みます。";
     $("start").textContent = "開始する";
   } else if (me.status === "active" || me.status === "not_started") {
     $("start-title").textContent = "再開";
-    $("start-msg").textContent = `${me.login_id} さん、前回の続きから再開できます。`;
+    $("start-msg").textContent = `学籍番号 ${me.login_id} でログインしています。前回の続きから再開できます。`;
     $("start").textContent = "続きから再開する";
   } else {
     $("start-title").textContent = "終了";
     $("start-msg").textContent = me.status === "expired"
-      ? `${me.login_id} さんの参加の期限が過ぎました。研究の担当者に連絡してください。`
-      : `${me.login_id} さんの参加は終了しています。ご協力ありがとうございました。`;
+      ? `学籍番号 ${me.login_id} の参加の期限が過ぎました。研究の担当者に連絡してください。`
+      : `学籍番号 ${me.login_id} の参加は終了しています。ご協力ありがとうございました。`;
     $("start").hidden = true;
   }
   show("view-start");
@@ -95,7 +95,9 @@ $("register-form").addEventListener("submit", async (ev) => {
     const r = await call("/api/account/register", { login_id: id, password: $("reg-pw").value });
     store("session", ACCT_KEY, r.account_token);
     $("reg-pw").value = ""; $("reg-pw2").value = "";
-    // 登録の後：ID を表示し、募集のフォームに書いてもらう（学籍番号との対応はサーバの外で取る）
+    // 登録の後：募集のフォームに ID を書いてもらう案内を設定したときだけ、その画面を出す（2026-12-16：学籍番号を ID に
+    // したので既定では出さず、そのまま開始画面へ）
+    if (!mapping.message && !mapping.url) { await showStart(); return; }
     $("reg-done-id").textContent = id;
     $("reg-done-msg").textContent = mapping.message;
     $("reg-done-link").hidden = !mapping.url;

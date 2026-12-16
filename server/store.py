@@ -46,7 +46,7 @@ CREATE TRIGGER IF NOT EXISTS invites_no_update BEFORE UPDATE ON invites
     BEGIN SELECT RAISE(ABORT, 'invites is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS invites_no_delete BEFORE DELETE ON invites
     BEGIN SELECT RAISE(ABORT, 'invites is append-only'); END;
--- 参加者アカウント（2026-12-16）。ログイン ID は参加者が自分で決めるもの（学籍番号は使わない）。追記のみ
+-- 参加者アカウント（2026-12-16）。ログイン ID は学籍番号（同日に変更）。記録・書き出しには含めない。追記のみ
 CREATE TABLE IF NOT EXISTS accounts (
     login_id TEXT PRIMARY KEY,
     login_id_lower TEXT NOT NULL UNIQUE,

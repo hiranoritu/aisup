@@ -7,6 +7,5 @@
     "features_shadow": {"model": "gpt-6.1-terra", "params": {"reasoning_effort": "none"}, "timeout_s": 8},
     "support":  {"model": "gpt-6.1-terra", "params": {"reasoning_effort": "low"},  "timeout_s": 12},
     "grade":    {"model": "gpt-6.1-terra", "params": {"reasoning_effort": "low"},  "timeout_s": 12}
-  },
-  "account": {"mapping_form_url": "https://forms.gle/eMfxEZr4eMZfLykR9"}
+  }
 }
