@@ -174,7 +174,7 @@ def test_ai_run_and_materials_are_not_available_during_pretest(tmp_path):
 
 def test_pretest_time_limit_is_7_minutes_and_main_is_unchanged(tmp_path):
     limits = {p["id"]: p["time_limit_s"] for p in DEFAULT_SERVER_CONFIG["phases"]}
-    assert limits["pretest"] == 420 and limits["main"] == 2700
+    assert limits["pretest"] == 420 and limits["main"] == 3000
     # 主演習の時間は設定ファイルで変えられる
     phases = [dict(p) for p in DEFAULT_SERVER_CONFIG["phases"]]
     next(p for p in phases if p["id"] == "main")["time_limit_s"] = 2880

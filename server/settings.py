@@ -103,8 +103,9 @@ DEFAULT_SERVER_CONFIG: dict[str, Any] = {
         # 2026-12-15：事前テストを前提知識テスト（pre-3、8 問）にし、制限時間を 10 分から 7 分にした。
         # 介入前の力を測るため、導入の練習（intro_sum）の前に置く（練習課題と P2・P6 の内容が近いため。研究者の決定）
         {"id": "pretest", "kind": "test", "time_limit_s": 420, "instrument": "instruments/pretest.json"},
-        {"id": "intro", "kind": "tasks", "time_limit_s": 600, "tasks": ["intro_sum"]},
-        {"id": "main", "kind": "tasks", "time_limit_s": 2700, "tasks": ["main_swap", "main_minmax", "main_sumavg", "main_scale"]},
+        # 2026-12-16：練習 10 分→8 分、主課題 45 分→50 分（研究者の決定）
+        {"id": "intro", "kind": "tasks", "time_limit_s": 480, "tasks": ["intro_sum"]},
+        {"id": "main", "kind": "tasks", "time_limit_s": 3000, "tasks": ["main_swap", "main_minmax", "main_sumavg", "main_scale"]},
         {"id": "post", "kind": "tasks", "time_limit_s": 1500, "tasks": ["post_reverse", "post_sign"]},
         {"id": "posttest", "kind": "test", "time_limit_s": 600, "instrument": "instruments/posttest.json"},
         {"id": "questionnaire", "kind": "questionnaire", "time_limit_s": 600,
