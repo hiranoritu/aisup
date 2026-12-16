@@ -12,7 +12,7 @@ async function api(path, body) {
   const opt = { headers: { "X-Admin-Token": TOKEN } };
   if (body !== undefined) { opt.method = "POST"; opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
   const r = await fetch(path, opt);
-  if (!r.ok) { const j = await r.json().catch(() => ({})); const e = new Error(j.error || r.statusText); e.status = r.status; throw e; }
+  if (!r.ok) { const j = await r.json().catch(() => ({})); const e = new Error(j.detail || j.error || r.statusText); e.status = r.status; throw e; }
   return r;
 }
 
@@ -69,6 +69,8 @@ async function refresh() {
       ops.append(" ", btn("次のフェーズへ", () => confirmDo(`${p.participant_id} を次のフェーズへ強制的に進めます。`, () => post("/api/admin/force_next", { participant_id: p.participant_id }))));
       ops.append(" ", btn("停止", () => confirmDo(`${p.participant_id} の参加を停止します。元に戻せません。`, () => post("/api/admin/stop", { participant_id: p.participant_id, reason: "admin" }))));
     }
+    // テスト用の参加者の削除（2026-12-16）。元に戻せないので、参加者 ID を打ち込んで確かめる
+    ops.append(" ", btn("削除", () => deleteParticipant(p.participant_id), "danger"));
     tr.append(ops);
     if (p.limits.length || p.errors) tr.style.background = "#fff8e1";
     if (p.limits.some((k) => k.startsWith("block:"))) { tr.style.background = "#fdecea"; tr.title = "AI 利用上限で質問を停止中"; }
@@ -83,6 +85,20 @@ function confirmDo(msg, fn) {
   pending = { msg };
   toast(msg + " もう一度押すと実行します。");
   setTimeout(() => { pending = null; }, 5000);
+}
+
+async function deleteParticipant(pid) {
+  const typed = window.prompt(`${pid} の記録をすべて削除します（テスト用の参加者だけに使ってください）。\n`
+    + "アカウントも消え、割付表の枠は次の参加者が使います。元に戻せません。\n"
+    + `よければ、参加者 ID「${pid}」を入力してください。`);
+  if (typed === null) return;
+  if (typed.trim() !== pid) { toast("ID が一致しないので削除しませんでした"); return; }
+  try {
+    const r = await api("/api/admin/delete", { participant_id: pid, confirm: pid });
+    const j = await r.json();
+    toast(`${pid} を削除しました（記録 ${j.events} 件）`);
+  } catch (e) { toast("削除できませんでした: " + e.message); }
+  refresh();
 }
 
 async function post(path, body) {

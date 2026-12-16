@@ -96,6 +96,12 @@ class LoginSessions:
         with self._lock:
             self._sessions.pop(tok, None)
 
+    def revoke_login(self, login_id: str) -> None:
+        """その ID のログインをすべて切る（アカウントを消したとき）。"""
+        with self._lock:
+            for tok in [k for k, (lid, _) in self._sessions.items() if lid.lower() == login_id.lower()]:
+                del self._sessions[tok]
+
     # ログインの失敗回数 ----------------------------------------------------
     def login_locked(self, login_id: str) -> bool:
         with self._lock:

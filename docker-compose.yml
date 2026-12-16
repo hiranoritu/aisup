@@ -24,6 +24,7 @@ services:
     environment:
       OPENAI_API_KEY: ${OPENAI_API_KEY}
       ADMIN_TOKEN: ${ADMIN_TOKEN}
+      CONTACT_EMAIL: ${CONTACT_EMAIL:-}
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
       # 参加者に渡す URL の先頭（管理画面で発行する /s/<トークン> の URL に使う）
       PUBLIC_BASE_URL: https://${DOMAIN}

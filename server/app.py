@@ -120,12 +120,15 @@ class App:
         self.phase_index = {p["id"]: i for i, p in enumerate(self.phases)}
         self.docs: dict[str, dict] = {}
         self.instruments: dict[str, dict] = {}
+        # 研究者の連絡先（2026-12-16）。公開のリポジトリに載せないよう、環境変数（deploy/.env）から読む。
+        # 同意書の {{CONTACT_EMAIL}} と、入口の画面（login.html）に出す
+        self.contact_email = os.environ.get("CONTACT_EMAIL", "").strip()
         for ph in self.phases:
             if ph["kind"] not in PHASE_KINDS:
                 raise ValueError(f"phase {ph['id']}: unknown kind {ph['kind']}")
             if ph.get("doc"):
                 with open(abspath(ph["doc"]), encoding="utf-8") as f:
-                    text = f.read()
+                    text = f.read().replace("{{CONTACT_EMAIL}}", self.contact_email or "＿＿＿＿")
                 self.docs[ph["doc"]] = {"text": text, "version": _sha(text)}
             if ph.get("instrument"):
                 with open(abspath(ph["instrument"]), encoding="utf-8") as f:
@@ -302,6 +305,30 @@ class App:
         self.store.add_server_run(self.clock(), info)
         return info
 
+    def delete_participant(self, pid: str) -> dict[str, Any]:
+        """テスト用の参加者を消す（2026-12-16。管理画面から）。記録・参加者表・アカウント（あれば）を消し、
+        割付表の枠は空く（次の参加者が使う）。消す前にバックアップを取る（誤って消したときに戻せるように）。
+        質問の処理中など、その参加者の処理が動いているときは断る。"""
+        if not any(p["participant_id"] == pid for p in self.store.participants()):
+            raise BadRequest("participant not found")
+        s = self.session(pid)
+        if not s.flow.acquire(blocking=False):
+            raise Busy("その参加者の処理が動いています。少し待ってからもう一度押してください。")
+        try:
+            with self._create_lock, s.lock:
+                self.backup(f"before_delete_{pid}")
+                login = next((a["login_id"] for a in self.store.accounts() if a["participant_id"] == pid), None)
+                info = self.store.delete_participant(pid, self.clock())
+                s.deleted = True
+                with self._slock:
+                    self._sessions.pop(pid, None)
+                if login:
+                    self.logins.revoke_login(login)
+        finally:
+            s.flow.release()
+        self.notify(f"{pid}: テスト用の参加者として削除しました（記録 {info['events']} 件）")
+        return {"participant_id": pid, **info}
+
     def on_session_end(self, s: ParticipantSession) -> None:
         self.backup(f"end_{s.pid}")
         self.notify(f"{s.pid}: すべてのフェーズに到達しました")
@@ -349,7 +376,8 @@ class App:
 
     def _next_pid(self) -> str:
         taken = {p["participant_id"].lower() for p in self.store.participants()} | \
-            {i["participant_id"].lower() for i in self.store.invites()}
+            {i["participant_id"].lower() for i in self.store.invites()} | \
+            {d["participant_id"].lower() for d in self.store.deleted_participants()}   # 消した ID も使い回さない
         k = len(taken) + 1
         while f"P{k:03d}".lower() in taken:
             k += 1
@@ -587,6 +615,7 @@ class App:
                 "instruments": {k: v["version"] for k, v in self.instruments.items()},
                 "allocation_file_hash": self.allocation_hash,
                 "participants": [{k: v for k, v in p.items() if k != "token"} for p in self.store.participants()],
+                "deleted_participants": self.store.deleted_participants(),
             }, ensure_ascii=False, indent=2))
             feat_rows: list[dict] = []
             sup_counts: Counter = Counter()
@@ -803,7 +832,7 @@ class Handler(BaseHTTPRequestHandler):
         """入口の画面の表示用（登録を受け付けているか、登録後の案内）。"""
         ac = self.app.server_cfg["account"]
         self._json(200, {"registration_open": bool(ac["self_registration"]), "mapping_form_url": ac.get("mapping_form_url", ""),
-                         "mapping_message": ac.get("mapping_message", "")})
+                         "mapping_message": ac.get("mapping_message", ""), "contact_email": self.app.contact_email})
 
     def api_account_register(self, _q):
         b = self._body()
@@ -1018,6 +1047,14 @@ class Handler(BaseHTTPRequestHandler):
         self._admin_session(b).stop(str(b.get("reason") or "admin"))
         self._json(200, {"ok": True})
 
+    def api_admin_delete(self, _q):
+        self._admin()
+        b = self._body()
+        pid = str(b.get("participant_id") or "")
+        if not pid or b.get("confirm") != pid:      # 打ち間違いで別の人を消さないよう、ID をもう一度送らせる
+            raise BadRequest("confirm must equal participant_id")
+        self._json(200, self.app.delete_participant(pid))
+
     def api_admin_force_next(self, _q):
         self._admin()
         b = self._body()
@@ -1091,6 +1128,7 @@ ROUTES = {
     ("GET", "/api/admin/overview"): Handler.api_admin_overview,
     ("POST", "/api/admin/participants"): Handler.api_admin_create,
     ("POST", "/api/admin/stop"): Handler.api_admin_stop,
+    ("POST", "/api/admin/delete"): Handler.api_admin_delete,
     ("POST", "/api/admin/force_next"): Handler.api_admin_force_next,
     ("GET", "/api/admin/participant"): Handler.api_admin_participant,
     ("GET", "/api/admin/export"): Handler.api_admin_export,

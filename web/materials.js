@@ -115,6 +115,7 @@ const Materials = {
     body.append(renderMarkdown(m.content));
     body.scrollTop = 0;
     document.getElementById("materials-panel").hidden = false;
+    document.body.classList.add("mat-open");       // 作業画面を詰める（style.css）
     this.mark();
     enqueue("MATERIAL_VIEW", { material_id: id, action: "open" });
   },
@@ -123,6 +124,7 @@ const Materials = {
     enqueue("MATERIAL_VIEW", { material_id: this.openId, action: "close" });
     this.openId = null;
     document.getElementById("materials-panel").hidden = true;
+    document.body.classList.remove("mat-open");
     this.mark();
   },
   mark() {

@@ -160,3 +160,67 @@ def test_ended_participant_reopening_page_is_not_blocked_as_other_tab(tmp_path):
     assert s.client_events([], "page-b")["ok"] is True
     with pytest.raises(OtherPage):                     # 前の画面は止まる
         s.client_events([], "page-a")
+
+
+def test_admin_deletes_test_participant_and_its_account(tmp_path):
+    """管理画面のテスト用の参加者の削除（2026-12-16）：記録・アカウントが消え、枠は空き、ID は使い回さない。"""
+    app = _app(tmp_path)
+    app.register_account("test01", "pw", "c")
+    app.account_start("test01")
+    app.register_account("real01", "pw", "c")
+    app.account_start("real01")
+    app.session("P001").hello("pg", PC_INFO)
+    n_before = len(app.store.events("P002"))
+    r = app.delete_participant("P001")
+    assert r["events"] > 0 and r["had_account"] is True
+    assert [p["participant_id"] for p in app.store.participants()] == ["P002"]
+    assert app.store.events("P001") == [] and len(app.store.events("P002")) == n_before   # 他の人は消えない
+    assert app.store.account("test01") is None and app.store.account("real01") is not None
+    with pytest.raises(AccountError):
+        app.login_account("test01", "pw")
+    assert [d["participant_id"] for d in app.store.deleted_participants()] == ["P001"]
+    # 追記のみの守りは元に戻っている
+    import sqlite3
+    with pytest.raises(sqlite3.DatabaseError, match="append-only"):
+        app.store._db.execute("DELETE FROM events WHERE participant_id='P002'")
+    # 空いた枠（slot 1）を次の参加者が使い、仮の ID は P001 を使い回さない
+    app.register_account("test02", "pw", "c")
+    app.account_start("test02")
+    newp = [p for p in app.store.participants() if p["participant_id"] not in ("P002",)][0]
+    assert newp["slot"] == 1 and newp["participant_id"] == "P003"
+
+
+def test_http_admin_delete_requires_admin_and_confirmation(http):
+    app, base = http
+    app.register_account("test01", "pw", "c")
+    app.account_start("test01")
+    assert _req(base + "/api/admin/delete", {"participant_id": "P001", "confirm": "P001"})[0] == 403
+    st, _ = _req(base + "/api/admin/delete", {"participant_id": "P001", "confirm": "P00"}, ADMIN)
+    assert st == 400 and len(app.store.participants()) == 1
+    st, body = _req(base + "/api/admin/delete", {"participant_id": "P001", "confirm": "P001"}, ADMIN)
+    assert st == 200 and app.store.participants() == []
+    z = json.loads(_req(base + "/api/admin/overview", headers=ADMIN)[1])
+    assert z["participants"] == []
+    import zipfile
+    with zipfile.ZipFile(io.BytesIO(app.export_zip())) as zf:
+        assert json.loads(zf.read("manifest.json"))["deleted_participants"][0]["participant_id"] == "P001"
+
+
+def test_contact_email_comes_from_env_into_consent_and_login_config(tmp_path, monkeypatch):
+    """研究者の連絡先（2026-12-16）：リポジトリには書かず、環境変数 CONTACT_EMAIL から同意書と入口の画面に出す。"""
+    monkeypatch.setenv("CONTACT_EMAIL", "contact@example.org")
+    app = _app(tmp_path)
+    text = next(d["text"] for k, d in app.docs.items() if "consent" in k)
+    assert "連絡先：contact@example.org" in text and "{{CONTACT_EMAIL}}" not in text
+    monkeypatch.delenv("CONTACT_EMAIL")
+    app2 = make_app(tmp_path / "b", Script())
+    text2 = next(d["text"] for k, d in app2.docs.items() if "consent" in k)
+    assert "連絡先：＿＿＿＿" in text2
+
+
+def test_http_account_config_has_contact(http, monkeypatch):
+    app, base = http
+    app.contact_email = "contact@example.org"
+    assert json.loads(_req(base + "/api/account/config")[1])["contact_email"] == "contact@example.org"
+    st, page = _req(base + "/login.html")
+    assert b'id="contact"' in page

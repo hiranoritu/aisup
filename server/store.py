@@ -1,6 +1,8 @@
 """追記専用イベントストア（SQLite）。仕様 §2：ログは追記のみ（上書き・削除しない）。
 
 UPDATE / DELETE はトリガで拒否する。参加者表も追記のみ。
+例外（2026-12-16）：研究者が管理画面で「テスト用の参加者の削除」をしたときだけ、その参加者の行を消す
+（delete_participant）。消したことは deleted_participants 表に残し、書き出しの manifest にも載せる。
 """
 from __future__ import annotations
 
@@ -75,6 +77,16 @@ CREATE TRIGGER IF NOT EXISTS server_runs_no_update BEFORE UPDATE ON server_runs
     BEGIN SELECT RAISE(ABORT, 'server_runs is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS server_runs_no_delete BEFORE DELETE ON server_runs
     BEGIN SELECT RAISE(ABORT, 'server_runs is append-only'); END;
+-- テスト用の参加者の削除の記録（2026-12-16）。追記のみ。仮の参加者 ID は消した後も使い回さない
+CREATE TABLE IF NOT EXISTS deleted_participants (
+    participant_id TEXT PRIMARY KEY,
+    t REAL NOT NULL,
+    info TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS deleted_participants_no_update BEFORE UPDATE ON deleted_participants
+    BEGIN SELECT RAISE(ABORT, 'deleted_participants is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS deleted_participants_no_delete BEFORE DELETE ON deleted_participants
+    BEGIN SELECT RAISE(ABORT, 'deleted_participants is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events
     BEGIN SELECT RAISE(ABORT, 'events is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events
@@ -188,6 +200,47 @@ class EventStore:
         with self._lock:
             rows = self._db.execute("SELECT t, info FROM server_runs ORDER BY seq").fetchall()
         return [dict(t=r[0], **json.loads(r[1])) for r in rows]
+
+    # テスト用の参加者の削除（2026-12-16。管理画面から。§2 の追記のみの例外）
+    _DELETE_TABLES = ("events", "participants", "invites", "account_participants", "accounts")
+
+    def delete_participant(self, participant_id: str, t: float, reason: str = "test") -> dict[str, Any]:
+        """その参加者の記録・参加者表の行・参加トークン・アカウント（あれば）を消し、消したことを記録する。
+        削除を拒むトリガは、同じトランザクションの中で外して作り直す（他の参加者の行は消せないまま）。"""
+        with self._lock:
+            db = self._db
+            if db.execute("SELECT 1 FROM participants WHERE participant_id=?", (participant_id,)).fetchone() is None:
+                raise KeyError(participant_id)
+            trig = {name: sql for name, sql in db.execute(
+                "SELECT name, sql FROM sqlite_master WHERE type='trigger' AND name IN (%s)"
+                % ",".join("?" * len(self._DELETE_TABLES)), [f"{x}_no_delete" for x in self._DELETE_TABLES])}
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                for name in trig:
+                    db.execute(f"DROP TRIGGER {name}")
+                acc = db.execute("SELECT login_id_lower FROM account_participants WHERE participant_id=?",
+                                 (participant_id,)).fetchone()
+                n_events = db.execute("DELETE FROM events WHERE participant_id=?", (participant_id,)).rowcount
+                db.execute("DELETE FROM participants WHERE participant_id=?", (participant_id,))
+                db.execute("DELETE FROM invites WHERE participant_id=?", (participant_id,))
+                if acc is not None:
+                    db.execute("DELETE FROM account_participants WHERE participant_id=?", (participant_id,))
+                    db.execute("DELETE FROM accounts WHERE login_id_lower=?", (acc[0],))
+                info = {"reason": reason, "events": n_events, "had_account": acc is not None}
+                db.execute("INSERT INTO deleted_participants (participant_id, t, info) VALUES (?,?,?)",
+                           (participant_id, t, json.dumps(info, ensure_ascii=False)))
+                for sql in trig.values():
+                    db.execute(sql)
+                db.execute("COMMIT")
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
+        return info
+
+    def deleted_participants(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._db.execute("SELECT participant_id, t, info FROM deleted_participants ORDER BY t").fetchall()
+        return [dict(participant_id=r[0], t=r[1], **json.loads(r[2])) for r in rows]
 
     def participant_by_token(self, token: str) -> Optional[dict[str, Any]]:
         return next((p for p in self.participants() if p["token"] == token), None)

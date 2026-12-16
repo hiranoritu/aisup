@@ -33,6 +33,10 @@
 含めず**、管理画面の「アカウントの一覧（CSV）」にだけ出す（募集のフォームと突き合わせて、学籍番号との対応をサーバの外で作るため）。
 participants の `note` は `account`。
 
+**deleted_participants テーブル**（2026-12-16。追記のみ）：管理画面で削除したテスト用の参加者。`participant_id`・`t`（削除した時刻）・
+`info`（`reason`="test"・`events`＝消した記録の件数・`had_account`）。書き出しの `manifest.json` の `deleted_participants` にも載る。
+消した参加者の記録・参加者表の行・参加トークン・アカウントは残らない（消す前のバックアップ `events_*_before_delete_<ID>.sqlite3` を除く）。
+
 **server_runs テーブル**（2026-12-15。追記のみ）：サーバの起動ごとに 1 行。`app_version`（commit・tag・dirty・source）、`rule_version`・
 `config_hash`・`server_config_hash`・`llm_provider`・`support_generation`・`support_bank_status`。書き出しの manifest.json にも入ります。
 

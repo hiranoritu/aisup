@@ -127,6 +127,9 @@ OpenAI の確認（モデル変更時も実行）：`OPENAI_API_KEY=... python -
     `server_config.json` の `account.mapping_form_url` にフォームの URL を入れておく。管理画面（`https://<ドメイン>/admin`、`ADMIN_TOKEN`）の
     「アカウントの一覧（CSV）」とフォームを突き合わせ、**学籍番号との対応はサーバの外**で管理する。
     個別の URL で参加してもらう場合は「参加 URL の発行」（1 人 1 つの `/s/<トークン>`）も使える。
+    研究者の連絡先は `deploy/.env` の `CONTACT_EMAIL` に書く（入口の画面と同意書に出る。公開のリポジトリには書かない）。
+    動作確認で作った参加者は、管理画面の参加者の行の「削除」で消せる（参加者 ID を入力して確かめる。記録・アカウントが消え、
+    割付表の枠は次の参加者が使う。消したことは `deleted_participants` に残る。消す前にバックアップを取る）。**本番の参加者には使わない**。
 11. **死活監視**：外部の監視サービス（UptimeRobot など）に `https://<ドメイン>/healthz` を登録する。`ALERT_WEBHOOK_URL`（Slack/Discord）を
     設定すると、利用上限・内部エラー・期限切れ・完了・バックアップの失敗を通知する。
 12. **負荷試験**（本番データと分けて行う）：`python -m server.loadtest --url https://<ドメイン> --admin-token ... --n 10 --minutes 5`。

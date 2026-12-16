@@ -135,6 +135,7 @@ $("to-login").addEventListener("click", () => show("view-login"));
     const c = await call("/api/account/config");
     regOpen = !!c.registration_open;
     mapping = { url: c.mapping_form_url || "", message: c.mapping_message || "" };
+    if (c.contact_email) { $("contact-email").textContent = c.contact_email; $("contact").hidden = false; }
   } catch (_) { /* 表示だけの情報 */ }
   if (load("session", ACCT_KEY)) await showStart();
   else show("view-login");

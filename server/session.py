@@ -86,6 +86,7 @@ class ParticipantSession:
         self.next_seq = 1
         self.gap_since: Optional[float] = None
         self.page_id: Optional[str] = None
+        self.deleted = False                   # 管理画面で削除した（テスト用。2026-12-16）。以後は記録しない
         # 実験の進行
         self.started = False
         self.status = "not_started"            # not_started/active/done/withdrawn/stopped/expired
@@ -131,6 +132,8 @@ class ParticipantSession:
                 self._apply(ev)
 
     def _new_event(self, event_id: str, typ: str, payload: dict[str, Any], task_id: Optional[str]) -> Event:
+        if self.deleted:
+            raise PermissionError("participant deleted")
         t = max(self.clock(), self.last_t + 0.001)
         self.last_t = t
         in_support = self.support is not None and typ != "SUPPORT_SHOWN"
@@ -397,7 +400,7 @@ class ParticipantSession:
 
     def tick(self) -> None:
         """時間上限・期限の確認（サーバの定期処理から呼ぶ）。質問処理中なら次回に回す。"""
-        if self.status != ACTIVE or not self.flow.acquire(blocking=False):
+        if self.deleted or self.status != ACTIVE or not self.flow.acquire(blocking=False):
             return
         try:
             with self.lock:

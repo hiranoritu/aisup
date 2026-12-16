@@ -109,21 +109,6 @@
       <div class="pane-head"><span>実行結果</span></div>
       <pre id="output" class="output" aria-live="polite"></pre>
     </div>
-
-    <div id="overlay" class="overlay" hidden role="dialog" aria-modal="true" aria-labelledby="ov-title">
-      <div class="ov-card">
-        <div class="ov-head">
-          <div class="ov-titles">
-            <span class="ov-badge">課題とは別の確認の問題</span>
-            <h2 id="ov-title">確認</h2>
-          </div>
-          <span id="ov-timer" class="timer"></span>
-        </div>
-        <div id="ov-sub" class="ov-sub"></div>
-        <div id="ov-body" class="ov-body"></div>
-        <div id="ov-actions" class="ov-actions"></div>
-      </div>
-    </div>
   </section>
 
   <section class="right">
@@ -136,6 +121,22 @@
       <button id="send" class="primary" type="submit">送信</button>
     </form>
   </section>
+
+  <!-- 支援の画面（2026-12-16）：コード欄と AI チャットの両方を隠し、支援の問題だけを出す -->
+  <div id="overlay" class="overlay" hidden role="dialog" aria-modal="true" aria-labelledby="ov-title">
+    <div class="ov-card">
+      <div class="ov-head">
+        <div class="ov-titles">
+          <span class="ov-badge">課題とは別の確認の問題</span>
+          <h2 id="ov-title">確認</h2>
+        </div>
+        <span id="ov-timer" class="timer"></span>
+      </div>
+      <div id="ov-sub" class="ov-sub"></div>
+      <div id="ov-body" class="ov-body"></div>
+      <div id="ov-actions" class="ov-actions"></div>
+    </div>
+  </div>
 </main>
 
 <!-- 一時停止中（2026-12-13）。課題・テストの画面を隠す -->

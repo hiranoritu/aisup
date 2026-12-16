@@ -49,6 +49,7 @@ function renderTasks() {
     codeEl.value = S.code;
     prevText = S.code;
     $("output").textContent = "";
+    $("stdin").value = "";                    // 課題が変わったら標準入力も空にする（2026-12-16）
     version = S.version;
     codeHL.refresh();
   } else if (codeEl.value !== S.code && !Q.items.length && !flushing && S.next_seq - 1 >= Q.seq) {
@@ -374,15 +375,15 @@ function renderSupport() {
   ov.dataset.key = key;
   $("ov-title").textContent = TITLES[sp.support_type] || "考えてみよう";
   // 2026-12-15：何が起きたか分かるよう、課題とは別の確認の問題であることと、終わった後に戻る先を書く
+  // 2026-12-16：支援の画面はコード欄と AI チャットを隠すので、解き終えたら課題に戻れることを書く
   $("ov-sub").textContent = sp.timing === "pre_send"
     ? "AI に質問を送る前に、質問の内容を確かめます。送ったあとは課題の画面に戻ります。"
-    : "課題の途中で、確認の問題が 1 問出ました。終わると課題の画面に戻ります（あなたのコードはそのまま残っています）。";
+    : "課題の途中で、確認の問題が 1 問出ました。この問題を解き終えると、課題の画面に戻れます（あなたのコードと AI の回答はそのまま残っています）。";
   const body = $("ov-body"), act = $("ov-actions");
   body.textContent = "";
   act.textContent = "";
   const p = sp.public;
   if (p.kind === "clarify") return renderClarify(sp, body, act);
-  if (sp.timing === "post_response") body.append(el("div", { class: "note", text: "右の AI の回答は読めます。この問題が終わるとコードを編集・実行できます。" }));
   body.append(el("div", { class: "q", text: p.question }));
   if (p.code) body.append(srcView(p.code, p.highlight_lines || []));
   // sp-3：支援の画面はコード欄を覆うので、自分の今のコードを見られるようにする。
