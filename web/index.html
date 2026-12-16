@@ -58,7 +58,16 @@
       <li>途中で別のタブやアプリに切り替えた時間も記録されます。</li>
       <li><strong>この画面の AI 以外の AI（ChatGPT など）は使わないでください。</strong></li>
     </ul>
-    <div class="ov-actions"><button id="env-run" class="primary" type="button">確認する</button></div>
+    <!-- 2026-12-16：まとまった時間が取れるかと、1 人 1 回だけであることを確かめてから進む -->
+    <div class="env-notice">
+      <p><strong>最後まで約 120 分かかります。</strong>途中で用事が入らない、まとまった時間が取れるときに始めてください。
+        静かで、課題に集中できる場所で参加してください。</p>
+      <p><strong>参加は 1 人 1 回だけです。</strong>一度始めると、最初からやり直したり、もう一度始めたりすることはできません。
+        やむをえず中断した場合は、最初に始めてから 24 時間以内なら、同じ学籍番号とパスワードでログインして続きから再開できます
+        （中断している間も、課題・テストの残り時間は減ります）。</p>
+      <label class="choice"><input type="checkbox" id="env-time"> 約 120 分のまとまった時間が取れることと、やり直しができないことを確認しました。</label>
+    </div>
+    <div class="ov-actions"><button id="env-run" class="primary" type="button" disabled>確認する</button></div>
     <div id="env-result" aria-live="polite"></div>
   </div>
 </main>

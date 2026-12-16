@@ -38,6 +38,9 @@ textarea, input[type=text] { font: inherit; border: 1px solid var(--line); borde
   padding: 16px 20px; display: flex; flex-direction: column; gap: 10px; }
 .page-card h2 { margin: 0; font-size: 18px; }
 .doc { max-height: none; padding: 0; }
+.env-notice { background: #fff8e1; border: 1px solid #f0d98a; border-radius: 8px; padding: 8px 14px; }
+.env-notice p { margin: 4px 0 8px; }
+.env-notice .choice { background: var(--panel); }
 fieldset.item { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 0 0 10px; }
 fieldset.item legend { font-weight: 600; padding: 0 4px; white-space: pre-wrap; }
 .form-note { margin: 14px 0 8px; padding: 8px 12px; border-left: 3px solid var(--line); white-space: pre-wrap; }

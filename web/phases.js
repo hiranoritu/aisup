@@ -48,7 +48,10 @@ async function submitConsent(agree) {
 function renderEnvcheck(S) {
   showView("view-envcheck");
   $("env-result").textContent = "";
-  $("env-run").disabled = false;
+  const chk = $("env-time");
+  chk.checked = false;
+  $("env-run").disabled = true;                // まとまった時間とやり直しができないことを確かめてから（2026-12-16）
+  chk.onchange = () => ($("env-run").disabled = !chk.checked);
   $("env-run").onclick = runEnvcheck;
 }
 
@@ -77,7 +80,7 @@ async function runEnvcheck() {
   } catch (e) {
     res.textContent = "確認できませんでした: " + e.message;
   }
-  $("env-run").disabled = false;
+  $("env-run").disabled = !$("env-time").checked;
 }
 
 function envBlocking(code) {
