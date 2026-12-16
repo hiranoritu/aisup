@@ -213,11 +213,11 @@ def test_contact_email_comes_from_env_into_consent_and_login_config(tmp_path, mo
     monkeypatch.setenv("CONTACT_EMAIL", "contact@example.org")
     app = _app(tmp_path)
     text = next(d["text"] for k, d in app.docs.items() if "consent" in k)
-    assert "連絡先：contact@example.org" in text and "{{CONTACT_EMAIL}}" not in text
+    assert "（contact@example.org）" in text and "{{CONTACT_EMAIL}}" not in text
     monkeypatch.delenv("CONTACT_EMAIL")
     app2 = make_app(tmp_path / "b", Script())
     text2 = next(d["text"] for k, d in app2.docs.items() if "consent" in k)
-    assert "連絡先：＿＿＿＿" in text2
+    assert "（＿＿＿＿）" in text2
 
 
 def test_http_account_config_has_contact(http, monkeypatch):
