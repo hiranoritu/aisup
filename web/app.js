@@ -686,6 +686,7 @@ async function boot() {
   try {
     const r = await api("/api/hello", { page_id: PAGE_ID, info: clientInfo() });
     S = r.state;
+    pageReady = true;                          // ここから記録を送る（net.js）
   } catch (e) {
     if (e.status === 403 && !URL_TOKEN) { toLogin(); return; }
     $("end-msg").textContent = e.status === 403 ? "URL が正しくありません。" + NO_TOKEN_MSG

@@ -39,11 +39,19 @@ function toast(msg) {
 }
 
 let pageBlocked = false;     // 別のタブで開かれた
+let pageReady = false;       // サーバにこのページを開いたと伝える（hello）まで、記録は送らない（2026-12-16）
+// 先に送ると、サーバはまだ前のページを今のページと見ているので、別のタブとして断られていた
+let flushingPrevious = false;  // 開き直したときに前のページの記録を送っている間（断られても画面は止めない）
 function blockPage(msg) {
   pageBlocked = true;
   document.body.textContent = "";
-  document.body.append(el("main", { class: "waiting" }, el("p", { text: msg })));
+  // 思い当たる別のタブがない場合（戻るボタンで前の画面が出た、など）に備えて、このタブで続けるボタンを出す。
+  // 押すと開き直して、このタブが記録の送り先になる（もう一方のタブは次の通信で止まる）
+  document.body.append(el("main", { class: "waiting" }, el("p", { text: msg }),
+    el("p", {}, el("button", { type: "button", text: "このタブで続ける", onclick: () => location.reload() }))));
 }
+// 戻る・進むボタンで、保存されていた前の画面がそのまま出たとき（bfcache）は、開き直して新しいページとして始める
+window.addEventListener("pageshow", (ev) => { if (ev.persisted) location.reload(); });
 
 async function api(path, body) {
   const opt = { headers: { "X-Token": TOKEN } };
@@ -58,7 +66,7 @@ async function api(path, body) {
     const e = new Error(j.error || r.statusText);
     e.status = r.status;
     e.body = j;
-    if (j.error === "other_page") blockPage("このページは別のタブ（またはウィンドウ）で開かれています。このタブは閉じてください。");
+    if (j.error === "other_page" && !flushingPrevious) blockPage("このページは別のタブ（またはウィンドウ）で開かれています。このタブは閉じてください。");
     throw e;
   }
   return j;
@@ -107,7 +115,7 @@ async function sendBatch(bodyPage) {
 }
 
 function flush() {
-  if (pageBlocked) return Promise.resolve();
+  if (pageBlocked || !pageReady) return Promise.resolve();
   if (flushing) return flushing;
   if (!Q.items.length) return Promise.resolve();
   flushing = (async () => {
@@ -151,7 +159,9 @@ async function action(path, body = {}) {
 async function flushPrevious() {
   if (!Q.items.length) return;
   const prevPage = Q.items[0].page_id;
+  flushingPrevious = true;
   try { await sendBatch(prevPage); } catch (_) { /* hello の後に現在のページとして送る */ }
+  finally { flushingPrevious = false; }
 }
 
 // ------------------------------------------------------------------ タブ離脱（FOCUS_CHANGE）
