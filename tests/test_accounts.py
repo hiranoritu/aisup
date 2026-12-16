@@ -118,7 +118,7 @@ def http(tmp_path):
 def test_http_one_url_register_login_start_learn_and_admin_csv(http):
     app, base = http
     st, page = _req(base + "/login.html")
-    assert st == 200 and b"reg-code" not in page and "学籍番号や名前は使わない".encode() in page
+    assert st == 200 and b"reg-code" not in page and "学籍番号".encode() not in page
     st, body = _req(base + "/api/account/config")
     assert json.loads(body)["registration_open"] is True
     st, body = _req(base + "/api/account/register", {"login_id": "B233114w", "password": "password123"})
