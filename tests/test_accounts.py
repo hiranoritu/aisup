@@ -67,8 +67,9 @@ def test_registration_validation_and_duplicates(tmp_path):
     app = _app(tmp_path)
     with pytest.raises(AccountError, match="学籍番号"):
         app.register_account("B233114w", "password123", "c")
-    with pytest.raises(AccountError, match="8 文字以上"):
-        app.register_account("kumo12", "short", "c")
+    with pytest.raises(AccountError, match="パスワードを入力"):
+        app.register_account("kumo12", "", "c")
+    app.register_account("short1", "abc", "c")                      # パスワードの文字数の下限はない
     with pytest.raises(AccountError, match="別のもの"):
         app.register_account("kumo1234", "kumo1234", "c")
     app.register_account("kumo12", "password123", "c")

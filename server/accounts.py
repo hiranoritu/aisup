@@ -21,7 +21,7 @@ import time
 from typing import Optional
 
 LOGIN_ID_RE = re.compile(r"^[A-Za-z0-9_-]{3,32}$")
-PASSWORD_MIN = 8
+PASSWORD_MIN = 1                   # 文字数の下限は設けない（2026-12-16 研究者の決定。空だけは断る）
 PASSWORD_MAX = 128
 PBKDF2_ITERATIONS = 200_000
 
@@ -59,7 +59,7 @@ def validate_new_account(login_id: str, password: str, reject_id_pattern: str = 
     if reject_id_pattern and re.search(reject_id_pattern, login_id):
         raise AccountError("学籍番号は ID に使わないでください。自分で決めた別の ID にしてください。")
     if not isinstance(password, str) or not PASSWORD_MIN <= len(password) <= PASSWORD_MAX:
-        raise AccountError(f"パスワードは {PASSWORD_MIN} 文字以上にしてください。")
+        raise AccountError("パスワードを入力してください。")
     if password == login_id:
         raise AccountError("パスワードは ID と別のものにしてください。")
 
