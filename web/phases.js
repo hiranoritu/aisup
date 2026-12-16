@@ -15,6 +15,9 @@ function showView(id) {
 function renderEnd(S) {
   showView("view-end");
   $("end-msg").textContent = S.status === "done" ? S.completion_message : (END_MESSAGES[S.status] || "");
+  // 2026-12-16：ログインして始めた人は、ログイン画面（別のアカウントの作成）へ戻れる（研究者が発行した URL では出さない）
+  $("end-login").hidden = !!URL_TOKEN || !S.status || S.status === "active" || S.status === "not_started";
+  $("end-login-btn").onclick = toLogin;
 }
 
 // ------------------------------------------------------------------ 同意

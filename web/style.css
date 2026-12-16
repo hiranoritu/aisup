@@ -51,6 +51,7 @@ fieldset.item legend { font-weight: 600; padding: 0 4px; white-space: pre-wrap; 
 .submitbar .fail { color: var(--ng); font-weight: 700; }
 
 .waiting { display: grid; place-items: center; flex: 1; color: var(--muted); font-size: 18px; }
+.end-box { text-align: center; padding: 16px; }
 
 .workspace { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 12px; padding: 12px;
   flex: 1; min-height: 0; position: relative; }

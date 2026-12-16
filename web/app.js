@@ -695,6 +695,8 @@ async function boot() {
       : "接続できません。時間をおいて開き直してください。";
     return;
   }
+  // 2026-12-16：終わった参加者が入口の URL を開き直したら、終了の画面ではなくログイン画面へ（別のアカウントで参加できる）
+  if (!URL_TOKEN && ["done", "withdrawn", "stopped", "expired"].includes(S.status)) { toLogin(); return; }
   Q.ack(S.next_seq - 1);                       // サーバ側で適用済みのものは捨てる
   Q.seq = Math.max(Q.seq, S.next_seq - 1);     // 端末の記録が消えていても連番を重ねない
   Q.save();

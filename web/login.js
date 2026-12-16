@@ -56,6 +56,7 @@ async function showStart() {
   }
   err("start-err", "");
   $("start").hidden = false;
+  $("logout").textContent = "ログアウト";
   if (!me.started) {
     $("start-title").textContent = "開始";
     $("start-msg").textContent = `学籍番号 ${me.login_id} でログインしています。準備ができたら「開始する」を押してください。`
@@ -71,6 +72,7 @@ async function showStart() {
       ? `学籍番号 ${me.login_id} の参加の期限が過ぎました。研究の担当者に連絡してください。`
       : `学籍番号 ${me.login_id} の参加は終了しています。ご協力ありがとうございました。`;
     $("start").hidden = true;
+    $("logout").textContent = "別のアカウントで参加する";   // 2026-12-16：終わった後も別のアカウントで参加できる
   }
   show("view-start");
 }
