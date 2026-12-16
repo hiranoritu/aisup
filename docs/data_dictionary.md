@@ -27,6 +27,12 @@
 **invites テーブル**（2026-12-15。追記のみ）：参加トークン付き URL（`/s/<invite_token>`）。`invite_token`（192 ビット。書き出しには含めない）、
 `participant_id`（発行時に決める仮の ID）、`created_t`（発行時刻）、`note`（発行時のメモ）。初めて開いたときに participants に行ができる。
 
+**accounts テーブル・account_participants テーブル**（2026-12-16。追記のみ）：入口の URL から登録した参加者。`accounts` は
+`login_id`（参加者が自分で決める ID。学籍番号らしい形は登録で断る）・`password_hash`（PBKDF2-SHA256）・`created_t`。
+`account_participants` は「開始する」を押したときの `login_id_lower` → `participant_id`（仮の ID）。ログイン ID は**書き出し・分析用の表には
+含めず**、管理画面の「アカウントの一覧（CSV）」にだけ出す（募集のフォームと突き合わせて、学籍番号との対応をサーバの外で作るため）。
+participants の `note` は `account`。
+
 **server_runs テーブル**（2026-12-15。追記のみ）：サーバの起動ごとに 1 行。`app_version`（commit・tag・dirty・source）、`rule_version`・
 `config_hash`・`server_config_hash`・`llm_provider`・`support_generation`・`support_bank_status`。書き出しの manifest.json にも入ります。
 

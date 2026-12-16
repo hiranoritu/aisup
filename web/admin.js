@@ -37,6 +37,8 @@ async function refresh() {
   $("alloc").textContent = data.allocation.total
     ? `割付表: 残り ${data.allocation.remaining} / ${data.allocation.total} 枠（ハッシュ ${data.allocation.hash}）`
     : "割付表がありません。サーバで python -m server.allocation を実行して作成してください（手動割付のみ可能。参加者は登録しても開始できません）。";
+  const ac = data.accounts || { registered: 0, not_started: 0 };
+  $("accounts").textContent = `登録済み ${ac.registered} 件（まだ開始していないもの ${ac.not_started} 件）`;
   const inv = data.invites || { issued: 0, not_started: 0 };
   $("invites").textContent = `発行済みの参加 URL: ${inv.issued} 件（まだ開かれていないもの ${inv.not_started} 件）`;
   $("sandbox").textContent = `実行中 ${data.sandbox.running}・待ち ${data.sandbox.waiting}`;
@@ -239,6 +241,7 @@ $("invite").addEventListener("submit", async (e) => {
   refresh();
 });
 $("invites-csv").addEventListener("click", () => downloadFile("/api/admin/invites.csv", "invites", "csv"));
+$("accounts-csv").addEventListener("click", () => downloadFile("/api/admin/accounts.csv", "accounts", "csv"));
 $("backup").addEventListener("click", () => post("/api/admin/backup", {}));
 async function downloadFile(path, name, ext) {
   try {

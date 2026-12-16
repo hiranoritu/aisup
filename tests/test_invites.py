@@ -73,9 +73,12 @@ def test_no_account_table_and_no_personal_fields(tmp_path):
     app.participant_for_token(inv["invite_token"])
     db = sqlite3.connect(str(tmp_path / "events.sqlite3"))
     tables = {r[0] for r in db.execute("select name from sqlite_master where type='table'")}
-    assert "accounts" not in tables and "invites" in tables
+    assert "invites" in tables
     cols = {r[1] for r in db.execute("pragma table_info(invites)")}
     assert cols == {"invite_token", "participant_id", "created_t", "note"}
+    # 2026-12-16 にアカウント（自分で決める ID）を戻したが、学籍番号・氏名・メールの列はない
+    acols = {r[1] for r in db.execute("pragma table_info(accounts)")}
+    assert acols == {"login_id", "login_id_lower", "password_hash", "created_t"}
 
 
 def test_server_run_and_session_start_record_app_version(tmp_path):
@@ -140,8 +143,8 @@ def test_http_issue_csv_open_url_and_learn(http, monkeypatch):
     ov = json.loads(body)
     assert ov["invites"] == {"issued": 2, "not_started": 1} and ov["app_version"]["commit"]
     assert "accounts_not_started" not in ov
-    for path in ("/api/account/register", "/api/account/login"):
-        assert _req(base + path, {"login_id": "x", "password": "y"})[0] == 404
+    # 2026-12-16：入口の URL からの登録も使える（個別の URL と両立する）
+    assert _req(base + "/api/account/config")[0] == 200
 
 
 def test_http_no_allocation_returns_503(tmp_path):

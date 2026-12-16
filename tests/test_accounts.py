@@ -1,0 +1,144 @@
+"""参加者アカウント（2026-12-16）：入口は 1 つの URL。自分で決める ID（学籍番号は使わない）とパスワードで登録 →
+ログイン → 開始画面の開始ボタン。参加登録コードは求めない。記録の参加者 ID は開始時の仮の ID（P001 など）。"""
+import csv
+import io
+import json
+import threading
+
+import pytest
+
+from server.accounts import AccountError, hash_password, validate_new_account, verify_password
+from server.app import make_server
+from server_helpers import PC_INFO, Script, make_app
+from test_server import _req
+
+ADMIN = {"X-Admin-Token": "admintoken"}
+PATTERN = "^[A-Za-z]{0,2}[0-9]{5,}[A-Za-z]{0,2}$"
+
+
+def _app(tmp_path, alloc=("uniform", "adaptive", "adaptive", "uniform")):
+    app = make_app(tmp_path, Script())
+    app.sandbox.running = app.sandbox.waiting = 0
+    app.allocation = [{"slot": str(i + 1), "block": "1", "group": g} for i, g in enumerate(alloc)]
+    return app
+
+
+def test_password_hash_roundtrip():
+    h = hash_password("correct horse")
+    assert h.startswith("pbkdf2_sha256$") and "correct horse" not in h
+    assert verify_password("correct horse", h) and not verify_password("wrong", h)
+    assert not verify_password("x", "garbage")
+
+
+@pytest.mark.parametrize("login_id", ["B233114w", "233114", "ab12345", "B1234567X"])
+def test_student_number_like_ids_are_refused(login_id):
+    with pytest.raises(AccountError, match="学籍番号"):
+        validate_new_account(login_id, "password123", PATTERN)
+
+
+@pytest.mark.parametrize("login_id", ["neko_2025", "sakura-7", "kumo12", "abc"])
+def test_self_chosen_ids_are_accepted(login_id):
+    validate_new_account(login_id, "password123", PATTERN)
+
+
+def test_register_without_code_login_start_allocates_pseudonymous_id(tmp_path):
+    app = _app(tmp_path)
+    tok = app.register_account("neko_2025", "password123", "1.2.3.4")
+    assert app.logins.resolve(tok) == "neko_2025"
+    assert app.store.participants() == []                         # 登録だけでは割り付けない
+    st = app.account_status("neko_2025")
+    assert st == {"login_id": "neko_2025", "started": False, "status": None}
+    r = app.account_start("neko_2025")
+    parts = app.store.participants()
+    assert len(parts) == 1 and parts[0]["participant_id"] == "P001" and parts[0]["note"] == "account"
+    assert parts[0]["group"] == "uniform" and parts[0]["slot"] == 1 and r["token"] == parts[0]["token"]
+    # 二度押し・再ログインでも同じ参加者
+    assert app.account_start("neko_2025")["token"] == r["token"] and len(app.store.participants()) == 1
+    tok2 = app.login_account("NEKO_2025", "password123")           # 大文字小文字は区別しない
+    assert app.logins.resolve(tok2) == "neko_2025"
+    # 記録（イベント）にはログイン ID が出ない
+    s = app.session("P001")
+    s.hello("p", PC_INFO)
+    blob = json.dumps([e.payload for e in app.store.events("P001")], ensure_ascii=False)
+    assert "neko_2025" not in blob
+
+
+def test_registration_validation_and_duplicates(tmp_path):
+    app = _app(tmp_path)
+    with pytest.raises(AccountError, match="学籍番号"):
+        app.register_account("B233114w", "password123", "c")
+    with pytest.raises(AccountError, match="8 文字以上"):
+        app.register_account("kumo12", "short", "c")
+    with pytest.raises(AccountError, match="別のもの"):
+        app.register_account("kumo1234", "kumo1234", "c")
+    app.register_account("kumo12", "password123", "c")
+    with pytest.raises(AccountError, match="すでに使われています"):
+        app.register_account("KUMO12", "password456", "c")
+
+
+def test_registration_and_login_are_rate_limited(tmp_path):
+    app = _app(tmp_path)
+    for k in range(5):
+        app.register_account(f"user{k}x", "password123", "9.9.9.9")
+    with pytest.raises(AccountError, match="しばらく登録できません"):
+        app.register_account("user9x", "password123", "9.9.9.9")
+    app.register_account("user9x", "password123", "8.8.8.8")        # 別の接続元は登録できる
+    for _ in range(10):
+        with pytest.raises(AccountError):
+            app.login_account("user0x", "wrong-password")
+    with pytest.raises(AccountError, match="しばらくログインできません"):
+        app.login_account("user0x", "password123")
+
+
+def test_start_without_allocation_is_refused_and_notified(tmp_path):
+    app = _app(tmp_path, alloc=())
+    app.register_account("kumo12", "password123", "c")
+    with pytest.raises(AccountError, match="受け付けていません"):
+        app.account_start("kumo12")
+    assert app.alerts and app.store.participants() == []
+
+
+def test_registration_can_be_closed(tmp_path):
+    app = _app(tmp_path)
+    app.server_cfg["account"]["self_registration"] = False
+    with pytest.raises(AccountError, match="受け付けていません"):
+        app.register_account("kumo12", "password123", "c")
+
+
+@pytest.fixture
+def http(tmp_path):
+    app = _app(tmp_path)
+    srv = make_server(app, "127.0.0.1", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield app, f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+    srv.server_close()
+
+
+def test_http_one_url_register_login_start_learn_and_admin_csv(http):
+    app, base = http
+    st, page = _req(base + "/login.html")
+    assert st == 200 and b"reg-code" not in page and "学籍番号や名前は使わない".encode() in page
+    st, body = _req(base + "/api/account/config")
+    assert json.loads(body)["registration_open"] is True
+    st, body = _req(base + "/api/account/register", {"login_id": "B233114w", "password": "password123"})
+    assert st == 400 and "学籍番号" in json.loads(body)["message"]
+    st, body = _req(base + "/api/account/register", {"login_id": "sora_77", "password": "password123"})
+    acct = {"X-Account-Token": json.loads(body)["account_token"]}
+    assert json.loads(_req(base + "/api/account/me", headers=acct)[1])["started"] is False
+    st, body = _req(base + "/api/account/start", {}, acct)
+    tok = json.loads(body)["token"]
+    st, body = _req(base + "/api/hello", {"page_id": "pg", "info": PC_INFO}, {"X-Token": tok})
+    assert st == 200 and json.loads(body)["state"]["phase"]["id"] == "consent"
+    assert _req(base + "/api/account/me")[0] == 403
+    st, body = _req(base + "/api/admin/accounts.csv", headers=ADMIN)
+    rows = list(csv.DictReader(io.StringIO(body.decode("utf-8-sig"))))
+    assert rows == [{"login_id": "sora_77", "participant_id": "P001", "registered": rows[0]["registered"],
+                     "started": "True", "status": "active"}]
+    assert _req(base + "/api/admin/accounts.csv")[0] == 403
+    ov = json.loads(_req(base + "/api/admin/overview", headers=ADMIN)[1])
+    assert ov["accounts"] == {"registered": 1, "not_started": 0}
+    # 書き出し（研究用）にはログイン ID が出ない
+    import zipfile
+    with zipfile.ZipFile(io.BytesIO(app.export_zip())) as z:
+        assert not any(b"sora_77" in z.read(n) for n in z.namelist())

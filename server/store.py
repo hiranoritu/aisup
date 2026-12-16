@@ -44,6 +44,27 @@ CREATE TRIGGER IF NOT EXISTS invites_no_update BEFORE UPDATE ON invites
     BEGIN SELECT RAISE(ABORT, 'invites is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS invites_no_delete BEFORE DELETE ON invites
     BEGIN SELECT RAISE(ABORT, 'invites is append-only'); END;
+-- 参加者アカウント（2026-12-16）。ログイン ID は参加者が自分で決めるもの（学籍番号は使わない）。追記のみ
+CREATE TABLE IF NOT EXISTS accounts (
+    login_id TEXT PRIMARY KEY,
+    login_id_lower TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    created_t REAL NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS accounts_no_update BEFORE UPDATE ON accounts
+    BEGIN SELECT RAISE(ABORT, 'accounts is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS accounts_no_delete BEFORE DELETE ON accounts
+    BEGIN SELECT RAISE(ABORT, 'accounts is append-only'); END;
+-- アカウントで開始したときに割り当てた仮の参加者 ID（記録・書き出しはこちら）。追記のみ
+CREATE TABLE IF NOT EXISTS account_participants (
+    login_id_lower TEXT PRIMARY KEY,
+    participant_id TEXT NOT NULL UNIQUE,
+    created_t REAL NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS account_participants_no_update BEFORE UPDATE ON account_participants
+    BEGIN SELECT RAISE(ABORT, 'account_participants is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS account_participants_no_delete BEFORE DELETE ON account_participants
+    BEGIN SELECT RAISE(ABORT, 'account_participants is append-only'); END;
 -- サーバの起動の記録（2026-12-15）：論文に載せる版と一致させるため、コミット・タグ・規則の版などを残す
 CREATE TABLE IF NOT EXISTS server_runs (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -120,6 +141,43 @@ class EventStore:
             r = self._db.execute("SELECT invite_token, participant_id, created_t, note FROM invites WHERE invite_token=?",
                                  (invite_token,)).fetchone()
         return None if r is None else dict(invite_token=r[0], participant_id=r[1], created_t=r[2], note=r[3])
+
+    # 参加者アカウント（2026-12-16）。追記のみ
+    def add_account(self, login_id: str, password_hash: str, t: float) -> bool:
+        """登録できたら True。同じ ID（大文字小文字を区別しない）があれば False。"""
+        with self._lock:
+            try:
+                self._db.execute("INSERT INTO accounts (login_id, login_id_lower, password_hash, created_t)"
+                                 " VALUES (?,?,?,?)", (login_id, login_id.lower(), password_hash, t))
+            except sqlite3.IntegrityError:
+                return False
+        return True
+
+    def account(self, login_id: str) -> Optional[dict[str, Any]]:
+        with self._lock:
+            r = self._db.execute("SELECT login_id, password_hash, created_t FROM accounts WHERE login_id_lower=?",
+                                 (login_id.lower(),)).fetchone()
+        return None if r is None else dict(login_id=r[0], password_hash=r[1], created_t=r[2])
+
+    def accounts(self) -> list[dict[str, Any]]:
+        """パスワードのハッシュは返さない。開始していれば participant_id も付ける。"""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT a.login_id, a.created_t, ap.participant_id FROM accounts a"
+                " LEFT JOIN account_participants ap ON ap.login_id_lower = a.login_id_lower"
+                " ORDER BY a.created_t").fetchall()
+        return [dict(login_id=r[0], created_t=r[1], participant_id=r[2]) for r in rows]
+
+    def account_participant(self, login_id: str) -> Optional[str]:
+        with self._lock:
+            r = self._db.execute("SELECT participant_id FROM account_participants WHERE login_id_lower=?",
+                                 (login_id.lower(),)).fetchone()
+        return None if r is None else r[0]
+
+    def add_account_participant(self, login_id: str, participant_id: str, t: float) -> None:
+        with self._lock:
+            self._db.execute("INSERT INTO account_participants (login_id_lower, participant_id, created_t) VALUES (?,?,?)",
+                             (login_id.lower(), participant_id, t))
 
     # サーバの起動の記録（2026-12-15）
     def add_server_run(self, t: float, info: dict[str, Any]) -> None:

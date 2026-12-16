@@ -110,6 +110,15 @@ DEFAULT_SERVER_CONFIG: dict[str, Any] = {
         {"id": "questionnaire", "kind": "questionnaire", "time_limit_s": 600,
          "instrument": "instruments/questionnaire.json"},
     ],
+    # 参加者アカウント（2026-12-16）：入口は 1 つの URL。参加者が自分で決める ID とパスワードで登録する（参加登録コードなし）。
+    # reject_id_pattern に当たる ID（学籍番号らしい形：英字 0〜2 字＋数字 5 字以上＋英字 0〜2 字）は登録で断る。
+    # mapping_form_url：登録後に「この ID を募集のフォームに書いてください」と案内するときのリンク（空なら文だけ）
+    "account": {
+        "self_registration": True,
+        "reject_id_pattern": "^[A-Za-z]{0,2}[0-9]{5,}[A-Za-z]{0,2}$",
+        "mapping_form_url": "",
+        "mapping_message": "参加の受付のため、募集のときに回答したフォームに、いま決めた ID を書いてください（学籍番号との対応は研究者だけが扱います）。",
+    },
     "session": {
         "expiry_s": 86400,           # 最初に開いてからこの秒数で無効（§13-10）
         "resume_notice_s": 1800,     # これを超える中断は over_limit として記録（再開は認める。§13-10）

@@ -60,16 +60,25 @@
     <div class="card">
       <h2>使い方（遠隔・非同期の実施）</h2>
       <ol class="meta" style="margin:0;padding-left:1.4em">
-        <li>「参加 URL の発行」で人数分をまとめて発行し、CSV を書き出します。1 人に 1 つの URL（/s/&lt;トークン&gt;）を送ります。</li>
-        <li>学籍番号・氏名・メールアドレスと参加者 ID（P001 など）・URL の対応は、<strong>このサーバに置かず</strong>、募集に使った Google フォームのスプレッドシートなどで管理してください。</li>
-        <li>参加者が URL を初めて開いたときに、割付表（ブロック無作為化）の順に群が決まります（参加者には表示されません）。中断しても同じ URL から再開できます。</li>
+        <li>参加者には入口の URL（このサーバのトップページ）を 1 つだけ伝えます。参加者は自分で決めた ID（学籍番号は使わない）とパスワードでアカウントを作り、「開始する」で始めます。中断しても同じ ID とパスワードで再開できます。</li>
+        <li>「開始する」を押したときに、仮の参加者 ID（P001 など）が割り当てられ、割付表（ブロック無作為化）の順に群が決まります（参加者には表示されません）。</li>
+        <li>参加者は登録の後、募集の Google フォームに ID を書きます。「アカウントの一覧（CSV）」の login_id と突き合わせて、学籍番号との対応を<strong>このサーバの外</strong>で管理してください。</li>
+        <li>個別の URL で参加してもらう場合は「参加 URL の発行」を使います（1 人に 1 つの URL）。</li>
         <li>参加者は、同意 → 環境確認 → 履修状況 → 事前テスト → 練習 → 課題 → 課題（後半）→ 事後テスト → アンケートと自動で進みます。</li>
         <li>この画面で進行状況を確認できます（5秒ごとに更新）。問題があれば「停止」で参加を止められます。</li>
       </ol>
     </div>
 
     <div class="card">
-      <h2>参加 URL の発行</h2>
+      <h2>アカウント（入口の URL から登録した参加者）</h2>
+      <div class="row">
+        <span id="accounts" class="meta"></span>
+        <button type="button" id="accounts-csv">アカウントの一覧（CSV）</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>参加 URL の発行（個別の URL で参加してもらう場合）</h2>
       <form class="row" id="invite">
         <label>人数 <input type="number" id="i-count" min="1" max="500" value="10" style="width:80px"></label>
         <label>メモ <input type="text" id="i-note" style="width:200px" placeholder="例：第1回募集（個人情報は書かない）"></label>
