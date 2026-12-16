@@ -59,8 +59,7 @@ def validate_new_account(login_id: str, password: str, reject_id_pattern: str = 
         raise AccountError("この ID は使えません。")
     if not isinstance(password, str) or not PASSWORD_MIN <= len(password) <= PASSWORD_MAX:
         raise AccountError("パスワードを入力してください。")
-    if password == login_id:
-        raise AccountError("パスワードは学籍番号と別のものにしてください。")
+    # パスワードが学籍番号と同じでもよい（2026-12-16 研究者の決定）
 
 
 class LoginSessions:

@@ -74,8 +74,8 @@ def test_registration_validation_and_duplicates(tmp_path):
     with pytest.raises(AccountError, match="パスワードを入力"):
         app.register_account("kumo12", "", "c")
     app.register_account("short1", "abc", "c")                      # パスワードの文字数の下限はない
-    with pytest.raises(AccountError, match="別のもの"):
-        app.register_account("kumo1234", "kumo1234", "c")
+    app.register_account("kumo1234", "kumo1234", "c")                # 学籍番号と同じパスワードでもよい（2026-12-16）
+    assert app.logins.resolve(app.login_account("kumo1234", "kumo1234")) == "kumo1234"
     app.register_account("kumo12", "password123", "c")
     with pytest.raises(AccountError, match="すでに登録されています"):
         app.register_account("KUMO12", "password456", "c")
