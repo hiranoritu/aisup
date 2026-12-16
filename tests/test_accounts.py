@@ -143,3 +143,20 @@ def test_http_one_url_register_login_start_learn_and_admin_csv(http):
     import zipfile
     with zipfile.ZipFile(io.BytesIO(app.export_zip())) as z:
         assert not any(b"sora_77" in z.read(n) for n in z.namelist())
+
+
+def test_ended_participant_reopening_page_is_not_blocked_as_other_tab(tmp_path):
+    """終わった参加者（同意しない・最後まで終えた・止めた）が開き直しても「別のタブ」で断られ続けない（2026-12-16）。"""
+    from server.session import OtherPage
+    app = _app(tmp_path)
+    app.register_account("kumo12", "password123", "c")
+    app.account_start("kumo12")
+    s = app.session("P001")
+    s.hello("page-a", PC_INFO)
+    s.stop("test")
+    with pytest.raises(OtherPage):                     # 本当に別のページ（開き直していない）なら断る
+        s.client_events([], "page-b")
+    s.hello("page-b", PC_INFO)                         # 開き直した（「このタブで続ける」）
+    assert s.client_events([], "page-b")["ok"] is True
+    with pytest.raises(OtherPage):                     # 前の画面は止まる
+        s.client_events([], "page-a")

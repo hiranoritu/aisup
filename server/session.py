@@ -554,6 +554,9 @@ class ParticipantSession:
         with self.flow:
             with self.lock:
                 if self.status in ("done", "withdrawn", "stopped", "expired"):
+                    # 終わった参加者は記録を足さないが、開き直した画面を今の画面にする（2026-12-16）。
+                    # しないと、前の画面の名前のままなので、新しい画面の送信が「別のタブ」として断られ続けていた
+                    self.page_id = page_id
                     return {"state": self.state()}
                 if self.status == "not_started":
                     self.emit("CLIENT_INFO", {"event": "page_open", "page_id": page_id, **_clean_info(info)},
