@@ -159,8 +159,9 @@ DEFAULT_SERVER_CONFIG: dict[str, Any] = {
     "materials": [
         {"id": "howto", "title": "この学習環境の使い方", "file": "materials/howto.md"},
         {"id": "array_function_review", "title": "配列と関数の復習", "file": "materials/array_function_review.md"},
+        # highlight：教材バーで色を変えて目立たせる（2026-12-17。あるのに気づかない参加者がいたため）
         {"id": "pointer_basics", "title": "ポインタの基本", "file": "materials/pointer_basics.md",
-         "phases": ["main", "post"]},
+         "phases": ["main", "post"], "highlight": True},
         {"id": "errors", "title": "エラーメッセージの読み方", "file": "materials/errors.md"},
     ],
 }

@@ -1,6 +1,12 @@
 {
   "task_id": "main_swap",
   "version": "2026-12-15 下書き",
+  "materials": [
+    {
+      "id": "pointer_basics",
+      "section": "4. 値渡しと参照渡し"
+    }
+  ],
   "decompose": [
     {
       "id": "swap-dec-1",

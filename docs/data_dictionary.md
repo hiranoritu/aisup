@@ -260,6 +260,8 @@ participants の `note` は `account`。
 | | response_s / hidden_s | float | 問題（再挑戦ではヒント、ヒントを見ていなければ前の結果）を表示してから解答を受けるまでの秒数（サーバの受信時刻。タブの非表示の秒数 hidden_s を引いた値） | RQ3, 質 |
 | | low_engagement / low_engagement_conditions | int / list | 形だけの解答の印（1／0）と当たった条件：choice_fast（選択式 8 秒未満）、text_short（記述 10 文字未満）、text_fast（記述 15 秒未満）、code_few_changes（初期コードからの変更 5 トークン未満）。判定や支援の選択には使いません（sp-2） | RQ3, 質 |
 | | answer_chars / changed_tokens | int? | 記述の文字数、コードの初期コードからの変更トークン数 | RQ3 |
+| | result.review | object? | 2026-12-17：支援が終わる回答（done）で見せた解説。ended（answered）、correct_index・correct_choice（選択式の正答）、actual_output（動作予測の実際の出力）、your_mistake（選んだ誤りの誤解の説明）、explanation（考え方。問題の解説、なければヒント）、reference_solution（コードの解答例）、rubric・model_answer（記述式）、materials（教材の対応する箇所 [{id, title, section}]、最大 3） | RQ3 |
+| | result.materials | list? | 2026-12-17：選択式で 1 回目に誤ったとき、再挑戦の前に示した教材の箇所（選んだ誤りの誤解 → 課題の順） | RQ3 |
 | SUPPORT_HINT | opportunity_id / hint | str | ヒントを見た | RQ3 |
 | SUPPORT_RUN | code / stdin / compile / run / ok / error | — | 支援の UI の中での実行。RU と自発行動から除きます | RQ3 |
 | | wait_ms / run_ms | int | COMPILE と同じ | 費 |
@@ -272,6 +274,7 @@ participants の `note` は `account`。
 | | by | str? | 中断の契機（phase_timeout・expired・admin_stop など） | RQ3, 質 |
 | | send_mode | str? | P-A の送信方法（appended・original） | RQ3 |
 | | skip_reason / skip_reason_index | str? / int? | スキップの理由（もう分かっている・時間を使いたくない・問題の意味が分からない。必須。sp-2） | RQ3 |
+| | review | object? | 2026-12-17：スキップ・時間切れ（まだ解き終えていないとき）で画面に返した解説（SUPPORT_ANSWER の result.review と同じ形。ended は skipped／timeout）。解説の画面は支援の終了後に出るので、支援の所要時間には入りません | RQ3 |
 | SUPPORT_SKIP_REJECTED | opportunity_id / support_type / reason / elapsed_s / required_s | — | 表示から 30 秒（skip_min_seconds）たつ前に届いたスキップを受け付けなかった（reason=skip_rejected_early。sp-2） | RQ3, 質 |
 | SUPPORT_SKIP_DIALOG | opportunity_id / action / elapsed_s | — | スキップの理由を選ぶ画面を開いた（open）、支援に戻った（back）（sp-2） | RQ3 |
 

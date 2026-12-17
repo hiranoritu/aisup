@@ -30,6 +30,7 @@ from .render import segments
 from .response_check import check_response
 from .support import (LLM_SUPPORT_TYPES, build_clarify, grade_choice, grade_code, grade_text_llm, norm_output)
 from .support_build import SUPPORT_SPEC_VERSION, RuleContext
+from .support_explain import build_review, chosen_misconception, material_refs
 from .version import app_version
 from .tasks import Task
 
@@ -544,7 +545,8 @@ class ParticipantSession:
                     "task": self.task.public() if self.task else None,
                     "task_pos": self.task_pos, "task_count": len(ph["tasks"]),
                     "task_passed": self.task_passed, "last_submit": self._submit_public(),
-                    "materials": [{"id": m["id"], "title": m["title"]} for m in self.app.materials
+                    "materials": [{"id": m["id"], "title": m["title"], "highlight": bool(m.get("highlight"))}
+                                  for m in self.app.materials
                                   if not m.get("phases") or (self.task and self.task.phase in m["phases"])],
                     "code": self.engine.doc.text if self.task else "",
                     "chat": chat, "support": self._support_public(),
@@ -1227,7 +1229,10 @@ class ParticipantSession:
         max_attempts = 2   # 1問＋再挑戦1回
         done = bool(result.get("correct")) or attempt >= max_attempts or result.get("self_assess", False)
         if done:
-            result = self._final_feedback(s, result)
+            result = self._final_feedback(s, result, answer)
+        elif kind == "choice" and result.get("correct") is False:
+            # 2026-12-17：再挑戦の前に、選んだ誤りに対応する教材の箇所を示す（正答は見せない）
+            result["materials"] = self._material_refs(s, [chosen_misconception(s["key"], answer)])
         engagement = low_engagement(kind, answer, round(received_t - window_t - hidden_s, 3), hidden_s,
                                     s["public"].get("starter_code", ""), a.server_cfg["support"]["low_engagement"])
         with self.lock:
@@ -1236,9 +1241,19 @@ class ParticipantSession:
                                          "result": result, "done": done, **engagement, **extra})
             return {"result": public_result(kind, result), "done": done}
 
-    def _final_feedback(self, s: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
-        """終了時に見せる情報（正誤フィードバックの後に終了）。"""
+    def _material_refs(self, s: dict[str, Any], mids: list[Optional[str]]) -> list[dict[str, str]]:
+        return material_refs(self.app.bank, self.app.material_by_id, self.task.task_id if self.task else "",
+                             mids, s.get("line_reason"))
+
+    def _review(self, s: dict[str, Any], chosen: Any = None, ended: str = "answered") -> dict[str, Any]:
+        """解説（2026-12-17）：正しい答え・考え方・選んだ誤りの説明・教材の対応する箇所。"""
+        return build_review(s, self.task.task_id if self.task else "", self.app.bank, self.app.material_by_id,
+                            chosen, ended)
+
+    def _final_feedback(self, s: dict[str, Any], result: dict[str, Any], answer: Any = None) -> dict[str, Any]:
+        """終了時に見せる情報（正誤フィードバックの後に終了）。2026-12-17：解説（review）を付ける。"""
         r = dict(result)
+        r["review"] = self._review(s, answer if s["public"]["kind"] == "choice" else None)
         key = s["key"]
         st = s["support_type"]
         if st in ("predict_verify", "trace_predict"):
@@ -1328,8 +1343,14 @@ class ParticipantSession:
                                              "scale_max": len(choices), "rating_ms": _int_or_none(rating_ms),
                                              "question_version": hashlib.sha256(json.dumps(
                                                  rating_cfg, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:12]})
-            self.emit("SUPPORT_END", {"opportunity_id": opportunity_id, "reason": reason, **skip_extra})
-            return {"state": self.state()}
+            # 2026-12-17：スキップ・時間切れでも解説を見せる（画面に返し、記録にも残す）
+            review = self._review(s, None, reason) if reason in ("skipped", "timeout") and not s["done"] else None
+            self.emit("SUPPORT_END", {"opportunity_id": opportunity_id, "reason": reason, **skip_extra,
+                                      **({"review": review} if review else {})})
+            out: dict[str, Any] = {"state": self.state()}
+            if review:
+                out["review"] = review
+            return out
 
     def support_skip_dialog(self, opportunity_id: str, action: str) -> dict[str, Any]:
         """スキップの理由を選ぶ画面を開いた（open）・支援に戻った（back）の記録。"""
@@ -1479,5 +1500,5 @@ def public_result(kind: str, r: Optional[dict[str, Any]]) -> Optional[dict[str, 
     """学習者に返す採点結果。記述式（LLM 採点）は正誤を出さず、満たせた観点とまだ触れていない観点だけを返す。"""
     if r is None or kind != "text" or r.get("self_assess"):
         return r
-    return {k: r.get(k) for k in ("met", "unmet", "feedback", "met_count", "rubric_n") if k in r} | (
+    return {k: r.get(k) for k in ("met", "unmet", "feedback", "met_count", "rubric_n", "review") if k in r} | (
         {"graded": False} if r.get("error") else {"graded": True})

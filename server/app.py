@@ -47,7 +47,8 @@ from .session import BadRequest, Busy, NotSynced, OtherPage, ParticipantSession
 from .settings import abspath, load_server_config, server_config_hash, validate_server_config
 from .store import EventStore
 from .support import LLM_SUPPORT_TYPES, SupportGenerator
-from .support_bank import load_bank
+from .support_bank import load_bank, material_refs_in
+from .support_explain import check_material_refs
 from .support_build import RuleSupportBuilder
 from .tasks import load_tasks, task_ids_from_phases
 
@@ -187,6 +188,11 @@ class App:
                 text = f.read()
             self.materials.append({**m, "content": text, "version": _sha(text)})
         self.material_by_id = {m["id"]: m for m in self.materials}
+        # 2026-12-17：支援問題の解説に出す教材の箇所が、教材と見出しに実在するか
+        if self.bank is not None:
+            errs = check_material_refs(material_refs_in(self.bank), self.material_by_id)
+            if errs:
+                raise ValueError("支援問題バンクの教材の箇所：" + "／".join(errs))
         # ブロック無作為化の割付表（§15.5）
         self.allocation: list[dict] = []
         self.allocation_hash: Optional[str] = None

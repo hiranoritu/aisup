@@ -60,7 +60,8 @@ async function showStart() {
   if (!me.started) {
     $("start-title").textContent = "開始";
     $("start-msg").textContent = `学籍番号 ${me.login_id} でログインしています。準備ができたら「開始する」を押してください。`
-      + "開始すると、説明と同意、環境の確認のあと、課題に進みます。";
+      + "開始すると、説明と同意、環境の確認のあと、課題に進みます。"
+      + "練習と課題では AI を使えますが、最後に AI を使わずに自分だけで解くテストがあります。";
     $("start").textContent = "開始する";
   } else if (me.status === "active" || me.status === "not_started") {
     $("start-title").textContent = "再開";

@@ -38,6 +38,18 @@
 
 <main id="view-consent" class="page" hidden>
   <div class="page-card">
+    <!-- 2026-12-17：何をするのか（最後は AI なしで解くこと）が分かりにくいという指摘を受け、最初の画面に流れを示す -->
+    <div class="flow-box">
+      <h2>この学習でやること</h2>
+      <ol class="flow">
+        <li>はじめのアンケートとテスト（<strong>AI なし</strong>）</li>
+        <li>練習・課題（<strong>AI あり</strong>）：この画面の AI に質問しながら、C 言語のプログラムを書いて学びます。</li>
+        <li class="flow-goal"><strong>最後のテスト（AI なし）：AI を使わずに、自分だけで問題を解きます。</strong>プログラムを書く問題もあります。</li>
+        <li>アンケート</li>
+      </ol>
+      <p>練習・課題は、<strong>最後のテストを AI なしで自分で解けるようになるための学習の時間</strong>です。</p>
+      <p><strong>演習の途中で表示される問題も、学習の一部です。できるだけ取り組んでください。</strong></p>
+    </div>
     <div id="consent-body" class="mp-body doc"></div>
     <label class="choice"><input type="checkbox" id="consent-check"> 上記の説明を読み、研究への参加に同意します。</label>
     <div class="ov-actions">
@@ -95,6 +107,8 @@
 
 <main id="workspace" class="workspace" hidden>
   <section class="left" id="left">
+    <!-- 2026-12-17：最後は AI なしで解くことを、課題の画面でも思い出せるようにする -->
+    <p class="goal-note">この後、<strong>AI を使わずに自分だけで解く最後のテスト</strong>があります。途中で出る確認の問題も学習の一部です。</p>
     <details class="task" open>
       <summary>課題</summary>
       <div id="task-desc" class="task-desc"></div>

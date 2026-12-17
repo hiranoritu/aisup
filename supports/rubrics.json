@@ -18,7 +18,11 @@
           "id": "deref-3",
           "text": "この行がないと、呼び出し元の変数の値がどうなるか（変わらない、入れ替わらないなど）に触れている"
         }
-      ]
+      ],
+      "material": {
+        "id": "pointer_basics",
+        "section": "3. 間接参照"
+      }
     },
     "ptr_param_def": {
       "title": "ポインタや配列を引数に取る関数の定義",
@@ -37,7 +41,11 @@
           "id": "param-3",
           "text": "値を受け取る引数（int a など）だった場合との違いに触れている"
         }
-      ]
+      ],
+      "material": {
+        "id": "pointer_basics",
+        "section": "4. 値渡しと参照渡し"
+      }
     },
     "ptr_call": {
       "title": "ポインタや配列を渡す関数の呼び出し",
@@ -52,7 +60,11 @@
           "id": "call-2",
           "text": "呼び出しの後に、呼び出し元の変数（または配列の要素）の値が変わることを説明している"
         }
-      ]
+      ],
+      "material": {
+        "id": "pointer_basics",
+        "section": "4. 値渡しと参照渡し"
+      }
     },
     "loop_index": {
       "title": "ループの中での配列の添字の操作",
@@ -67,7 +79,11 @@
           "id": "loop-2",
           "text": "ループの範囲（最初と最後の添字）と、すべての要素を扱うことに触れている"
         }
-      ]
+      ],
+      "material": {
+        "id": "array_function_review",
+        "section": "1. 配列"
+      }
     }
   }
 }

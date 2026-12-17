@@ -9,6 +9,7 @@ let pendingSel = null;      // beforeinput 時点の選択範囲
 let pendingPaste = null;    // paste イベントのクリップボード文字列
 let timerHandle = null;
 const drafts = {};          // 支援の記述式の書きかけ（スキップの理由の画面から戻ったときに消さない）
+let pendingReview = null;   // スキップ・時間切れの後に見せる解説（2026-12-17）：{ sp, review }
 
 // ------------------------------------------------------------------ 状態の反映
 async function load() {
@@ -365,7 +366,9 @@ function renderSupport() {
   const ov = $("overlay");
   const sp = S.support;
   clearInterval(timerHandle);
+  if (!sp && pendingReview) return renderPendingReview();
   if (!sp) { ov.hidden = true; ov.dataset.key = ""; return; }
+  pendingReview = null;
   ov.hidden = false;
   startTimer(sp);
   if (ov.dataset.key === "skip:" + sp.opportunity_id) return;   // スキップの理由を選んでいる途中
@@ -378,7 +381,10 @@ function renderSupport() {
   // 2026-12-16：支援の画面はコード欄と AI チャットを隠すので、解き終えたら課題に戻れることを書く
   $("ov-sub").textContent = sp.timing === "pre_send"
     ? "AI に質問を送る前に、質問の内容を確かめます。送ったあとは課題の画面に戻ります。"
-    : "課題の途中で、確認の問題が 1 問出ました。この問題を解き終えると、課題の画面に戻れます（あなたのコードと AI の回答はそのまま残っています）。";
+    : "課題の途中で、確認の問題が 1 問出ました。この問題も学習の一部です。できるだけ取り組んでください。"
+      + "解き終えると、課題の画面に戻れます（あなたのコードと AI の回答はそのまま残っています）。";
+  // 2026-12-17：解いている間も教材を開けることを示し、ここから開けるようにする
+  if (sp.timing !== "pre_send" && (S.materials || []).length) $("ov-sub").append(materialButtons());
   const body = $("ov-body"), act = $("ov-actions");
   body.textContent = "";
   act.textContent = "";
@@ -413,6 +419,68 @@ function renderSupport() {
     if (rating) act.append(el("button", { class: "primary", type: "button", text: "次へ", onclick: () => renderRating(sp, rating) }));
     else act.append(el("button", { class: "primary", type: "button", text: "閉じてコードに戻る", onclick: () => endSupport(sp, "completed") }));
   }
+}
+
+// ------------------------------------------------------------------ 解説と教材（2026-12-17）
+function materialButtons() {
+  const ms = [...(S.materials || [])].sort((a, b) => Number(!!b.highlight) - Number(!!a.highlight));
+  return el("div", { class: "ov-mat" }, el("span", { text: "わからないときは、解いている途中でも教材を開けます:" }),
+    ...ms.map((m) => el("button", { type: "button", class: m.highlight ? "featured" : "", text: m.title,
+      onclick: () => Materials.open(m.id) })));
+}
+
+function matLinks(refs, label) {
+  if (!refs || !refs.length) return null;
+  return el("div", { class: "mat-links" }, el("span", { text: label }),
+    ...refs.map((r) => el("button", { type: "button", text: `${r.title}「${r.section}」を開く`,
+      onclick: () => Materials.openAt(r.id, r.section) })));
+}
+
+function reviewBox(rv, omit = []) {
+  const box = el("div", { class: "review" }, el("h3", { text: "解説" }));
+  const add = (label, node) => box.append(el("div", { class: "r-label", text: label }), node);
+  if (rv.correct_choice != null) add("正しい答え", el("pre", { text: rv.correct_choice }));
+  if (rv.actual_output != null) add("実際の実行結果", el("pre", { text: rv.actual_output }));
+  if (rv.your_mistake) box.append(el("div", { class: "r-mistake", text: "あなたが選んだ答えについて：" + rv.your_mistake }));
+  if (rv.explanation) add("考え方", el("div", { text: rv.explanation }));
+  if (rv.reference_solution) add("解答例", srcView(rv.reference_solution, []));
+  if (rv.rubric && rv.rubric.length && !omit.includes("rubric")) add("説明に含めたい点", el("ul", {}, ...rv.rubric.map((t) => el("li", { text: t }))));
+  if (rv.model_answer && !omit.includes("model_answer")) add("解答例", el("div", { text: rv.model_answer }));
+  const links = matLinks(rv.materials, "教材の対応する箇所:");
+  if (links) box.append(links);
+  return box;
+}
+
+// スキップ・時間切れの後の解説。読んだら「閉じてコードに戻る」（支援はもう終わっているので編集の記録には影響しない）
+function renderPendingReview() {
+  const ov = $("overlay");
+  const { sp, review } = pendingReview;
+  ov.hidden = false;
+  const key = "review:" + sp.opportunity_id;
+  if (ov.dataset.key === key) return;
+  ov.dataset.key = key;
+  $("ov-title").textContent = "解説：" + (TITLES[sp.support_type] || "確認の問題");
+  $("ov-timer").textContent = "";
+  $("ov-sub").textContent = (review.ended === "timeout" ? "時間切れになった問題の解説です。" : "スキップした問題の解説です。")
+    + "読み終えたら「閉じてコードに戻る」を押してください。";
+  const body = $("ov-body"), act = $("ov-actions");
+  body.textContent = "";
+  act.textContent = "";
+  const p = sp.public;
+  body.append(el("div", { class: "q", text: p.question }));
+  if (p.code) body.append(srcView(p.code, p.highlight_lines || []));
+  if (p.stdin) body.append(el("div", { class: "note", text: "標準入力:" }), el("pre", { class: "src", text: p.stdin }));
+  if (p.kind === "choice") {
+    const box = el("div", { class: "choices" });
+    p.choices.forEach((c, i) => box.append(el("label", { class: "choice" + (i === review.correct_index ? " correct" : "") }, el("pre", { text: c }))));
+    body.append(box);
+  }
+  body.append(reviewBox(review));
+  act.append(el("button", { class: "primary", type: "button", text: "閉じてコードに戻る", onclick: () => {
+    pendingReview = null;
+    ov.dataset.key = "";
+    render();
+  } }));
 }
 
 // 支援ごとの必要性の評価（2026-12-01）：フィードバックの後に 1 問だけ・必須。回答にかかった時間を rating_ms で送る
@@ -460,7 +528,9 @@ function renderSkipReasons(sp) {
     if (!v) return toast("理由を 1 つ選んでください");
     clearInterval(timerHandle);
     try {
-      S = (await action("/api/support/end", { opportunity_id: sp.opportunity_id, reason: "skipped", skip_reason: Number(v.value) })).state;
+      const r = await action("/api/support/end", { opportunity_id: sp.opportunity_id, reason: "skipped", skip_reason: Number(v.value) });
+      S = r.state;
+      if (r.review) pendingReview = { sp, review: r.review };   // 2026-12-17：スキップしても解説を見せる
     } catch (e) {
       if (String(e.message).includes("skip_rejected_early")) toast("まだスキップできません。もう少し問題を読んでください。");
     }
@@ -513,11 +583,20 @@ function renderChoice(sp, body, act, last) {
     box.append(el("label", { class: cls }, input, el("pre", { text: c })));
   });
   body.append(box);
-  if (last) {
+  if (last && sp.done && last.review) {
+    // 2026-12-17：最後まで正解できなかったら解説（正しい答え・考え方・選んだ答えについて・教材の箇所）
+    body.append(verdict(last));
+    if (last.correct === true) {
+      if (last.actual_output != null) body.append(el("div", { class: "note", text: "実際の実行結果:" }), el("pre", { class: "src", text: last.actual_output }));
+      if (last.explanation) body.append(el("div", { text: last.explanation }));
+      body.append(matLinks(last.review.materials, "教材で確かめる:"));
+    } else body.append(reviewBox(last.review));
+  } else if (last) {
     body.append(verdict(last));
     if (sp.done && last.actual_output != null) body.append(el("div", { class: "note", text: "実際の実行結果:" }), el("pre", { class: "src", text: last.actual_output }));
     if (last.misconception_feedback) body.append(el("div", { class: "hint", text: last.misconception_feedback }));
     if (sp.done && last.explanation) body.append(el("div", { text: last.explanation }));
+    if (!sp.done && last.materials) body.append(matLinks(last.materials, "教材で確かめてから選び直せます:"));
     if (!sp.done) body.append(el("div", { class: "note", text: "もう一度選べます（再挑戦は1回）。" }));
   }
   if (!sp.done) act.append(el("button", { class: "primary", type: "button", text: "回答する", onclick: () => {
@@ -560,6 +639,7 @@ function renderText(sp, body, act, last) {
       if (last.feedback) body.append(el("div", { class: "hint", text: last.feedback }));
       if (!sp.done && last.unmet && last.unmet.length) body.append(el("div", { class: "note", text: "書き足して、もう一度送れます（再挑戦は1回）。" }));
     }
+    if (sp.done && last.review) body.append(reviewBox(last.review, last.self_assess ? ["rubric", "model_answer"] : []));
   }
   if (!sp.done) act.append(el("button", { class: "primary", type: "button", text: "回答する", onclick: () => {
     if (!ta.value.trim()) return toast("説明を書いてください");
@@ -589,6 +669,7 @@ function renderCode(sp, body, act, last) {
       last.results.forEach((r) => tbl.append(el("tr", {}, el("td", {}, el("pre", { text: r.stdin })), el("td", {}, el("pre", { text: r.expected })), el("td", {}, el("pre", { text: r.actual })), el("td", { text: r.pass ? "○" : "×" }))));
       body.append(tbl);
     }
+    if (sp.done && last.review) body.append(last.correct === true ? matLinks(last.review.materials, "教材で確かめる:") : reviewBox(last.review));
   }
   if (!sp.done) {
     act.append(el("button", { type: "button", text: "▶ 試しに実行", onclick: async () => {
@@ -653,8 +734,11 @@ async function hint(sp) {
 
 async function endSupport(sp, reason, extra = {}) {
   clearInterval(timerHandle);
-  try { S = (await action("/api/support/end", { opportunity_id: sp.opportunity_id, reason, ...extra })).state; }
-  catch (e) { /* 時間切れ等はサーバ側で終了済み */ }
+  try {
+    const r = await action("/api/support/end", { opportunity_id: sp.opportunity_id, reason, ...extra });
+    S = r.state;
+    if (r.review) pendingReview = { sp, review: r.review };   // 2026-12-17：時間切れでも解説を見せる
+  } catch (e) { /* 時間切れ等はサーバ側で終了済み */ }
   await load();
 }
 

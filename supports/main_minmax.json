@@ -1,6 +1,16 @@
 {
   "task_id": "main_minmax",
   "version": "2026-12-15 下書き",
+  "materials": [
+    {
+      "id": "pointer_basics",
+      "section": "5. ポインタで複数の値を返す"
+    },
+    {
+      "id": "array_function_review",
+      "section": "5. 最大値・最小値を求めるときの初期値"
+    }
+  ],
   "decompose": [
     {
       "id": "minmax-dec-1",

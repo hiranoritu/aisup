@@ -1,6 +1,12 @@
 {
   "task_id": "main_sumavg",
   "version": "2026-12-15 下書き",
+  "materials": [
+    {
+      "id": "pointer_basics",
+      "section": "6. 配列とポインタ"
+    }
+  ],
   "decompose": [
     {
       "id": "sumavg-dec-1",

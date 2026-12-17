@@ -87,7 +87,7 @@ const Materials = {
   render(list) {
     const bar = document.getElementById("materials-bar");
     bar.hidden = !list || !list.length;
-    const key = (list || []).map((m) => m.id).join(",");
+    const key = (list || []).map((m) => m.id + (m.highlight ? "*" : "")).join(",");
     if (key === this.key) return;
     this.key = key;
     const box = document.getElementById("materials-list");
@@ -97,11 +97,25 @@ const Materials = {
       b.type = "button";
       b.textContent = m.title;
       b.dataset.id = m.id;
+      // 2026-12-17：あるのに気づかない参加者がいたため、色を変えて目立たせる（style.css の .featured）
+      if (m.highlight) { b.classList.add("featured"); b.textContent = "★ " + m.title; }
       b.setAttribute("aria-pressed", String(this.openId === m.id));
       b.addEventListener("click", () => (this.openId === m.id ? this.close() : this.open(m.id)));
       box.append(b);
     }
     if (this.openId && !(list || []).some((m) => m.id === this.openId)) this.close();
+  },
+  list() { return [...document.querySelectorAll("#materials-list button")].map((b) => b.dataset.id); },
+  // 2026-12-17：解説から教材の対応する箇所を開く（section は見出しの先頭の文字列）
+  async openAt(id, section) {
+    if (this.openId !== id) await this.open(id);
+    if (this.openId !== id) return;
+    const body = document.getElementById("mp-body");
+    const h = [...body.querySelectorAll("h3, h4")].find((x) => x.textContent.trim().startsWith(section));
+    if (!h) return;
+    body.querySelectorAll(".mp-target").forEach((x) => x.classList.remove("mp-target"));
+    h.classList.add("mp-target");
+    body.scrollTop = h.offsetTop - body.offsetTop - 4;
   },
   async open(id) {
     if (this.openId) this.close();

@@ -58,6 +58,10 @@ class Bank:
         m = self.misconceptions.get(mid)
         return m if self.usable(m) else None
 
+    def task_materials(self, task_id: str) -> list[dict[str, str]]:
+        """課題に対応する教材の箇所（2026-12-17。解説に出す）。"""
+        return list((self.tasks.get(task_id) or {}).get("materials") or [])
+
     def rubric_criteria(self, ids: list[str]) -> list[dict[str, str]]:
         by_id = {c["id"]: c for r in self.rubrics.values() for c in r["criteria"]}
         return [by_id[i] for i in ids]
@@ -85,6 +89,25 @@ def _str_list(v: Any, where: str, lo: int, hi: int) -> None:
         raise BankError(f"{where}: {lo}〜{hi} 個の文字列")
 
 
+def _material_ref(v: Any, where: str) -> None:
+    """教材の箇所（2026-12-17）：{"id": 教材の ID, "section": 見出しの先頭（例 "4. 値渡しと参照渡し"）}。任意。
+    教材の ID と見出しがあるかは、教材を読み込んだ後にサーバが確かめる（check_material_refs）。"""
+    if v is None:
+        return
+    if not isinstance(v, dict) or not isinstance(v.get("id"), str) or not v["id"] \
+            or not isinstance(v.get("section"), str) or not v["section"].strip():
+        raise BankError(f"{where}: 教材の箇所は {{id, section}}")
+
+
+def material_refs_in(bank: "Bank") -> list[tuple[str, dict[str, str]]]:
+    """バンクにあるすべての教材の箇所（場所の説明, 箇所）。"""
+    out = [(f"misconceptions.{k}", m["material"]) for k, m in bank.misconceptions.items() if m.get("material")]
+    out += [(f"rubrics.{k}", r["material"]) for k, r in bank.rubrics.items() if r.get("material")]
+    for tid, t in bank.tasks.items():
+        out += [(f"supports/{tid}.materials[{i}]", r) for i, r in enumerate(t.get("materials") or [])]
+    return out
+
+
 def validate_misconceptions(d: Any) -> dict[str, dict[str, Any]]:
     items = _req(d, "items", list, "misconceptions")
     out: dict[str, dict[str, Any]] = {}
@@ -97,6 +120,7 @@ def validate_misconceptions(d: Any) -> dict[str, dict[str, Any]]:
         tr = m.get("transforms", [])
         if not isinstance(tr, list) or any(t not in TRANSFORMS for t in tr):
             raise BankError(f"{w}.transforms: {TRANSFORMS} のどれか")
+        _material_ref(m.get("material"), f"{w}.material")
         if mid in out:
             raise BankError(f"{w}: id {mid} が重複")
         out[mid] = m
@@ -113,6 +137,7 @@ def validate_rubrics(d: Any) -> dict[str, dict[str, Any]]:
         _req(r, "title", str, w)
         _req(r, "hint", str, w)
         _status(r, w)
+        _material_ref(r.get("material"), f"{w}.material")
         crit = _req(r, "criteria", list, w)
         if not 2 <= len(crit) <= 3:
             raise BankError(f"{w}.criteria: 2〜3 項目")
@@ -133,6 +158,13 @@ def validate_task_bank(d: Any, task_id: str, misconceptions: dict, rubrics: dict
     if _req(d, "task_id", str, w0) != task_id:
         raise BankError(f"{w0}: task_id が違う")
     ids: set[str] = set()
+    mats = d.get("materials", [])
+    if not isinstance(mats, list):
+        raise BankError(f"{w0}.materials: 教材の箇所のリスト")
+    for i, r in enumerate(mats):
+        _material_ref(r, f"{w0}.materials[{i}]")
+        if r is None:
+            raise BankError(f"{w0}.materials[{i}]: 空")
 
     def item_id(x: dict, w: str) -> None:
         i = _req(x, "id", str, w)
