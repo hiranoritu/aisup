@@ -187,7 +187,9 @@ def timeline_items(evs: list[Event]) -> list[dict[str, Any]]:
             if p.get("decision_rule") == "hs_now_ru_prev":
                 # v1.5：判定状態＝HS(n)×RU(n−1)。前回のサイクル状態は参考（判定には使わない）
                 detail = (f"判定状態 {p.get('decision_cell') or '—'}（HS(n)={p.get('hs_now')} × "
-                          f"RU({p.get('prev_cycle_id') or 'なし'})={p.get('ru_prev') or '—'}）"
+                          f"RU({p.get('prev_cycle_id') or 'なし'}"
+                          f"{'・練習から' if p.get('prev_cycle_source') == 'practice_carryover' else ''})"
+                          f"={p.get('ru_prev') or '—'}）"
                           f"・前回のサイクル状態 {p.get('prev_cycle_cell') or '—'}・結果 {p.get('outcome')}")
                 if p.get("shadow_support_type"):
                     detail += f"・適応群なら {p['shadow_support_type']}"

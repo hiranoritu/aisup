@@ -13,6 +13,9 @@ from server.timeline import compare_decisions
 from builder import PROG_A, PROG_B, F, Log, code_block
 
 NEW = make_config()
+# v1.5-dev.4（2026-12-17 まで）：支援の直後を除外（prev_intervened）・上限なし・フェーズをまたがない。再生比較用
+from engine.config import config_for_rule_version
+DEV4 = config_for_rule_version("v1.5-dev.4")
 
 
 def cycle_constructive(log, feats):
@@ -101,7 +104,7 @@ def test_5_constructive_prev_is_non_candidate(feats, hs):
     assert (d.outcome, d.reason, d.support_type) == ("no_intervention", "non_candidate", None)
 
 
-# ---------------------------------------------------------------- 6. 介入の直後
+# ---------------------------------------------------------------- 6. 介入の直後（dev.4 の規則。dev.5 は test_consecutive_support.py）
 def test_6_after_intervention_skip_one_then_use_fresh_evidence():
     log = Log()
     log.task("t1")
@@ -113,7 +116,7 @@ def test_6_after_intervention_skip_one_then_use_fresh_evidence():
     log.run("")
     log.cycle_passive_adopt(F())                        # 質問3（c3）：直前の c2 に介入した
     log.ask("4", F(h2=1))                               # 質問4：RU(c3)=P × HS=A → A-P
-    eng = replay(log.events, NEW)
+    eng = replay(log.events, DEV4)
     d2, d3, d4 = eng.decisions[1:4]
     assert d2.support_type == "decompose" and eng.cycles[1].intervened
     assert (d3.outcome, d3.reason, d3.support_type, d3.prev_cycle_id) == ("not_eligible", "prev_intervened", None, "c2")
@@ -200,8 +203,13 @@ def test_10_across_tasks_but_not_across_phases():
     log.end_task()
     log.task("m1", phase="main")
     log.ask("主課題の最初", F())
+    # v1.5-dev.5：練習（intro）の最後のサイクルを主課題の最初の判定の n−1 に使う
     d = decs(log)[1]
-    assert (d.outcome, d.reason, d.prev_cycle_id) == ("not_eligible", "first_in_phase", None)
+    assert (d.prev_cycle_id, d.prev_cycle_source, d.decision_cell, d.support_type) == \
+        ("c1", "practice_carryover", "P-P", "decompose")
+    # dev.4 まではフェーズをまたがない
+    d = decs(log, DEV4)[1]
+    assert (d.outcome, d.reason, d.prev_cycle_id, d.prev_cycle_source) == ("not_eligible", "first_in_phase", None, None)
 
 
 # ---------------------------------------------------------------- 11. 一律支援群
@@ -252,7 +260,7 @@ def test_11_uniform_same_opportunities_and_trace_predict_with_shadow():
 # ---------------------------------------------------------------- 12. 上限
 @pytest.mark.parametrize("group", ["adaptive", "uniform"])
 def test_12_cap_per_task(group):
-    cfg = make_config({"policy": {"max_supports_per_task": 1}})
+    cfg = make_config()                                  # v1.5-dev.5：既定で上限 1・支援の直後も除外しない
     log = Log(group=group)
     log.task("t1")
     log.cycle_passive_adopt(F(h2=1))                    # 質問1
@@ -261,18 +269,19 @@ def test_12_cap_per_task(group):
     log.support("decompose" if group == "adaptive" else "trace_predict", "o2")
     log.paste_replace_all(PROG_A, r)
     log.run("")
-    log.cycle_passive_adopt(F())                        # 質問3：prev_intervened
+    log.cycle_passive_adopt(F())                        # 質問3：上限（dev.4 では prev_intervened）
     log.cycle_passive_adopt(F())                        # 質問4：上限
     log.end_task()
     log.task("t2")
     log.ask("5", F())                                   # 課題が変われば数え直す
     ds = decs(log, cfg)
     assert [d.reason for d in ds] == ["first_in_phase", "candidate" if group == "adaptive" else "uniform",
-                                      "prev_intervened", "cap_reached",
+                                      "cap_reached", "cap_reached",
                                       "candidate" if group == "adaptive" else "uniform"]
     assert ds[3].outcome == "not_eligible" and ds[3].support_type is None
-    assert make_config()["policy"]["max_supports_per_task"] is None      # 既定は無効
-    assert [d.reason for d in decs(log)][3] in ("candidate", "uniform")
+    assert make_config()["policy"]["max_supports_per_task"] == 1         # dev.5 の既定
+    assert DEV4["policy"]["max_supports_per_task"] is None               # dev.4 までは無効
+    assert [d.reason for d in decs(log, DEV4)][2:4] == ["prev_intervened", "candidate" if group == "adaptive" else "uniform"]
 
 
 # ---------------------------------------------------------------- 13. 再現性
@@ -342,9 +351,9 @@ def test_server_second_question_pre_send_and_post_response(tmp_path):
     assert not events_of(app, s, "PROMPT_SENT") or events_of(app, s, "PROMPT_SENT")[-1].payload["prompt_event_id"] != \
         events_of(app, s, "DECISION")[-1].payload["prompt_event_id"]
     s.clarify_submit(r["state"]["support"]["opportunity_id"], 0, "a の値が変わる理由を知りたい", "appended")
-    passive_cycle(s, "q3", F(), script)                  # 直前（c2）に介入 → prev_intervened
+    passive_cycle(s, "q3", F(), script)                  # 同じ課題で支援を 1 回出した → cap_reached（dev.4 では prev_intervened）
     d = events_of(app, s, "DECISION")[-1].payload
-    assert d["reason"] == "prev_intervened"
+    assert d["reason"] == "cap_reached" and d["prev_supported"] == 1
     # 再生した判定は保存済みの DECISION と一致する（ru_finalize_ms はサーバの計測値なので除く）
     assert compare_decisions(replay(app.store.events(s.pid), app.engine_cfg), app.store.events(s.pid))["matches"]
 

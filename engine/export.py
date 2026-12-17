@@ -21,14 +21,16 @@ _CYCLE_COLS = [
 # 後半の window_* ・cooldown・candidate_cells は v1.4 までの規則（window2_cooldown）で再生したときだけ埋まる
 _DECISION_COLS = [
     "opportunity_id", "prompt_event_id", "decision_rule", "group", "phase_name", "task_id", "cycle_id", "t",
-    "prev_cycle_id", "hs_now", "ru_prev", "decision_cell", "prev_cycle_cell", "outcome", "reason",
+    "prev_cycle_id", "prev_cycle_source", "prev_supported", "hs_now", "ru_prev", "decision_cell", "prev_cycle_cell",
+    "outcome", "reason",
     "support_type", "timing", "shadow_support_type", "infeasible_support_type", "infeasible_reason",
     "ru_finalize_ms", "eligible", "cooldown", "window_cycle_ids", "window_states", "candidate_cells",
     "rule_version", "config_hash",
 ]
-# 判定機会の有無と理由（仕様 v1.5 §5。参加者ごとの理由別の件数の列）
+# 判定機会の有無と理由（仕様 v1.5 §5。参加者ごとの理由別の件数の列）。
+# v1.5-dev.5 で prev_intervened は出なくなったので列から外した（dev.4 までの記録に残っていれば reason_other に数える）
 DECISION_REASONS = (
-    "followup", "support_disabled_phase", "group_unset", "first_in_phase", "prev_intervened", "cap_reached",
+    "followup", "support_disabled_phase", "group_unset", "first_in_phase", "cap_reached",
     "pending_hs", "pending_ru", "off_task", "contamination", "non_candidate", "candidate", "uniform",
 )
 

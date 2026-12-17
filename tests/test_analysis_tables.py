@@ -88,7 +88,8 @@ def test_tables_rows_and_units(tmp_path):
         assert [r["support_type"] or None for r in opp] == [d["support_type"] for d in dec]
         assert all(r["task_id"] == "main_swap" for r in opp)
         if s is s1:
-            assert [r["reason"] for r in opp] == ["first_in_phase", "candidate", "prev_intervened"]
+            # v1.5-dev.5：同じ課題で支援を 1 回出した後は cap_reached（dev.4 までは prev_intervened）
+            assert [r["reason"] for r in opp] == ["first_in_phase", "candidate", "cap_reached"]
             assert opp[1]["final_outcome"] == "support" and opp[1]["shown"] is True
         else:
             # 一律群：状態に関係なく毎回（判定状態が Pending でも）。台本の支援は検証に通らず実施不能 → 介入していないので次も機会がある
@@ -124,7 +125,8 @@ def test_participant_table_values(tmp_path):
     # 判定の集計（v1.5）：新しい質問 3・判定機会 1・介入 1・理由別の件数
     assert a["decision_rule"] == "hs_now_ru_prev" and a["new_questions"] == 3
     assert a["opportunities_eligible"] == 1 and a["interventions"] == 1
-    assert (a["reason_first_in_phase"], a["reason_candidate"], a["reason_prev_intervened"], a["reason_uniform"]) == (1, 1, 1, 0)
+    assert (a["reason_first_in_phase"], a["reason_candidate"], a["reason_cap_reached"], a["reason_uniform"]) == (1, 1, 1, 0)
+    assert "reason_prev_intervened" not in a and a["reason_other"] == 0      # v1.5-dev.5 で列から外した
     assert u["reason_uniform"] == 2 and u["reason_other"] == 0 and u["interventions"] == 0
     assert "token" not in a and all(p["token"] not in json.dumps(a, ensure_ascii=False)
                                     for p in app.store.participants())

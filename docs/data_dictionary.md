@@ -181,12 +181,14 @@ participants の `note` は `account`。
 | DECISION | opportunity_id / prompt_event_id / cycle_id | str | 判定の ID、送信された質問、質問 n のサイクル（確認の質問ではその時点で開いているサイクル）。v1.5 では確認の質問も 1 件記録します | RQ1, RQ3 |
 | | decision_rule | str | 判定の規則：`hs_now_ru_prev`（v1.5。本番）／`window2_cooldown`（v1.4 まで。再生比較用） | 再 |
 | | group / phase_name / task_id | str | 群、実験フェーズ（main でだけ支援します）、課題 | RQ3 |
-| | prev_cycle_id | str? | 直前の完了サイクル n−1（同じフェーズ内。課題はまたぐ）。なければ null | RQ1, RQ3 |
+| | prev_cycle_id | str? | 直前の完了サイクル n−1（同じフェーズ内。課題はまたぐ。v1.5-dev.5：主課題の最初の質問では練習の最後のサイクル）。なければ null | RQ1, RQ3 |
+| | prev_cycle_source | str? | v1.5-dev.5：n−1 の出どころ。`same_phase`（同じフェーズ）／`practice_carryover`（練習から引き継いだ）。n−1 がなければ null（dev.4 までの記録にはない） | RQ1, RQ3 |
+| | prev_supported | int? | v1.5-dev.5：n−1 で支援を提示したか（0/1。SUPPORT_SHOWN。実施不能だけなら 0）。判定には使わず、支援の直後の判定を区別するため。n−1 がなければ null | RQ3 |
 | | hs_now / ru_prev | str? | HS(n) と RU(n−1)：P／A／C／Unknown | RQ1, RQ3 |
 | | decision_cell | str? | 判定状態（例 `P-A`）。どちらかが Unknown なら `Pending`。判定機会のない followup・first_in_phase では null | RQ1, RQ3 |
 | | prev_cycle_cell | str? | n−1 のサイクル状態（分析用。判定には使いません） | RQ1 |
 | | outcome | str | support ／ no_intervention ／ not_eligible（判定機会なし）／ infeasible（条件付き支援の条件を満たさない）。生成の失敗など後から分かる実施不能は SUPPORT_INFEASIBLE で記録し、分析用の表の `final_outcome` に反映します | RQ3 |
-| | reason | str | 判定機会なし：followup ／ off_task（v1.5-dev.2。dev.1 では判定機会ありの側） ／ first_in_phase ／ prev_intervened ／ cap_reached ／ support_disabled_phase ／ group_unset。判定機会あり：pending_hs ／ pending_ru ／ contamination ／ non_candidate ／ candidate（適応群）／ uniform（一律群） | RQ3 |
+| | reason | str | 判定機会なし：followup ／ off_task（v1.5-dev.2。dev.1 では判定機会ありの側） ／ first_in_phase ／ prev_intervened（dev.4 まで。dev.5 では出ない） ／ cap_reached ／ support_disabled_phase ／ group_unset。判定機会あり：pending_hs ／ pending_ru ／ contamination ／ non_candidate ／ candidate（適応群）／ uniform（一律群） | RQ3 |
 | | support_type / timing | str? | 出す支援（null は非介入）と時機（pre_send・post_response） | RQ3 |
 | | shadow_support_type | str? | 一律群：適応群ならこの機会に選ばれた支援（選択には使いません） | RQ3 |
 | | infeasible_support_type / infeasible_reason | str? | 条件を満たさず実施不能にした支援と理由（`condition_unmet`） | RQ3 |
@@ -363,7 +365,7 @@ participants の `note` は `account`。
 | new_questions | 新しい質問の数（判定の数から確認の質問を除いたもの） | RQ1, RQ3 |
 | opportunities_eligible | 判定機会の数（両群で定義は同じ） | RQ3 |
 | interventions | 介入数（提示した支援。SUPPORT_SHOWN の数） | RQ3 |
-| reason_{理由} | 理由別の判定の件数（followup・first_in_phase・prev_intervened・cap_reached・support_disabled_phase・group_unset・pending_hs・pending_ru・off_task・contamination・non_candidate・candidate・uniform）。それ以外は reason_other | RQ3 |
+| reason_{理由} | 理由別の判定の件数（followup・first_in_phase・cap_reached・support_disabled_phase・group_unset・pending_hs・pending_ru・off_task・contamination・non_candidate・candidate・uniform）。それ以外は reason_other（v1.5-dev.5 で prev_intervened の列を外した。表は今の規則で再生した判定から作るので通常は出ない） | RQ3 |
 | supports_decided, supports_shown, supports_infeasible | 支援を選んだ回数・提示した回数・出せなかった回数 | RQ3 |
 | support_time_excl_rating_s | 提示した支援の所要時間の合計（必要性の評価の回答時間を除く） | RQ3 |
 | necessity_rating_mean, necessity_ratings_n | 支援ごとの必要性の評価（1〜4）の平均と件数 | RQ3 |

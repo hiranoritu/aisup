@@ -10,7 +10,7 @@ import json
 from typing import Any
 
 DEFAULT_CONFIG: dict[str, Any] = {
-    "rule_version": "v1.5-dev.4",
+    "rule_version": "v1.5-dev.5",
     "thresholds": {
         # RU（仕様 §4）
         "D_active": 0.10,          # D（v1.4 では D_adapt）>= これで Active の根拠
@@ -46,8 +46,15 @@ DEFAULT_CONFIG: dict[str, Any] = {
         #   "hs_now_ru_prev"  ：判定状態＝HS(質問 n)×RU(直前の完了サイクル n−1)（v1.5。本番はこれだけ）
         #   "window2_cooldown"：介入していない直近2サイクルの窓＋クールダウン（v1.4 までの規則。再生比較用）
         "decision_rule": "hs_now_ru_prev",
-        # 1課題あたりの支援の提示回数（SUPPORT_SHOWN）の上限。None＝無効。両群に同じ上限をかける。予備実験の後に決める
-        "max_supports_per_task": None,
+        # 1課題あたりの支援の提示回数（SUPPORT_SHOWN。質問の明確化を含み、実施不能は含まない）の上限。None＝無効。
+        # 両群に同じ上限をかける。v1.5-dev.5（2026-12-17）で 1 にした（dev.4 までは None）
+        "max_supports_per_task": 1,
+        # v1.5-dev.5：n−1 で支援を提示したときに判定しない（prev_intervened）か。False＝除外しない（連続して介入できる）。
+        # キーがない設定（dev.4 まで）は True として動く
+        "exclude_prev_intervened": False,
+        # v1.5-dev.5：同じフェーズに完了サイクルがないとき、n−1 として最後のサイクルを使う前のフェーズ
+        # （{判定するフェーズ: 引き継ぐフェーズ}）。練習（intro）→ 主課題（main）だけ。キーがない設定（dev.4 まで）は引き継がない
+        "prev_cycle_carryover": {"main": "intro"},
         # v1.5-dev.2（2026-12-08）：学習目標外（off_task）の質問の扱い
         #   "not_eligible" ：両群で判定の機会にしない（手順1。reason=off_task。一律群でも支援を出さない）
         #   "hold_adaptive"：手順2で適応群だけ介入しない（v1.5-dev.1。キーがない設定もこれ）
@@ -90,18 +97,26 @@ DEFAULT_CONFIG: dict[str, Any] = {
 }
 
 # 規則の版ごとの設定。v1.3 は判定規則を変えていないので v1.2-dev.2 と同じ（config_hash も同じになる）。
-RULE_VERSION_ALIASES = {"v1.3": "v1.2-dev.2", "v1.4": "v1.4-dev.1", "v1.5": "v1.5-dev.4"}
+RULE_VERSION_ALIASES = {"v1.3": "v1.2-dev.2", "v1.4": "v1.4-dev.1", "v1.5": "v1.5-dev.5"}
 _V14_ONLY_KEYS = ("D_rule", "T_rule", "E_run_rule")
 _V15_DEV2_POLICY_KEYS = ("off_task_rule",)
 _V15_DEV2_KEYS = ("off_task_span_required",)
 _V15_DEV3_KEYS = ("transcribe",)
 _V15_DEV4_KEYS = ("C_rule", "c_min_ai_tokens")
+_V15_DEV5_POLICY_KEYS = ("exclude_prev_intervened", "prev_cycle_carryover")
 
 
 def config_for_rule_version(version: str, overrides: dict[str, Any] | None = None) -> dict[str, Any]:
     """指定した規則の版の設定（仕様 v1.4 §10：v1.3 の規則でも同じログを再生できること）。"""
     v = RULE_VERSION_ALIASES.get(version, version)
     cfg = copy.deepcopy(DEFAULT_CONFIG)
+    if v in ("v1.2-dev.2", "v1.4-dev.1", "v1.5-dev.1", "v1.5-dev.2", "v1.5-dev.3", "v1.5-dev.4"):
+        # v1.5-dev.5 で変えた判定の機会（支援の直後を除外しない・課題ごとの上限 1・練習からの引き継ぎ）を戻す
+        # （v1.5-dev.4 の config_hash と一致する）
+        for k in _V15_DEV5_POLICY_KEYS:
+            cfg["policy"].pop(k)
+        cfg["policy"]["max_supports_per_task"] = None
+        cfg["rule_version"] = v
     if v in ("v1.2-dev.2", "v1.4-dev.1", "v1.5-dev.1", "v1.5-dev.2", "v1.5-dev.3"):
         # v1.5-dev.4 で足した C の分母と最小量を外す（v1.5-dev.3 の config_hash と一致する）
         for k in _V15_DEV4_KEYS:
@@ -129,7 +144,7 @@ def config_for_rule_version(version: str, overrides: dict[str, Any] | None = Non
         if v == "v1.2-dev.2":
             for k in _V14_ONLY_KEYS:
                 cfg.pop(k)
-    elif v not in (DEFAULT_CONFIG["rule_version"], "v1.5-dev.1", "v1.5-dev.2", "v1.5-dev.3"):
+    elif v not in (DEFAULT_CONFIG["rule_version"], "v1.5-dev.1", "v1.5-dev.2", "v1.5-dev.3", "v1.5-dev.4"):
         raise ValueError(f"unknown rule_version: {version}（使えるもの: v1.3, v1.4, "
                          f"{', '.join(sorted(set(RULE_VERSION_ALIASES.values())))}）")
     if overrides:

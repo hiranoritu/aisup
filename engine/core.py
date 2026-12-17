@@ -513,6 +513,14 @@ class Engine:
         pol = self.cfg["policy"]
         scoped = [c for c in self.cycles if c.phase == self.phase]     # 同じフェーズ（課題はまたいでよい）
         prev = scoped[-1] if scoped else None
+        prev_source = None if prev is None else "same_phase"
+        # v1.5-dev.5：同じフェーズに完了サイクルがなければ、設定した前のフェーズ（練習 intro → 主課題 main）の
+        # 最後のサイクルを n−1 として使う。前のフェーズにもサイクルがなければ従来どおり first_in_phase
+        src_phase = (pol.get("prev_cycle_carryover") or {}).get(self.phase or "")
+        if prev is None and src_phase and not followup:
+            scoped = [c for c in self.cycles if c.phase == src_phase]
+            prev = scoped[-1] if scoped else None
+            prev_source = None if prev is None else "practice_carryover"
         hs = classify_hs(rec.features, rec.parse_error)
         base = dict(
             opportunity_id=f"o{self._opp_seq}", prompt_event_id=draft.event_id, cycle_id=oc.cycle_id, t=t,
@@ -522,8 +530,12 @@ class Engine:
             prev_cycle_id=None if prev is None else prev.cycle_id,
             hs_now=abbr(hs.label), ru_prev=None if prev is None else abbr(prev.ru),
             prev_cycle_cell=None if prev is None else prev.state,
+            prev_cycle_source=prev_source,
+            prev_supported=None if prev is None else int(prev.intervened),
         )
         cap = pol.get("max_supports_per_task")
+        # v1.5-dev.5：n−1 で支援を出しても除外しない（キーがない設定＝dev.4 までは除外する）
+        skip_prev = pol.get("exclude_prev_intervened", True)
         # off_task：不明（None）は off_task ではないとして扱う（v1.5-dev.2）
         off = None if rec.features is None or rec.features.off_task is None else bool(rec.features.off_task)
         # v1.5-dev.2："not_eligible" は off_task を手順1で扱う（両群）。キーがない設定（dev.1）は手順2で適応群だけ
@@ -539,7 +551,7 @@ class Engine:
             not_eligible = "off_task"
         elif prev is None:
             not_eligible = "first_in_phase"
-        elif prev.intervened:
+        elif skip_prev and prev.intervened:
             not_eligible = "prev_intervened"
         elif cap is not None and self._shown_by_task.get(draft.task_id, 0) >= cap:
             not_eligible = "cap_reached"

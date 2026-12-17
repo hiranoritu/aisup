@@ -130,7 +130,7 @@ class Decision:
     # ---- v1.5（仕様 v1.5 §5）：判定状態＝HS(n)×RU(n−1)。旧規則（window2_cooldown）でも outcome は埋める
     decision_rule: str = "window2_cooldown"
     task_id: str = ""
-    prev_cycle_id: Optional[str] = None      # 直前の完了サイクル n−1（同じフェーズ内）
+    prev_cycle_id: Optional[str] = None      # 直前の完了サイクル n−1（同じフェーズ内。dev.5 では練習から引き継いだサイクルもある）
     hs_now: Optional[str] = None             # HS(n)：P|A|C|Unknown
     ru_prev: Optional[str] = None            # RU(n−1)：P|A|C|Unknown
     decision_cell: Optional[str] = None      # 判定状態（例 "P-A"）。どちらかが Unknown なら "Pending"
@@ -140,6 +140,9 @@ class Decision:
     infeasible_support_type: Optional[str] = None   # 条件付き支援の条件を満たさず実施不能にした支援
     infeasible_reason: Optional[str] = None
     ru_finalize_ms: Optional[float] = None   # RU(n−1) の確定にかかった時間（サーバが測る。再生では None）
+    # ---- v1.5-dev.5（2026-12-17）
+    prev_cycle_source: Optional[str] = None  # n−1 の出どころ：same_phase|practice_carryover（n−1 がなければ None）
+    prev_supported: Optional[int] = None     # n−1 で支援を提示したか 0/1（分析用。判定には使わない。n−1 がなければ None）
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

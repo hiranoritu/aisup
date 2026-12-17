@@ -1116,7 +1116,10 @@ class ParticipantSession:
         # sp-2（既定 "rule"）：問題バンクとルールで組み立てる。"llm"：従来どおり LLM が作る
         if a.server_cfg["support"]["support_generation"] == "rule":
             with self.lock:
-                ctx = self._rule_context(task, rid, res.text, dec.get("prev_cycle_id"))
+                # v1.5-dev.5：練習から引き継いだ n−1 のコードは主課題のエディタにないので、学習者のプログラムは使わない
+                # （今回の AI 回答 → 予備問題の順に進む）
+                prev_id = None if dec.get("prev_cycle_source") == "practice_carryover" else dec.get("prev_cycle_id")
+                ctx = self._rule_context(task, rid, res.text, prev_id)
             gen = a.rule_builder.generate(dec["support_type"], dec["opportunity_id"], ctx)
         else:
             gen = a.generator.generate(dec["support_type"], dec["opportunity_id"], task, rid, res.text)

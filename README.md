@@ -178,7 +178,7 @@ deploy/restore_backup.sh daily_20270110_033000.tar.gz.age ~/aisup_age_key.txt ./
 
 - **連番（v1.2 §2）**：画面のイベントは `client_seq`・`client_t`（ページ読込からの ms）・`page_id` を持ち、約1秒ごとにまとめて送る。サーバは連番の順にだけ適用し（`event_id = c<連番>`）、重複は捨て、欠落が30秒埋まらなければ `CLIENT_GAP` を記録して先へ進む。画面は適用済み（`acked`）になるまで localStorage に保持して再送する。
 - **操作の同期**：実行・質問・提出・支援の操作は `after_seq`（その時点の最後の連番）と `page_id` を付け、未適用のイベントがあればサーバが 409 `not_synced` を返す（画面は送り切ってから再試行）。別のタブで開き直すと古いタブからの送信は 409 `other_page`。
-- `SUPPORT_SHOWN` でそのサイクルが「介入あり」になり、次の新しい質問は `prev_intervened`（判定機会なし）。`SUPPORT_INFEASIBLE` では起きない。支援中の RUN・AI_RESPONSE・編集は RU に入らない。
+- `SUPPORT_SHOWN` でそのサイクルが「介入あり」になり、同じ課題では次から `cap_reached`（判定機会なし。v1.5-dev.5。dev.4 までは次の質問が `prev_intervened`）。`SUPPORT_INFEASIBLE` では起きない。支援中の RUN・AI_RESPONSE・編集は RU に入らない。
 - `CODE_EDIT` の由来はサーバが決める：直前の `COPY_FROM_AI` と一致→`ai`、エディタ内のコピー（`COPY_IN_EDITOR`）と一致→`editor`（元の文字の由来を引き継ぐ）、それ以外→`external`（画面で遮断されるはずのものが届いた印 `unblocked_external`）。
 
 ## 実装時に置いた解釈（仕様に明記がなく、予備実験で見直す点）
@@ -286,6 +286,15 @@ deploy/restore_backup.sh daily_20270110_033000.tar.gz.age ~/aisup_age_key.txt ./
 - 質問・質問の特徴・AI 回答・編集（連続する打鍵はまとめる。貼り付けは由来つき）・コピー・コンパイルエラー・実行・提出・介入判断・支援（提示・回答・ヒント・評価・終了）・タブ離脱・中断などを時刻順に並べ、サイクルが閉じた時点に判定（状態・HS・RU）を差し込む。
 - サイクルを選ぶと、そのサイクルの項目を強調し、右に HS の規則と h1〜h4、RU の規則 1〜4 をこのサイクルの値で評価した表（✓・✗・？＝Unknown で決まらない。実際に使われた規則に色）、保留（Pending）の理由、Unknown の特徴量、人手確認の印、全特徴量を出す。
 - 判定は保存済みのログを今の規則の版で再生して作り、保存済みの介入判断（DECISION）と一致するかを画面上部に出す（一致しなければ件数と項目）。記録は増やさない。学習者の文字列は textContent で表示する。
+
+## 2026-12-17 の決定（連続して介入できるようにする。rule_version v1.5-dev.5）
+
+- 判定の手順1から「直前のサイクルで支援を出した場合は判定しない（`prev_intervened`）」を**削除**。支援を出したサイクルも通常どおり確定して RU を計算し、次の判定に使う。DECISION に `prev_supported`（0/1。分析用）を記録。
+- 「**演習問題ごとに支援は 1 回まで**（`cap_reached`）」を追加（`policy.max_supports_per_task=1`）。数えるのは SUPPORT_SHOWN（質問の明確化・スキップ・時間切れも 1 回、実施不能は数えない）。次の課題に進めばまた出せる。両群同じ。
+- **主課題の最初の質問は、練習の最後のサイクルの RU を RU(n−1) に使って判定する**（`policy.prev_cycle_carryover={"main": "intro"}`、`prev_cycle_source=practice_carryover`）。練習で AI を使っていなければ従来どおり `first_in_phase`。保留なら `pending_ru`。引き継いだ場合、支援問題の組み立てに学習者のプログラムは使わず、AI の回答 → 予備問題の順。
+- 理由：研究室のメンバーの試行で、答えを求める質問を課題ごとにしたのに介入が 2 回だけだった（dev.4 では 1 問目が first_in_phase、3 問目が prev_intervened）。
+- 理由の優先順は followup → support_disabled_phase → group_unset → off_task → first_in_phase → cap_reached。分析用の表の `reason_prev_intervened` 列はなくした（過去の記録に残っていれば `reason_other`）。
+- dev.4 の動きは `config_for_rule_version("v1.5-dev.4")` で再生でき、config_hash は前と同じ（`a33f106c847ba75b`）。詳細は `REPORT_consecutive_support.md`。
 
 ## 2026-12-17 の決定（管理画面で結果を見る）
 
@@ -483,5 +492,5 @@ deploy/restore_backup.sh daily_20270110_033000.tar.gz.age ~/aisup_age_key.txt ./
 - [ ] **質問特徴抽出の人手ラベルとの一致確認**（`prompts/prompt_features.md`）。
 - [x] **人手ラベル付け用の出力**（RQ1。上記 25）。記入の手引き（`for_raters/guide.md`）の HS・RU の定義の部分は下書きなので研究者が確定させる。
 - [ ] **割付表の作成**：本番サーバで種 20041207・`--blocks 10` で作り、ハッシュが上の値と一致することを確かめる（予備実験は別の表・別のデータディレクトリで）。
-- [ ] **予備実験の後に研究者が決める設定**（v1.5）：`max_supports_per_task`（既定は無効。新しい規則では両群とも 2 回目の質問から、実質 1 回おきに支援が出うる）、`ru_finalize_timeout_ms`（仮 3000。予備実験の `ru_finalize_ms` を見て決める）。
+- [ ] **予備実験の後に研究者が決める設定**（v1.5）：`max_supports_per_task`（v1.5-dev.5 で 1 に決定）、`ru_finalize_timeout_ms`（仮 3000。予備実験の `ru_finalize_ms` を見て決める）。
 - [ ] **本実験前の凍結**（予備実験の後）：`rule_version`（現在 `v1.5-dev.2`）、`server_config` のハッシュ、プロンプト・教材・同意書・テストの版、割付表のハッシュ、サンドボックスイメージを記録して固定する。

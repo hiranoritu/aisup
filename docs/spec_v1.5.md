@@ -138,11 +138,11 @@ HS×RUで9状態（P-P/P-A/P-C/A-P/A-A/A-C/C-P/C-A/C-C）を構成。Unknownが�
 1. **判定機会があるかを確認する。** 次のどれかに当たれば判定機会なしとし、理由を記録する。
    - `followup`：質問 n が確認の質問である（新しいサイクルではない。n−1 は閉じない）。
    - `off_task`：【v1.5-dev.2】質問 n が学習目標外（off_task=1。根拠スパンあり）である。両群とも支援を出さない。
-   - `first_in_phase`：同じフェーズに完了サイクルがない。
-   - `prev_intervened`：n−1 が介入したサイクルである。
-   - `cap_reached`：1課題あたりの支援の提示回数が上限 `max_supports_per_task` に達した（既定は無効）。
+   - `first_in_phase`：同じフェーズに完了サイクルがない。【v1.5-dev.5】主課題（main）では、練習（intro）に完了サイクルがあれば、その最後のサイクルを n−1 として使う（`prev_cycle_source=practice_carryover`）。練習でも AI を使っていなければ `first_in_phase`。引き継ぐのは練習→主課題だけ（設定 `policy.prev_cycle_carryover`）。
+   - ~~`prev_intervened`：n−1 が介入したサイクルである。~~ 【v1.5-dev.5】削除。支援を出したサイクルも通常どおり確定して RU を計算し、次の判定に使う（設定 `policy.exclude_prev_intervened=false`。dev.4 までの記録の再生では true）。
+   - `cap_reached`：同じ演習問題（課題）での支援の提示回数が上限 `max_supports_per_task` に達した。【v1.5-dev.5】上限は 1（dev.4 までは無効）。
    - 実装上の理由：`support_disabled_phase`（支援を出さないフェーズ）、`group_unset`。
-   - 複数に当たるときに記録する理由は、followup → support_disabled_phase → group_unset → off_task → first_in_phase → prev_intervened → cap_reached の順で最初のもの。
+   - 複数に当たるときに記録する理由は、followup → support_disabled_phase → group_unset → off_task → first_in_phase → cap_reached の順で最初のもの（dev.4 までは first_in_phase の後に prev_intervened）。
 2. **判定状態を作る。** (HS(n), RU(n−1))。
    - HS(n) が Unknown なら `pending_hs` とし、介入しない。
    - RU(n−1) が Unknown なら `pending_ru` とし、介入しない。
@@ -172,22 +172,24 @@ HS×RUで9状態（P-P/P-A/P-C/A-P/A-A/A-C/C-P/C-A/C-C）を構成。Unknownが�
 - 追加の質問の特徴抽出が失敗または時間切れのときは、Q を Unknown とする。RU の規則で Unknown になれば `pending_ru` とし、介入しない。いずれの場合も送信は止めない。
 - 設定 `ru_finalize_timeout_ms`（仮の値 3000）を置く。RU(n−1) の確定にかかった時間（`ru_finalize_ms`）はサーバが測って DECISION に記録し、予備実験で確認する。この値はサーバの計測値なので、ログの再生では出ない。
 
-### 5.5 介入回数の上限（任意。既定は無効）（【v1.5】）
+### 5.5 介入回数の上限（【v1.5】。【v1.5-dev.5】で 1 にした）
 
-設定 `max_supports_per_task`（既定 `null`＝無効）。有効にした場合は両群に同じ上限をかける。数えるのは同じ課題での SUPPORT_SHOWN の数で、質問の明確化を含み、実施不能は含まない。上限に達した後は `cap_reached` で判定機会なしとする。値は予備実験の結果を見て研究者が決める。
+設定 `max_supports_per_task`（v1.5-dev.5 の既定 `1`。dev.4 までは `null`＝無効）。両群に同じ上限をかける。数えるのは同じ課題での SUPPORT_SHOWN の数で、質問の明確化を含み、スキップ・時間切れで終わったものも含み、実施不能（SUPPORT_INFEASIBLE）は含まない。上限に達した後は `cap_reached` で判定機会なしとする。次の課題に進めば数え直す。
+
+【v1.5-dev.5（2026-12-17）】研究室のメンバーの試行で、答えを求める質問を課題ごとに 1 回ずつした場合、dev.4 の規則では 1 問目（first_in_phase）と 3 問目（prev_intervened）に支援が出ず、主課題 4 課題で介入が 2 回だけだった。答えだけを求めて課題を進める学習者ほど機会の半分で支援が出ないため、支援の直後の除外をやめて課題ごとの上限 1 にし、主課題の最初の質問は練習の最後のサイクルの RU で判定する。
 
 ### 5.6 記録（DECISION）（【v1.5】）
 
 判定機会がない場合も含め、質問の送信ごとに1件記録する（確認の質問は `followup`）。主な項目は次のとおり（全項目は docs/data_dictionary.md）。
 
 - 規則と群：`decision_rule`、`group`
-- サイクル：`cycle_id`、`prev_cycle_id`
+- サイクル：`cycle_id`、`prev_cycle_id`、`prev_cycle_source`（【v1.5-dev.5】same_phase / practice_carryover）、`prev_supported`（【v1.5-dev.5】n−1 で支援を提示したか 0/1。判定には使わない）
 - 判定状態：`hs_now`、`ru_prev`、`decision_cell`（どちらかが Unknown なら `Pending`）、`prev_cycle_cell`
 - 結果：`outcome`（support / no_intervention / not_eligible / infeasible）、`reason`
 - 支援：`support_type`、`shadow_support_type`（一律群：適応群ならこの機会に選ばれた支援）
 - 時間：`ru_finalize_ms`
 
-これは誤介入を減らすための初期設計であり、有効性は検証していない。フェーズで最初の質問には介入しないことを、研究上の制約・評価項目として記録する。
+これは誤介入を減らすための初期設計であり、有効性は検証していない。フェーズで最初の質問には介入しないことを、研究上の制約・評価項目として記録する（【v1.5-dev.5】主課題では、練習で AI を使わなかった場合だけ）。
 
 ### 5.7 旧規則（v1.4 まで。再生比較用）
 
@@ -349,11 +351,12 @@ RUは「支援が必要そうか」を示す主な情報、HSは「どの支援�
 - C言語コードは隔離サンドボックスで実行し、CPU/時間/メモリ/ネットワーク/ファイルの制限を設け、APIキーはサーバーに置くこと。
 - 【v1.1・v1.5】適応群で判定状態がP-A（条件を満たす）のとき、質問nは**AIへ送信される前に**質問の具体化支援が提示され、HSは原文で判定されること。
 - 【v1.1】支援UI内の実行（SUPPORT_RUN）がT・Eの計算に含まれないこと。
-- 【v1.5】支援を提示したサイクルの次の質問は `prev_intervened` で判定機会なしとし、その次の質問は新しい RU(n−1) と HS(n) で判定すること。実施不能だけのサイクルは介入したサイクルに含めないこと。
+- ~~【v1.5】支援を提示したサイクルの次の質問は `prev_intervened` で判定機会なしとし、その次の質問は新しい RU(n−1) と HS(n) で判定すること。~~【v1.5-dev.5】支援を提示したサイクルの次の質問も判定すること（`prev_supported=1` を記録）。同じ課題では `cap_reached` で 2 回目の支援を出さないこと。実施不能だけのサイクルは介入したサイクルに含めないこと。
 - 【v1.5】HS(n) が Unknown なら `pending_hs`、RU(n−1) が Unknown なら `pending_ru` として介入しないこと。RU(n−1)=Constructive なら HS によらず `non_candidate` となること。
 - 【v1.5】確認の質問は `followup` として記録し、サイクル n−1 を閉じないこと。課題をまたいでも判定機会があり、フェーズをまたぐ場合は `first_in_phase` となること。
 - 【v1.5】一律群でも判定機会の有無が適応群と同じで、機会があれば判定状態によらず Trace-and-Predict が出て、`shadow_support_type` が記録されること。
-- 【v1.5】`max_supports_per_task` を有効にすると、両群とも上限の後は `cap_reached` となること。
+- 【v1.5】`max_supports_per_task` を有効にすると、両群とも上限の後は `cap_reached` となること（【v1.5-dev.5】既定 1）。
+- 【v1.5-dev.5】練習で完了サイクルがあれば、主課題の最初の質問はその最後のサイクルの RU で判定すること（`prev_cycle_source=practice_carryover`。保留なら `pending_ru`）。練習で AI を使っていなければ `first_in_phase`。引き継いだ場合、支援問題の組み立てに学習者のプログラムは使わず、AI の回答 → 予備問題の順に進むこと。
 - 【v1.5-dev.2】学習目標外の質問は両群とも `off_task` で判定機会なしとなり、一律群でも支援が出ないこと。両群で判定機会が一致すること。根拠スパンのない off_task=1 は不明となり、off_task ではないとして扱われること。
 - 【v1.5】同じログを2つの判定規則（hs_now_ru_prev／window2_cooldown）で再生し、それぞれの介入回数を出力できること。
 - 【v1.5】追加の質問の特徴抽出が時間切れでも送信は止まらず、RU(n−1) が Unknown なら `pending_ru` となること。
@@ -405,6 +408,7 @@ RUは「支援が必要そうか」を示す主な情報、HSは「どの支援�
 | 2026-12-01 | 分析に備えた記録の追加：設問ごとの回答時間、真剣さ・分析への使用・注意確認の設問、履修状況と対象条件（条件外も参加継続）、LLM 呼び出しごとの費用・トークン数、サンドボックスの時間、課題・測定具の版、書き換えた文面の質問特徴（PROMPT_FEATURES_REVISED）、支援ごとの必要性の評価（両群同じ・必須・4段階） | §3, §9 |
 | 2026-12-03 | 介入判定を「判定状態＝HS(n)×RU(n−1)」に変更する。理由：旧規則（直近2サイクルの窓＋クールダウン）では (1) 送信した質問 n の内容が判定に使われない、(2) 最初の介入が3回目の質問まで出ない、(3) 介入後の判定で介入前の証拠（n−1）を使い回す。判定機会は両群同じ（followup・first_in_phase・prev_intervened・cap_reached）。一律群は機会ごとに Trace-and-Predict を出し、適応群ならの支援を shadow として記録。介入回数の上限 max_supports_per_task（既定は無効）と ru_finalize_timeout_ms（仮 3000）を追加。旧規則は decision_rule=window2_cooldown として再生比較用に残す。サイクル状態の計算・規則は変えない。rule_version v1.5-dev.1 | §5, §6, §7, §10 |
 | 2026-12-16 | 「参加は1人1回」の説明を取り下げる（環境の確認の説明とチェックから削除）。終わった参加者が入口のURLを開くとログイン画面に戻り、別のアカウントを作って参加できる（同じアカウントのやり直しはできない）。研究室のテストのため。謝礼は学籍番号に基づいて送るので、学籍番号でないIDの参加は本番の分析で除外を検討する | §15.1, §15.4 |
+| 2026-12-17 | 連続して介入できるようにする（rule_version v1.5-dev.5。両群同じ）。(1) 支援の直後の除外（prev_intervened）をやめ、演習問題ごとの支援の上限 `max_supports_per_task` を 1 にする（SUPPORT_SHOWN を数え、質問の明確化を含み、実施不能は含まない）。(2) 主課題の最初の質問は、練習の最後のサイクルの RU を RU(n−1) に使う（練習で AI を使っていなければ first_in_phase）。DECISION に prev_cycle_source・prev_supported を追加。理由：答えを求める質問を課題ごとに1回ずつした試行で、主課題4課題の介入が2回だけだったため。dev.4 も再生可能 | §5.2, §5.5, §5.6 |
 | 2026-12-17 | 動作テストの間だけ主課題の時間上限を 30 分延ばす（設定 `phase_time_extra_s`。既定は空、本番では空に戻す） | §15.3 |
 | 2026-12-17 | 長い離席（設定 `session.long_break`。既定はオフ、研究室メンバーの動作テストの間だけオン）：「中断してログアウト」と通信の途絶（5 分）で一時停止し、開き直すと再開。一時停止の上限なし、期限 14 日、支援の表示中なら打ち切り。本番ではオフに戻す | §13-10, §15.4 |
 | 2026-12-16 | フェーズの時間上限：練習 600→480 秒（8分）、主課題 2700→3000 秒（50分）（研究者の決定。予備実験の後に固定） | §15.3 |
