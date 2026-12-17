@@ -12,6 +12,7 @@
   <div id="task-title" class="task-title">読み込み中…</div>
   <div id="phase-timer" class="phase-timer" aria-live="off"></div>
   <button id="pause-btn" class="pause-btn" type="button" hidden>一時停止</button>
+  <button id="break-btn" class="pause-btn break-btn" type="button" hidden>中断してログアウト</button>
   <div id="progress" class="progress"></div>
 </header>
 
@@ -66,7 +67,7 @@
     <div class="env-notice">
       <p><strong>最後まで約 120 分かかります。</strong>途中で用事が入らない、まとまった時間が取れるときに始めてください。
         静かで、課題に集中できる場所で参加してください。</p>
-      <p>やむをえず中断した場合は、最初に始めてから 24 時間以内なら、同じ学籍番号とパスワードでログインして続きから再開できます
+      <p id="env-resume">やむをえず中断した場合は、最初に始めてから 24 時間以内なら、同じ学籍番号とパスワードでログインして続きから再開できます
         （中断している間も、課題・テストの残り時間は減ります）。</p>
       <label class="choice"><input type="checkbox" id="env-time"> 約 120 分のまとまった時間が取れることを確認しました。</label>
     </div>
@@ -157,7 +158,10 @@
     <h2 id="pause-title">一時停止中</h2>
     <p>このフェーズの残り時間は止まっています（残り <strong id="pause-remaining"></strong>）。</p>
     <p id="pause-left" class="note"></p>
-    <button id="resume-btn" class="primary" type="button">再開する</button>
+    <div class="pause-actions">
+      <button id="resume-btn" class="primary" type="button">再開する</button>
+      <button id="break-btn2" class="break-btn" type="button" hidden>中断してログアウト</button>
+    </div>
   </div>
 </div>
 

@@ -130,6 +130,12 @@ DEFAULT_SERVER_CONFIG: dict[str, Any] = {
         # 質問紙）で押せる。停止中はフェーズの残り時間を減らさない。停止の合計が max_total_s に達したら自動で再開する。
         # 支援の表示中・AI の回答待ちなどの処理中は押せない。開始から 24 時間の期限（expiry_s）は停止中も進む。
         "pause": {"enabled": True, "max_total_s": 1800},
+        # 長い離席（2026-12-17 研究者の決定。研究室メンバーの動作テスト用。本番では false にする）。enabled のとき：
+        # - 画面の「中断してログアウト」で自動的に一時停止し、ログインして開き直すと自動で再開する（by=logout）
+        # - 画面からの通信が idle_pause_s 途切れたら自動で一時停止する（by=idle。タブを閉じた・PC がスリープした）
+        # - 一時停止の合計の上限（pause.max_total_s）をなくし、期限（expiry_s）の代わりに long_break.expiry_s を使う
+        # - 支援の表示中に停止したら、支援は打ち切り（SUPPORT_END aborted、by=break_logout / break_idle）
+        "long_break": {"enabled": False, "idle_pause_s": 300, "expiry_s": 14 * 86400},
     },
     # 参加者ごとの LLM 利用上限（§15.6。2026-11-24 決定）。質問回数・費用（全役割の合計の見積もり）のどちらかが
     # notify に達したら実験者に通知、block に達したら学習者用 AI への質問を止める（参加者に block_message を表示）。

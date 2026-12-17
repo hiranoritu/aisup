@@ -87,10 +87,13 @@ participants の `note` は `account`。
 | SESSION_EXPIRED | opened_t | float | 最初に開いた時刻（24 時間で無効） | 質 |
 | PAUSE_START | phase | str | 一時停止したフェーズ（2026-12-13） | RQ3, 質 |
 | | remaining_s | float | 停止した時点のフェーズの残り秒数 | 質 |
-| | pause_used_s, pause_left_s | float | それまでに使った停止の合計秒数と、残りの停止可能秒数（合計の上限は session.pause.max_total_s） | 質 |
+| | pause_used_s, pause_left_s | float | それまでに使った停止の合計秒数と、残りの停止可能秒数（合計の上限は session.pause.max_total_s。長い離席を許す設定では上限なしで null） | 質 |
+| | by | str | 停止のきっかけ（2026-12-17）：なし（＝参加者が押した）／ logout（中断してログアウト）／ idle（画面からの通信が途絶えた）。logout・idle は session.long_break が有効なときだけ | 質 |
+| | idle_s | float | logout・idle のとき、最後の通信からの秒数 | 質 |
 | PAUSE_END | phase | str | フェーズ ID | RQ3, 質 |
 | | paused_s | float | 停止していた秒数（この分だけフェーズの時間上限を後ろへずらす） | RQ3, 質 |
-| | by | str | participant（参加者が再開）／ limit（停止の合計が上限に達して自動で再開）／ phase_end ／ stopped ／ expired | 質 |
+| | by | str | participant（参加者が再開）／ limit（停止の合計が上限に達して自動で再開）／ reopen（離席の後に開き直して自動で再開。2026-12-17）／ phase_end ／ stopped ／ expired | 質 |
+| | started_by | str | 停止のきっかけ（PAUSE_START の by。参加者が押したときは participant） | 質 |
 | SESSION_RESUME | gap_s | float | 中断していた秒数 | RQ3, 質 |
 | | over_limit | bool | 30 分を超える中断だったか | 質 |
 | | text | str | 再開したときのエディタの全文 | 再 |

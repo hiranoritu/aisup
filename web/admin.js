@@ -37,6 +37,11 @@ async function refresh() {
   $("alloc").textContent = data.allocation.total
     ? `割付表: 残り ${data.allocation.remaining} / ${data.allocation.total} 枠（ハッシュ ${data.allocation.hash}）`
     : "割付表がありません。サーバで python -m server.allocation を実行して作成してください（手動割付のみ可能。参加者は登録しても開始できません）。";
+  // 2026-12-17：長い離席（テスト用）を許しているときは目立つように出す（本番の前に server_config.json で false に戻す）
+  const lb = data.long_break || {};
+  $("long-break").hidden = !lb.enabled;
+  if (lb.enabled) $("long-break").textContent = `テスト用：長い離席を許可中（ログアウト・通信の途絶 ${Math.round((lb.idle_pause_s || 0) / 60)} 分で一時停止、`
+    + `期限 ${Math.round((lb.expiry_s || 0) / 86400)} 日、一時停止の上限なし）。本番の前に server_config.json の session.long_break.enabled を false に戻してください。`;
   const ac = data.accounts || { registered: 0, not_started: 0 };
   $("accounts").textContent = `登録済み ${ac.registered} 件（まだ開始していないもの ${ac.not_started} 件）`;
   const inv = data.invites || { issued: 0, not_started: 0 };
@@ -52,7 +57,7 @@ async function refresh() {
   const tb = $("rows"); tb.textContent = "";
   for (const p of data.participants) {
     const tr = document.createElement("tr");
-    tr.append(td(p.participant_id), td(p.login_id || "（URLで参加）"), td(p.group === "adaptive" ? "適応" : "一律"), td((STATUS[p.status] || p.status) + (p.paused ? "（一時停止中）" : "")),
+    tr.append(td(p.participant_id), td(p.login_id || "（URLで参加）"), td(p.group === "adaptive" ? "適応" : "一律"), td((STATUS[p.status] || p.status) + (p.paused ? (["logout", "idle"].includes(p.pause_by) ? "（離席中）" : "（一時停止中）") : "")),
       td(p.phase), td(p.task_id), td(mmss(p.remaining_s), "num"), td(ago(p.idle_s), "num"),
       td(String(p.cycles), "num"), td(String(p.interventions), "num"), td(String(p.questions), "num"),
       td(p.cost_usd.toFixed(2), "num"), td(String(p.contaminated_cycles), "num"), td(`${p.anomalies}/${p.errors}`, "num"));

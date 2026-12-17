@@ -701,6 +701,10 @@ async function boot() {
   Q.seq = Math.max(Q.seq, S.next_seq - 1);     // 端末の記録が消えていても連番を重ねない
   Q.save();
   render();
+  if (S.settings && S.settings.long_break) {   // 長い離席を許す設定（テスト用）のときは、中断の説明を差し替える
+    $("env-resume").textContent = `中断するときは、右上の「中断してログアウト」を押してください。最初に始めてから ${S.settings.expiry_days} 日以内なら、`
+      + "同じ学籍番号とパスワードでログインして続きから再開できます（中断している間は、課題・テストの残り時間は減りません）。";
+  }
   checkAway("init");
   setInterval(() => { if (!document.hidden) load(); }, 5000);   // 時間切れによる移行などを反映
 }

@@ -141,6 +141,8 @@ $("to-login").addEventListener("click", () => show("view-login"));
     mapping = { url: c.mapping_form_url || "", message: c.mapping_message || "" };
     if (c.contact_email) { $("contact-email").textContent = c.contact_email; $("contact").hidden = false; }
   } catch (_) { /* 表示だけの情報 */ }
+  // 学習画面の「中断してログアウト」から来たとき（2026-12-17）
+  if (new URLSearchParams(location.search).has("break")) $("break-msg").hidden = false;
   if (load("session", ACCT_KEY)) await showStart();
   else show("view-login");
 })();

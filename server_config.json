@@ -7,5 +7,7 @@
     "features_shadow": {"model": "gpt-6.1-terra", "params": {"reasoning_effort": "none"}, "timeout_s": 8},
     "support":  {"model": "gpt-6.1-terra", "params": {"reasoning_effort": "low"},  "timeout_s": 12},
     "grade":    {"model": "gpt-6.1-terra", "params": {"reasoning_effort": "low"},  "timeout_s": 12}
-  }
+  },
+  "_comment_long_break": "2026-12-17：研究室メンバーの動作テストの間だけ、日をまたぐ中断（ログアウトで一時停止・14 日まで）を許す。本番の前に false に戻す。",
+  "session": {"long_break": {"enabled": true}}
 }

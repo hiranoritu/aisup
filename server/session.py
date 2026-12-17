@@ -103,6 +103,9 @@ class ParticipantSession:
         self.paused_t: Optional[float] = None  # 停止を始めた時刻（停止中でなければ None）
         self.pause_used_s = 0.0                # 終わった停止の合計（参加全体。上限 session.pause.max_total_s）
         self.phase_pause_s = 0.0               # 今のフェーズで終わった停止の合計（時間上限を延ばす分）
+        self.pause_by: Optional[str] = None    # 停止のきっかけ（participant / logout / idle。2026-12-17）
+        # 画面から最後に通信があった時刻（メモリだけ。長い離席の自動停止に使う。記録には残さない）
+        self.last_contact: float = clock()
         # 課題・チャット・支援
         self.task: Optional[Task] = None
         self.chat: dict[str, list[dict[str, Any]]] = {}
@@ -166,6 +169,7 @@ class ParticipantSession:
             self.phase_t0 = ev.t
             self.phase_pause_s = 0.0
             self.paused_t = None
+            self.pause_by = None
             self.task_pos = -1
             self.task = None
             self.phases_reached.append(p["phase"])
@@ -210,11 +214,13 @@ class ParticipantSession:
             # version は増やさない（画面の作り直しで入力途中のテスト・質問紙の回答時間の記録を消さないため。
             # 停止・再開は 5 秒ごとの状態の取得で画面に反映される）
             self.paused_t = ev.t
+            self.pause_by = p.get("by") or "participant"
         elif typ == "PAUSE_END":
             d = float(p.get("paused_s") or 0.0)
             self.pause_used_s += d
             self.phase_pause_s += d
             self.paused_t = None
+            self.pause_by = None
         elif typ == "CLIENT_INFO" and p.get("event") == "page_open":
             self.page_id = p.get("page_id")
         elif typ == "SESSION_RESUME":
@@ -304,7 +310,21 @@ class ParticipantSession:
         return (bool(self._pause_cfg().get("enabled")) and self.status == ACTIVE and ph is not None
                 and ph["kind"] in ("tasks", "test", "questionnaire") and bool(ph.get("time_limit_s")))
 
+    def _long_break(self) -> dict[str, Any]:
+        lb = self.app.server_cfg["session"].get("long_break") or {}
+        return lb if lb.get("enabled") else {}
+
+    def expiry_s(self) -> float:
+        lb = self._long_break()
+        return float(lb.get("expiry_s") or 0) if lb else float(self.app.server_cfg["session"]["expiry_s"])
+
+    def touch(self) -> None:
+        """画面からの通信があった（長い離席の自動停止用）。"""
+        self.last_contact = self.clock()
+
     def pause_left_s(self, now: Optional[float] = None) -> float:
+        if self._long_break():
+            return float("inf")              # 長い離席を許す間は、一時停止の合計に上限なし
         used = self.pause_used_s
         if self.paused_t is not None:
             used += max(0.0, (self.clock() if now is None else now) - self.paused_t)
@@ -315,7 +335,7 @@ class ParticipantSession:
         if self.paused_t is None:
             return
         ph = self.phase()
-        self.emit("PAUSE_END", {"phase": ph["id"] if ph else None, "by": by,
+        self.emit("PAUSE_END", {"phase": ph["id"] if ph else None, "by": by, "started_by": self.pause_by,
                                 "paused_s": round(max(0.0, self.clock() - self.paused_t), 3)})
 
     def pause(self) -> dict[str, Any]:
@@ -337,10 +357,40 @@ class ParticipantSession:
                     self.emit("PAUSE_START", {"phase": self.phase()["id"],
                                               "remaining_s": None if dl is None else round(max(0.0, dl - now), 1),
                                               "pause_used_s": round(self.pause_used_s, 1),
-                                              "pause_left_s": round(left, 1)})
+                                              "pause_left_s": None if left == float("inf") else round(left, 1)})
         finally:
             self.flow.release()
         return {"state": self.state()}
+
+    def break_pause(self, by: str) -> bool:
+        """長い離席の自動停止（ログアウト・通信の途絶。2026-12-17）。flow と lock を持って呼ぶ。止めたら True。
+        支援の表示中なら支援は打ち切る（途中の状態は戻さず、再開後は課題の画面から）。"""
+        if not self._long_break() or self.paused_t is not None or not self._pause_phase_ok():
+            return False
+        if self.support is not None:
+            self.emit("SUPPORT_END", {"opportunity_id": self.support["opportunity_id"], "reason": "aborted",
+                                      "by": "break_" + by})
+        now = self.clock()
+        dl = self.deadline(now)
+        self.emit("PAUSE_START", {"phase": self.phase()["id"], "by": by,
+                                  "remaining_s": None if dl is None else round(max(0.0, dl - now), 1),
+                                  "pause_used_s": round(self.pause_used_s, 1), "pause_left_s": None,
+                                  "idle_s": round(max(0.0, now - self.last_contact), 1)})
+        return True
+
+    def logout(self) -> dict[str, Any]:
+        """画面の「中断してログアウト」。長い離席を許す設定なら一時停止する（処理中なら少し待つ。
+        待っても終わらなければ止めずに返し、通信の途絶による自動停止に任せる）。"""
+        if not self.flow.acquire(timeout=15):
+            return {"paused": False}
+        try:
+            with self.lock:
+                if self.status != ACTIVE:
+                    return {"paused": False}
+                paused = self.break_pause("logout")
+                return {"paused": paused or self.paused_t is not None}
+        finally:
+            self.flow.release()
 
     def resume(self) -> dict[str, Any]:
         with self.flow, self.lock:
@@ -405,7 +455,7 @@ class ParticipantSession:
         try:
             with self.lock:
                 now = self.clock()
-                if self.opened_t is not None and now - self.opened_t >= self.app.server_cfg["session"]["expiry_s"]:
+                if self.opened_t is not None and now - self.opened_t >= self.expiry_s():
                     self._end_pause("expired")
                     ph = self.phase()
                     if self.support is not None:
@@ -418,6 +468,10 @@ class ParticipantSession:
                     self.emit("SESSION_EXPIRED", {"opened_t": self.opened_t}, task_id="")
                     self.app.notify(f"{self.pid}: 開始から期限を過ぎたため無効になりました")
                     return
+                lb = self._long_break()
+                if lb and self.paused_t is None and now - self.last_contact >= float(lb.get("idle_pause_s") or 300):
+                    if self.break_pause("idle"):
+                        return
                 if self.paused_t is not None:
                     # 停止中は時間上限を進めない。停止の合計が上限に達したら自動で再開する
                     if self.pause_left_s(now) <= 0:
@@ -464,7 +518,9 @@ class ParticipantSession:
                              "freeform_feedback": sc["support"]["freeform_feedback"],
                              "necessity_rating": sc["support"].get("necessity_rating"),
                              "skip_min_seconds": sc["support"]["skip_min_seconds"],
-                             "skip_reasons": sc["support"].get("skip_reasons") or []},
+                             "skip_reasons": sc["support"].get("skip_reasons") or [],
+                             "long_break": bool(self._long_break()),
+                             "expiry_days": round(self.expiry_s() / 86400, 1)},
             }
             if ph is None or self.status != ACTIVE:
                 return st
@@ -500,9 +556,11 @@ class ParticipantSession:
     def _pause_public(self) -> dict[str, Any]:
         now = self.clock()
         dl = self.deadline(now)
+        lb = bool(self._long_break())
         return {"allowed": self._pause_phase_ok(), "paused": self.paused_t is not None,
-                "left_s": round(self.pause_left_s(now), 1),
-                "max_total_s": self._pause_cfg().get("max_total_s"),
+                "by": self.pause_by, "unlimited": lb,
+                "left_s": None if lb else round(self.pause_left_s(now), 1),
+                "max_total_s": None if lb else self._pause_cfg().get("max_total_s"),
                 "remaining_s": None if dl is None else round(max(0.0, dl - now), 1)}
 
     def _submit_public(self) -> Optional[dict[str, Any]]:
@@ -572,6 +630,9 @@ class ParticipantSession:
                         "over_limit": gap > self.app.server_cfg["session"]["resume_notice_s"],
                         "phase": self.phase()["id"] if self.phase() else None,
                         "text": self.engine.doc.text if self.task else None, **_clean_info(info)})
+                    if self.paused_t is not None and self.pause_by in ("logout", "idle"):
+                        self._end_pause("reopen")      # 長い離席の後、開き直したら自動で再開する（2026-12-17）
+                self.touch()
         self.tick()
         return {"state": self.state()}
 

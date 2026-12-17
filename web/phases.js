@@ -267,10 +267,19 @@ function renderPause(S) {
   btn.disabled = noLeft || !!S.support || !!S.busy;
   btn.title = noLeft ? "一時停止できる時間をすべて使いました"
     : S.support ? "支援の表示中は一時停止できません" : "フェーズの残り時間を止めて休憩できます";
+  // 長い離席（2026-12-17。テスト用の設定のときだけ）：ログインして参加している人に「中断してログアウト」を出す
+  const lb = !!(S.settings && S.settings.long_break) && !URL_TOKEN && active;
+  $("break-btn").hidden = !lb || !!pz.paused;
+  $("break-btn2").hidden = !lb;
   const scr = $("pause-screen");
   scr.hidden = !(active && pz.paused);
   if (scr.hidden) return;
   $("pause-remaining").textContent = S.pause.remaining_s == null ? "上限なし" : mmss(S.pause.remaining_s);
+  if (pz.unlimited) {
+    $("pause-left").textContent = (pz.by === "idle" ? "しばらく画面からの通信がなかったため、自動で一時停止しました。" : "")
+      + "一時停止の時間に上限はありません。日をまたいで中断するときは「中断してログアウト」を押してください。";
+    return;
+  }
   const offset = Date.now() / 1000 - S.now_t;
   const tick = () => {
     const left = Math.max(0, pz.left_s - (Date.now() / 1000 - offset - S.now_t));
@@ -305,3 +314,37 @@ async function doResume() {
 
 $("pause-btn").addEventListener("click", doPause);
 $("resume-btn").addEventListener("click", doResume);
+
+// ------------------------------------------------------------------ 中断してログアウト（2026-12-17。長い離席を許す設定のときだけ）
+// サーバが一時停止にし、次にログインして開き直したときに自動で再開する。押し間違いを防ぐため 2 回押しで確定する。
+let breakArmed = 0;
+async function doBreak(ev) {
+  const b = ev.currentTarget;
+  if (Date.now() - breakArmed > 5000) {
+    breakArmed = Date.now();
+    b.dataset.label = b.dataset.label || b.textContent;
+    b.textContent = "もう一度押すと中断します";
+    setTimeout(() => { b.textContent = b.dataset.label; }, 5000);
+    return;
+  }
+  b.disabled = true;
+  try {
+    if (!$("view-form").hidden) await saveForm(false);   // 入力途中の回答を先に保存する
+    await flush();                                        // 編集などの記録を送り切る
+    await api("/api/logout", {});
+  } catch (e) {
+    toast("中断できませんでした。少し待ってからもう一度押してください。");
+    b.disabled = false;
+    return;
+  }
+  let acct = "";
+  try { acct = sessionStorage.getItem("aisup:account") || ""; sessionStorage.removeItem("aisup:account"); } catch (_) { /* なし */ }
+  if (acct) {
+    try { await fetch("/api/account/logout", { method: "POST", headers: { "X-Account-Token": acct, "Content-Type": "application/json" }, body: "{}" }); }
+    catch (_) { /* 失敗しても端末の鍵は消す */ }
+  }
+  try { localStorage.removeItem("aisup:session"); } catch (_) { /* なし */ }
+  location.replace("/login.html?break=1");
+}
+$("break-btn").addEventListener("click", doBreak);
+$("break-btn2").addEventListener("click", doBreak);

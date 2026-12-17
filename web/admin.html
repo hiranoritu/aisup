@@ -21,6 +21,7 @@ button.danger { color: #b3261e; border-color: #e6b3ae; }
   .pill { display: inline-block; padding: 0 6px; border-radius: 10px; font-size: 12px; background: var(--code-bg); }
   .pill.on { background: #fff1c2; }
   .meta { color: var(--muted); font-size: 13px; }
+  .long-break { background: #fff4d6; border: 1px solid #e0b84a; border-radius: 6px; padding: 8px 12px; margin: 0 0 12px; font-size: 14px; }
   .detail pre { max-height: 50vh; overflow: auto; background: var(--code-bg); padding: 8px; border-radius: 6px; font: 12px/1.4 var(--mono); }
   .url { font-family: var(--mono); font-size: 12px; }
   /* 時系列（読み取り専用） */
@@ -58,6 +59,7 @@ button.danger { color: #b3261e; border-color: #e6b3ae; }
   </div>
 
   <div id="main" hidden>
+    <div id="long-break" class="long-break" hidden></div>
     <div class="card">
       <h2>使い方（遠隔・非同期の実施）</h2>
       <ol class="meta" style="margin:0;padding-left:1.4em">

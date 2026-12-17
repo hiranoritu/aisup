@@ -550,7 +550,7 @@ class App:
                     "participant_id": p["participant_id"], "login_id": logins.get(p["participant_id"]),
                     "group": p["group"], "token": p["token"],
                     "slot": p.get("slot"), "note": p["note"], "status": s.status,
-                    "paused": s.paused_t is not None, "pause_used_s": int(s.pause_used_s),
+                    "paused": s.paused_t is not None, "pause_by": s.pause_by, "pause_used_s": int(s.pause_used_s),
                     "phase": ph["id"] if ph else None, "task_id": s.task.task_id if s.task else None,
                     "remaining_s": None if dl is None or s.status != "active" else max(0, int(dl - now)),
                     "last_t": s.last_t, "idle_s": int(now - s.last_t) if s.last_t else None,
@@ -745,7 +745,9 @@ class Handler(BaseHTTPRequestHandler):
         p = self.app.participant_for_token(tok) if tok else None
         if p is None:
             raise PermissionError("invalid token")
-        return self.app.session(p["participant_id"])
+        s = self.app.session(p["participant_id"])
+        s.touch()                      # 長い離席の自動停止のため、最後に通信があった時刻を覚える（2026-12-17）
+        return s
 
     def _synced(self, b: dict) -> ParticipantSession:
         """操作の前に、それまでの画面のイベントがすべて適用済みかを確かめる。"""
@@ -906,6 +908,11 @@ class Handler(BaseHTTPRequestHandler):
         b = self._body()
         self._json(200, self._synced(b).pause())
 
+    def api_logout(self, _q):
+        """学習画面の「中断してログアウト」（2026-12-17）。長い離席を許す設定なら一時停止する。"""
+        self._body()
+        self._json(200, self._participant().logout())
+
     def api_resume(self, _q):
         self._body()
         self._json(200, self._participant().resume())
@@ -989,7 +996,9 @@ class Handler(BaseHTTPRequestHandler):
                          "sandbox": {"running": self.app.sandbox.running, "waiting": self.app.sandbox.waiting},
                          "rule_version": self.app.engine_cfg["rule_version"],
                          "server_config_hash": self.app.server_cfg_hash,
-                         "llm_provider": self.app.server_cfg["llm_provider"]})
+                         "llm_provider": self.app.server_cfg["llm_provider"],
+                         "long_break": dict((self.app.server_cfg["session"].get("long_break") or {}),
+                                            enabled=bool((self.app.server_cfg["session"].get("long_break") or {}).get("enabled")))})
 
     def api_admin_invites(self, _q):
         """参加トークン付き URL をまとめて発行する（ADMIN_TOKEN が必要）。"""
@@ -1118,6 +1127,7 @@ ROUTES = {
     ("POST", "/api/task/next"): Handler.api_task_next,
     ("POST", "/api/pause"): Handler.api_pause,
     ("POST", "/api/resume"): Handler.api_resume,
+    ("POST", "/api/logout"): Handler.api_logout,
     ("GET", "/api/material"): Handler.api_material,
     ("POST", "/api/run"): Handler.api_run,
     ("POST", "/api/prompt"): Handler.api_prompt,
