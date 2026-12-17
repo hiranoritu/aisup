@@ -21,8 +21,14 @@ function renderEnd(S) {
 }
 
 // ------------------------------------------------------------------ 同意
+// 2026-12-17：5 秒ごとの状態の取得のたびに描き直すと、チェックが外れて「同意して始める」が押せなくなっていた。
+// 同じ画面（版）のままなら描き直さない（テスト・質問紙の renderForm と同じ）
+let consentVersion = null;
+let envVersion = null;
 function renderConsent(S) {
   showView("view-consent");
+  if (consentVersion === S.version) return;
+  consentVersion = S.version;
   const box = $("consent-body");
   box.textContent = "";
   box.append(renderMarkdown(S.consent.text));
@@ -50,6 +56,8 @@ async function submitConsent(agree) {
 // ------------------------------------------------------------------ 環境確認
 function renderEnvcheck(S) {
   showView("view-envcheck");
+  if (envVersion === S.version) return;      // 確認の途中の表示とチェックを消さない
+  envVersion = S.version;
   $("env-result").textContent = "";
   const chk = $("env-time");
   chk.checked = false;
