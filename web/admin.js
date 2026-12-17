@@ -59,7 +59,8 @@ async function refresh() {
     const tr = document.createElement("tr");
     tr.append(td(p.participant_id), td(p.login_id || "（URLで参加）"), td(p.group === "adaptive" ? "適応" : "一律"), td((STATUS[p.status] || p.status) + (p.paused ? (["logout", "idle"].includes(p.pause_by) ? "（離席中）" : "（一時停止中）") : "")),
       td(p.phase), td(p.task_id), td(mmss(p.remaining_s), "num"), td(ago(p.idle_s), "num"),
-      td(String(p.cycles), "num"), td(String(p.interventions), "num"), td(String(p.questions), "num"),
+      td(String(p.cycles), "num"), td(String(p.interventions), "num"),
+      td(p.posttest ? `${p.posttest.score} / ${p.posttest.n}` : "", "num"), td(String(p.questions), "num"),
       td(p.cost_usd.toFixed(2), "num"), td(String(p.contaminated_cycles), "num"), td(`${p.anomalies}/${p.errors}`, "num"));
     const u = td("");
     u.append(btn("URLをコピー", async () => {
@@ -68,7 +69,8 @@ async function refresh() {
     }));
     tr.append(u);
     const ops = td("");
-    ops.append(btn("判定", () => detail(p.participant_id)));
+    ops.append(btn("結果", () => results(p.participant_id, p.login_id)));
+    ops.append(" ", btn("判定", () => detail(p.participant_id)));
     ops.append(" ", btn("時系列", () => timeline(p.participant_id)));
     if (p.status === "active") {
       ops.append(" ", btn("次のフェーズへ", () => confirmDo(`${p.participant_id} を次のフェーズへ強制的に進めます。`, () => post("/api/admin/force_next", { participant_id: p.participant_id }))));
@@ -278,3 +280,80 @@ $("analysis").addEventListener("click", () => download("/api/admin/analysis", "a
 
 refresh();
 setInterval(refresh, 5000);
+
+// ------------------------------------------------------------------ 結果（2026-12-17）：テストと支援問題の回答と採点
+// 学習者の文字列はすべて textContent で表示する
+const END_REASON = { completed: "解き終えた", skipped: "スキップ", timeout: "時間切れ", aborted: "打ち切り" };
+function mark(c) { return c === true ? mk("span", { class: "ok", text: "○ 正解" }) : c === false ? mk("span", { class: "ng", text: "× 不正解" }) : mk("span", { class: "meta", text: "（自動採点なし）" }); }
+function showAnswer(a) {
+  if (a == null || a === "") return mk("span", { class: "meta", text: "（無回答）" });
+  if (typeof a === "string") return a.includes("\n") || a.length > 60 ? mk("pre", { text: a }) : mk("span", { text: a });
+  return mk("pre", { text: JSON.stringify(a, null, 1) });
+}
+
+async function results(pid, loginId) {
+  let d;
+  try { d = await (await api(`/api/admin/results?id=${encodeURIComponent(pid)}`)).json(); }
+  catch (e) { toast("読み込めませんでした: " + e.message); return; }
+  $("res").hidden = false;
+  $("res-title").textContent = `${pid}${loginId ? `（${loginId}）` : ""} の結果（${d.group === "adaptive" ? "適応群" : "一律群"}）`;
+  const body = $("res-body"); body.textContent = "";
+  // テスト：事後 → 事前の順
+  for (const ph of ["posttest", "pretest"]) {
+    const t = d.tests[ph];
+    if (!t) continue;
+    body.append(mk("h3", { text: `${t.title}：自動採点 ${t.score} / ${t.auto_n}${t.manual_n ? `（ほかに手で採点する問題 ${t.manual_n}）` : ""}${t.submitted ? "" : "　※提出前に時間切れ"}` }));
+    const tb = mk("tbody");
+    for (const it of t.items) {
+      const q = mk("td", { class: "res-q" }); q.append(mk("span", { text: it.prompt || it.item_id }));
+      if (it.code) q.append(mk("pre", { text: it.code }));
+      const a = mk("td"); a.append(showAnswer(it.answer));
+      const c = mk("td"); c.append(mark(it.correct));
+      if (it.correct === false && it.correct_answer != null) c.append(mk("div", { class: "meta", text: `正答：${it.correct_answer}` }));
+      tb.append(mk("tr", {}, mk("td", { text: String(it.no) }), q, a, c));
+    }
+    body.append(mk("table", {}, mk("thead", {}, mk("tr", {}, mk("th", { text: "問" }), mk("th", { text: "問題" }),
+      mk("th", { text: "回答" }), mk("th", { text: "採点" }))), tb));
+  }
+  if (!Object.keys(d.tests).length) body.append(mk("p", { class: "meta", text: "テストはまだ始まっていません。" }));
+  // 支援問題
+  body.append(mk("h3", { text: `支援問題（${d.supports.length} 件）` }));
+  if (!d.supports.length) body.append(mk("p", { class: "meta", text: "支援問題は出ていません。" }));
+  d.supports.forEach((s, i) => {
+    const pub = s.public || {};
+    const box = mk("div", { class: "res-sup" });
+    box.append(mk("div", { class: "head", text: `${i + 1}. ${s.label}　課題 ${s.task_id}　${new Date(s.t * 1000).toLocaleString()}` }));
+    if (pub.question) box.append(mk("div", { class: "res-q", text: pub.question }));
+    if (pub.original_text) box.append(mk("div", { class: "meta", text: "元の質問：" }), mk("pre", { text: pub.original_text }));
+    if (pub.code) box.append(mk("pre", { text: pub.code }));
+    if (pub.stdin) box.append(mk("div", { class: "meta", text: `入力：${pub.stdin}` }));
+    if (pub.starter_code) box.append(mk("div", { class: "meta", text: "初期コード：" }), mk("pre", { text: pub.starter_code }));
+    if (Array.isArray(pub.choices)) {
+      const ol = mk("ol");
+      pub.choices.forEach((c, k) => ol.append(mk("li", { class: k === s.answer_index ? "right" : "", text: c + (k === s.answer_index ? "　← 正答" : "") })));
+      box.append(ol);
+    }
+    if (s.actual_output != null) box.append(mk("div", { class: "meta", text: "実際の出力：" }), mk("pre", { text: s.actual_output }));
+    if (Array.isArray(s.rubric) && s.rubric.length) box.append(mk("div", { class: "meta", text: "観点：" + s.rubric.join(" ／ ") }));
+    if (!s.answers.length) box.append(mk("div", { class: "meta", text: "（回答なし）" }));
+    for (const a of s.answers) {
+      const line = mk("div");
+      if (a.self_assessment != null) { line.append(mk("span", { text: `自己評価：${JSON.stringify(a.self_assessment)}` })); box.append(line); continue; }
+      line.append(mk("strong", { text: `${a.attempt === 1 ? "1 回目" : a.attempt === 2 ? "再挑戦" : `${a.attempt} 回目`}：` }));
+      const ans = a.answer;
+      if (typeof ans === "number" && Array.isArray(pub.choices)) line.append(mk("span", { text: `${ans + 1}. ${pub.choices[ans] ?? ""}` }));
+      else line.append(showAnswer(ans));
+      line.append(" ");
+      if (a.met_count != null) line.append(mk("span", { text: `（観点 ${a.met_count} / ${a.rubric_n} を満たす）` }));
+      else line.append(mark(a.correct));
+      box.append(line);
+    }
+    const tail = [s.hint_used ? "ヒントを見た" : "ヒントなし", `終わり方：${END_REASON[s.end_reason] || s.end_reason || "（途中）"}${s.end_by ? `（${s.end_by}）` : ""}`];
+    if (s.skip_reason) tail.push(`スキップの理由：${s.skip_reason}`);
+    tail.push(s.rating != null ? `必要性の評価：${s.rating}${s.rating_label ? `（${s.rating_label}）` : ""}` : "必要性の評価：なし");
+    box.append(mk("div", { class: "meta", text: tail.join("　／　") }));
+    body.append(box);
+  });
+  $("res").scrollIntoView({ behavior: "smooth" });
+}
+$("res-close").onclick = () => { $("res").hidden = true; };

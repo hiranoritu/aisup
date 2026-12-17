@@ -44,6 +44,15 @@ button.danger { color: #b3261e; border-color: #e6b3ae; }
   .tl-detail h3 { font-size: 14px; margin: 10px 0 4px; }
   .tl-detail table { font-size: 12px; }
   .ok { color: #2f855a; } .ng { color: #c53030; }
+  /* 結果（2026-12-17） */
+  #res h3 { font-size: 15px; margin: 14px 0 6px; }
+  .res-q { white-space: pre-wrap; }
+  .res-sup { border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; margin: 0 0 10px; }
+  .res-sup .head { font-weight: 600; margin-bottom: 4px; }
+  .res-sup ol { margin: 4px 0; padding-left: 1.6em; }
+  .res-sup li.right { font-weight: 600; }
+  #res pre { margin: 4px 0; white-space: pre-wrap; word-break: break-word; max-height: 16em; overflow: auto;
+    background: var(--code-bg); padding: 4px 6px; border-radius: 4px; font: 12px/1.4 var(--mono); }
 </style>
 </head>
 <body>
@@ -126,7 +135,7 @@ button.danger { color: #b3261e; border-color: #e6b3ae; }
       <div style="overflow:auto">
         <table>
           <thead><tr><th>ID</th><th>ログインID</th><th>群</th><th>状態</th><th>フェーズ</th><th>課題</th><th class="num">残り</th>
-            <th class="num">最終通信</th><th class="num">サイクル</th><th class="num">介入</th><th class="num">質問</th>
+            <th class="num">最終通信</th><th class="num">サイクル</th><th class="num">介入</th><th class="num">事後テスト</th><th class="num">質問</th>
             <th class="num">費用$</th><th class="num">疑い</th><th class="num">異常/エラー</th><th>URL</th><th></th></tr></thead>
           <tbody id="rows"></tbody>
         </table>
@@ -146,6 +155,15 @@ button.danger { color: #b3261e; border-color: #e6b3ae; }
         <div class="tl-col" id="tl-items"></div>
         <div class="tl-col tl-detail" id="tl-detail"><p class="meta">サイクルを選んでください。</p></div>
       </div>
+    </div>
+
+    <!-- 参加者ごとの結果（2026-12-17）：テスト（事前・事後）と支援問題の回答と採点 -->
+    <div class="card" id="res" hidden>
+      <div class="row" style="justify-content:space-between">
+        <h2 id="res-title"></h2>
+        <button id="res-close" type="button">閉じる</button>
+      </div>
+      <div id="res-body"></div>
     </div>
 
     <div class="card detail" id="detail" hidden>

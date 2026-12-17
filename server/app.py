@@ -36,7 +36,7 @@ from engine.export import export
 
 from .accounts import AccountError, LoginSessions, hash_password, validate_new_account, verify_password
 from .version import app_version
-from .analysis import (PRETEST_SUMMARY_COLS, SUPPORT_SUMMARY_COLS, build_tables, summarize_pretest,
+from .analysis import (PRETEST_SUMMARY_COLS, admin_results, SUPPORT_SUMMARY_COLS, build_tables, summarize_pretest,
                        summarize_responses, summarize_supports)
 from .timeline import build_timeline
 from .fake_llm import make_fake_llm
@@ -544,6 +544,15 @@ class App:
                 p = self.store.participant_by_token(tok)
         return p
 
+    def _posttest_score(self, s: ParticipantSession) -> Optional[dict[str, Any]]:
+        """管理画面の一覧用：事後テストの選択問題の正解数（分析用の表の posttest_score と同じ数え方。lock を持って呼ぶ）。"""
+        ph = next((p for p in self.phases if p["id"] == "posttest" and p.get("instrument")), None)
+        if ph is None or "posttest" not in s.phases_reached:
+            return None
+        items = [it for it in self.instruments[ph["instrument"]]["items"] if it.get("type") == "choice" and "answer" in it]
+        got = s.answers.get("posttest", {})
+        return {"score": sum(1 for it in items if got.get(it["id"]) == it["answer"]), "n": len(items)}
+
     def overview(self) -> list[dict[str, Any]]:
         out = []
         now = self.clock()
@@ -571,6 +580,7 @@ class App:
                     "shadow_cost_usd": round(s.shadow_cost_usd, 3), "limits": sorted(s.limits_hit),
                     "contaminated_cycles": sum(1 for c in s.engine.cycles if c.features.get("contamination_suspected")),
                     "states": [c.state for c in s.engine.cycles],
+                    "posttest": self._posttest_score(s),
                 })
         return out
 
@@ -1110,6 +1120,16 @@ class Handler(BaseHTTPRequestHandler):
             raise BadRequest("unknown participant")
         self._json(200, build_timeline(pid, p["group"], self.app.store.events(pid), self.app.engine_cfg))
 
+    def api_admin_results(self, q):
+        """参加者ごとのテスト（事前・事後）と支援問題の回答と結果（2026-12-17。読み取り専用）。"""
+        self._admin()
+        pid = (q.get("id") or [""])[0]
+        p = next((x for x in self.app.store.participants() if x["participant_id"] == pid), None)
+        if p is None:
+            raise BadRequest("unknown participant")
+        self._json(200, admin_results(pid, p["group"], self.app.store.events(pid), self.app.instruments,
+                                      self.app.phases))
+
     def api_admin_analysis(self, _q):
         self._admin()
         data = self.app.analysis_zip()
@@ -1155,6 +1175,7 @@ ROUTES = {
     ("GET", "/api/admin/export"): Handler.api_admin_export,
     ("GET", "/api/admin/analysis"): Handler.api_admin_analysis,
     ("GET", "/api/admin/timeline"): Handler.api_admin_timeline,
+    ("GET", "/api/admin/results"): Handler.api_admin_results,
     ("POST", "/api/admin/backup"): Handler.api_admin_backup,
     ("POST", "/api/admin/invites"): Handler.api_admin_invites,
     ("GET", "/api/admin/accounts.csv"): Handler.api_admin_accounts_csv,

@@ -649,3 +649,74 @@ def _union_cols(rows: list[dict[str, Any]]) -> list[str]:
         for k in r:
             seen.setdefault(k, None)
     return list(seen) or ["participant_id"]
+
+
+# ======================================================================== 管理画面：参加者ごとの結果（2026-12-17）
+SUPPORT_TYPE_LABELS = {"decompose": "問題の分解", "clarify_question": "質問の具体化", "self_explain": "自己説明",
+                       "predict_verify": "動作予測・検証", "trace_predict": "動作予測（一律）",
+                       "apply_variation": "自力応用"}
+
+
+def admin_results(pid: str, group: str, evs: list[Event], instruments: dict[str, dict],
+                  phases: list[dict]) -> dict[str, Any]:
+    """管理画面で見る、テスト（事前・事後）と支援問題の回答と結果（読み取り専用。記録は増やさない）。
+    テストは分析用の表（tests）と同じ採点。支援問題は提示した問題・各回の回答・採点・ヒント・終わり方・必要性の評価。"""
+    phase_instrument = {ph["id"]: ph["instrument"] for ph in phases if ph.get("instrument")}
+    tests: dict[str, Any] = {}
+    for r in test_rows(pid, group, evs, instruments, phase_instrument):
+        ph = r["phase"]
+        inst = instruments.get(phase_instrument.get(ph, ""), {})
+        it = next((i for i in inst.get("items", []) if i["id"] == r["item_id"]), {})
+        ans = r["answer"]
+        if r.get("choice_text") is not None or r.get("choice") is not None:
+            shown = r.get("choice_text") if r.get("choice") != "dont_know" else "わからない"
+        elif it.get("type") == "choice" and isinstance(ans, int) and 0 <= ans < len(it.get("choices") or []):
+            shown = it["choices"][ans]
+        else:
+            shown = ans
+        correct_text = None
+        if it.get("type") == "choice" and isinstance(it.get("answer"), int) and it["answer"] < len(it.get("choices") or []):
+            correct_text = it["choices"][it["answer"]]
+        t = tests.setdefault(ph, {"title": inst.get("title", ph), "submitted": r["submitted"], "items": []})
+        t["items"].append({"no": r["item_no"], "item_id": r["item_id"], "type": r["type"],
+                           "prompt": it.get("prompt", ""), "code": it.get("code"), "answered": r["answered"],
+                           "answer": shown, "correct": r["correct"], "correct_answer": correct_text})
+    for t in tests.values():
+        auto = [i for i in t["items"] if i["correct"] is not None]
+        t["score"] = sum(1 for i in auto if i["correct"])
+        t["auto_n"] = len(auto)
+        t["manual_n"] = sum(1 for i in t["items"] if i["correct"] is None)
+    supports: list[dict[str, Any]] = []
+    by_oid: dict[str, dict[str, Any]] = {}
+    for e in evs:
+        p = e.payload
+        oid = p.get("opportunity_id")
+        if e.type == "SUPPORT_SHOWN":
+            key = p.get("key") or {}
+            r = {"opportunity_id": oid, "t": e.t, "task_id": e.task_id, "support_type": p.get("support_type"),
+                 "label": SUPPORT_TYPE_LABELS.get(p.get("support_type"), p.get("support_type")),
+                 "timing": p.get("timing"), "public": p.get("public") or {},
+                 "answer_index": key.get("answer_index"), "actual_output": key.get("actual_output"),
+                 "rubric": key.get("rubric"), "answers": [], "hint_used": False, "hint": None,
+                 "end_reason": None, "end_by": None, "skip_reason": None, "rating": None, "rating_label": None}
+            by_oid[oid] = r
+            supports.append(r)
+            continue
+        r = by_oid.get(oid)
+        if r is None:
+            continue
+        if e.type == "SUPPORT_ANSWER":
+            res = p.get("result") or {}
+            r["answers"].append({"attempt": p.get("attempt"), "t": e.t, "answer": p.get("answer"),
+                                 "self_assessment": p.get("self_assessment"), "correct": res.get("correct"),
+                                 "met": res.get("met"), "unmet": res.get("unmet"), "met_count": res.get("met_count"),
+                                 "rubric_n": res.get("rubric_n"), "passed": res.get("passed"),
+                                 "feedback": res.get("feedback")})
+        elif e.type == "SUPPORT_HINT":
+            r["hint_used"] = True
+            r["hint"] = p.get("hint")
+        elif e.type == "SUPPORT_RATING":
+            r["rating"], r["rating_label"] = p.get("rating"), p.get("rating_label")
+        elif e.type == "SUPPORT_END" and r["end_reason"] is None:
+            r["end_reason"], r["end_by"], r["skip_reason"] = p.get("reason"), p.get("by"), p.get("skip_reason")
+    return {"participant_id": pid, "group": group, "tests": tests, "supports": supports}
