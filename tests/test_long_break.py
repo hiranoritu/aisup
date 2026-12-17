@@ -154,3 +154,23 @@ def test_http_logout_and_admin_overview(tmp_path):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_phase_time_extra_for_lab_test(tmp_path):
+    """2026-12-17：動作テストの間だけ主課題の時間上限を 30 分延ばす（server_config.json）。既定は延ばさない。"""
+    from server.settings import make_server_config
+    assert make_server_config()["phase_time_extra_s"] == {}
+    cfg = load_server_config("server_config.json")
+    assert cfg["phase_time_extra_s"] == {"main": 1800}
+    base = {p["id"]: p["time_limit_s"] for p in make_server_config()["phases"]}
+    from server.app import App
+    from server_helpers import FakeSandbox
+    app = App(dict(cfg, llm_provider="fake", allocation_file=None), str(tmp_path), sandbox=FakeSandbox())
+    got = {p["id"]: p["time_limit_s"] for p in app.phases}
+    assert got["main"] == base["main"] + 1800 == 4800
+    assert all(got[k] == v for k, v in base.items() if k != "main")
+    clock = Clock()
+    app2 = make_app(tmp_path / "b", Script(), clock=clock, server_overrides={"phase_time_extra_s": {"main": 1800}})
+    s = start(app2, "adaptive", phase="main")
+    assert [e for e in app2.store.events(s.pid) if e.type == "PHASE_START"][-1].payload["time_limit_s"] == \
+        next(p for p in app2.phases if p["id"] == "main")["time_limit_s"]

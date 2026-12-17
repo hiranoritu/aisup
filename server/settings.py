@@ -115,6 +115,8 @@ DEFAULT_SERVER_CONFIG: dict[str, Any] = {
     # 参加登録コードなし。記録・書き出しは開始時の仮の参加者 ID（P001 など）だけで、学籍番号はアカウントの表と管理画面の CSV にだけある。
     # reject_id_pattern：断る ID の正規表現（空なら使わない）。mapping_form_url / mapping_message：登録後に募集のフォームへ
     # ID を書いてもらう案内（学籍番号をログイン ID にしたので、既定では出さない）
+    # フェーズの時間上限に足す秒数（{フェーズ ID: 秒}。2026-12-17。テスト用。本番では空）
+    "phase_time_extra_s": {},
     "account": {
         "self_registration": True,
         "reject_id_pattern": "",

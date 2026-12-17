@@ -297,7 +297,8 @@ deploy/restore_backup.sh daily_20270110_033000.tar.gz.age ~/aisup_age_key.txt ./
   - 一時停止の合計の上限（30 分）をなくし、期限を 24 時間から `long_break.expiry_s`（14 日）にする。
   - 支援の表示中に止まったら、支援は打ち切り（`SUPPORT_END` の `by=break_logout`・`break_idle`）。時間上限のないフェーズ（同意・環境の確認・履修状況）は止めない。
   - 管理画面の上に「テスト用：長い離席を許可中」と出し、参加者の状態に「（離席中）」と出す。
-- **本番の前に `server_config.json` の `session.long_break.enabled` を false に戻す**（`server_config_hash` が変わるので、どちらで動いたかは記録に残る）。
+- 同じく動作テストの間だけ、主課題（支援あり）の時間上限を 30 分延ばす（`server_config.json` の `phase_time_extra_s: {"main": 1800}`。50 分→80 分）。
+- **本番の前に `server_config.json` の `session.long_break.enabled` を false に、`phase_time_extra_s` を `{}` に戻す**（`server_config_hash` が変わるので、どちらで動いたかは記録に残る）。
   本番でも使う場合は、記録の時間の意味が変わるので、同意書・倫理審査の書類・仕様を直してから。
 
 ## 2026-12-16 の決定（ログイン ID を学籍番号にする）

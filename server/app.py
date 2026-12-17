@@ -116,7 +116,15 @@ class App:
         self.data_dir = data_dir
         self.store = EventStore(os.path.join(data_dir, "events.sqlite3"))
         # 実験の流れ・課題・同意書・テスト・質問紙
-        self.phases: list[dict] = server_cfg["phases"]
+        # phase_time_extra_s：フェーズの時間上限に足す秒数（2026-12-17。研究室メンバーの動作テストの間だけ主課題を 30 分延ばす。
+        # 本番では空にする）。phases の一覧そのものは変えずに足すので、本番の値は settings.py のまま残る
+        extra = server_cfg.get("phase_time_extra_s") or {}
+        unknown = set(extra) - {p["id"] for p in server_cfg["phases"]}
+        if unknown:
+            raise ValueError(f"phase_time_extra_s: unknown phase {sorted(unknown)}")
+        self.phases: list[dict] = [dict(p, time_limit_s=p["time_limit_s"] + int(extra[p["id"]]))
+                                   if p["id"] in extra and p.get("time_limit_s") else p
+                                   for p in server_cfg["phases"]]
         self.phase_index = {p["id"]: i for i, p in enumerate(self.phases)}
         self.docs: dict[str, dict] = {}
         self.instruments: dict[str, dict] = {}
