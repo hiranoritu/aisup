@@ -14,8 +14,8 @@ button:hover:not(:disabled) { border-color: var(--accent); }
 button:disabled { opacity: .5; cursor: not-allowed; }
 button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 /* 提出して採点（2026-12-17）：実行（青）と見分けやすい緑で目立たせる */
-#submit-task { background: var(--ok); color: #fff; border-color: var(--ok); font-weight: 700; }
-#submit-task:hover:not(:disabled) { background: #155f2c; border-color: #155f2c; }
+#submit-task { background: #e6f4ea; color: #1c6b34; border-color: #9fd1ae; font-weight: 600; }
+#submit-task:hover:not(:disabled) { background: #d2ecdb; border-color: #7fbf93; }
 button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 textarea, input[type=text] { font: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px;
   width: 100%; background: var(--panel); color: var(--ink); }
@@ -79,14 +79,14 @@ fieldset.item legend { font-weight: 600; padding: 0 4px; white-space: pre-wrap; 
 .mb-list button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 /* 2026-12-17：目立たせる教材（ポインタの基本） */
 .mb-list { align-items: center; }
-.mb-list button.featured { background: #e8590c; border: 2px solid #b8420a; color: #fff; font-weight: 700;
-  font-size: 15px; padding: 5px 16px; border-radius: 8px; box-shadow: 0 2px 6px rgba(184, 66, 10, .35); }
-.mb-list button.featured:hover { background: #c94d0a; }
-.mb-list button.featured[aria-pressed="true"] { background: #8f3508; border-color: #8f3508; }
+.mb-list button.featured { background: #fff0e3; border: 1px solid #f0b27f; color: #8a3a06; font-weight: 600;
+  font-size: 15px; padding: 5px 16px; border-radius: 8px; }
+.mb-list button.featured:hover { background: #ffe2c8; }
+.mb-list button.featured[aria-pressed="true"] { background: #f9caa0; border-color: #e0995f; color: #6b2c04; }
 .mb-list button.featured.pulse { animation: mat-pulse 1.6s ease-in-out infinite; }
-@keyframes mat-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(232, 89, 12, .55); } 50% { box-shadow: 0 0 0 7px rgba(232, 89, 12, 0); } }
+@keyframes mat-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(240, 160, 100, .35); } 50% { box-shadow: 0 0 0 5px rgba(240, 160, 100, 0); } }
 @media (prefers-reduced-motion: reduce) { .mb-list button.featured.pulse { animation: none; } }
-.featured-tip { font-size: 13px; font-weight: 700; color: #b8420a; background: #fff1e6; border: 1px solid #f3b78a;
+.featured-tip { font-size: 13px; color: #8a4a1a; background: #fff8f1; border: 1px solid #f6d3b4;
   border-radius: 6px; padding: 2px 8px; }
 .mp-body .mp-target { background: #fff3c4; outline: 2px solid #e0b84a; border-radius: 4px; padding: 2px 4px; }
 .materials-panel { flex-shrink: 0; max-height: 36vh; display: flex; flex-direction: column; background: #e9f5ec;
@@ -269,4 +269,4 @@ button.linklike { border: none; background: none; padding: 0; color: var(--accen
 .mat-links button { font-size: 13px; padding: 2px 10px; }
 .ov-mat { font-size: 13px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
 .ov-mat button { font-size: 13px; padding: 1px 10px; }
-.ov-mat button.featured { background: #e8590c; border: 2px solid #b8420a; color: #fff; font-weight: 700; }
+.ov-mat button.featured { background: #fff0e3; border: 1px solid #f0b27f; color: #8a3a06; font-weight: 600; }
