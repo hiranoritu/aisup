@@ -13,6 +13,9 @@ button { font: inherit; border: 1px solid var(--line); background: var(--panel);
 button:hover:not(:disabled) { border-color: var(--accent); }
 button:disabled { opacity: .5; cursor: not-allowed; }
 button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+/* 提出して採点（2026-12-17）：実行（青）と見分けやすい緑で目立たせる */
+#submit-task { background: var(--ok); color: #fff; border-color: var(--ok); font-weight: 700; }
+#submit-task:hover:not(:disabled) { background: #155f2c; border-color: #155f2c; }
 button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 textarea, input[type=text] { font: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px;
   width: 100%; background: var(--panel); color: var(--ink); }
