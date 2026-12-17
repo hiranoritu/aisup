@@ -8,7 +8,7 @@ import threading
 
 import pytest
 
-from server.accounts import AccountError, hash_password, validate_new_account, verify_password
+from server.accounts import REGISTER_MAX, AccountError, hash_password, validate_new_account, verify_password
 from server.app import make_server
 from server_helpers import PC_INFO, Script, make_app
 from test_server import _req
@@ -83,11 +83,12 @@ def test_registration_validation_and_duplicates(tmp_path):
 
 def test_registration_and_login_are_rate_limited(tmp_path):
     app = _app(tmp_path)
-    for k in range(5):
+    assert REGISTER_MAX >= 60                     # 大学の Wi-Fi（同じ接続元）からでも登録できる数（2026-12-17）
+    for k in range(REGISTER_MAX):
         app.register_account(f"user{k}x", "password123", "9.9.9.9")
     with pytest.raises(AccountError, match="しばらく登録できません"):
-        app.register_account("user9x", "password123", "9.9.9.9")
-    app.register_account("user9x", "password123", "8.8.8.8")        # 別の接続元は登録できる
+        app.register_account("userzzx", "password123", "9.9.9.9")
+    app.register_account("userzzx", "password123", "8.8.8.8")        # 別の接続元は登録できる
     for _ in range(10):
         with pytest.raises(AccountError):
             app.login_account("user0x", "wrong-password")
@@ -227,3 +228,11 @@ def test_http_account_config_has_contact(http, monkeypatch):
     assert json.loads(_req(base + "/api/account/config")[1])["contact_email"] == "contact@example.org"
     st, page = _req(base + "/login.html")
     assert b'id="contact"' in page
+
+
+def test_extending_allocation_with_same_seed_keeps_existing_slots():
+    """2026-12-17：同じ種でブロック数を増やして作り直しても、前の枠の割付は変わらない（後ろに足されるだけ）。"""
+    from server.allocation import make_table
+    old, new = make_table(10, 20041207), make_table(25, 20041207)
+    assert new[:40] == old and len(new) == 100
+    assert sum(g == "adaptive" for _, _, g in new) == 50
