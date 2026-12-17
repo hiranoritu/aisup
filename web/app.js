@@ -425,7 +425,7 @@ function renderSupport() {
 function materialButtons() {
   const ms = [...(S.materials || [])].sort((a, b) => Number(!!b.highlight) - Number(!!a.highlight));
   return el("div", { class: "ov-mat" }, el("span", { text: "わからないときは、解いている途中でも教材を開けます:" }),
-    ...ms.map((m) => el("button", { type: "button", class: m.highlight ? "featured" : "", text: m.title,
+    ...ms.map((m) => el("button", { type: "button", class: m.highlight ? "featured" : "", text: (m.highlight ? "📘 " : "") + m.title,
       onclick: () => Materials.open(m.id) })));
 }
 

@@ -92,20 +92,40 @@ const Materials = {
     this.key = key;
     const box = document.getElementById("materials-list");
     box.textContent = "";
-    for (const m of list || []) {
+    // 2026-12-17：目立たせる教材（highlight）を先頭に置き、大きいボタンと説明の吹き出しを付ける
+    const sorted = [...(list || [])].sort((a, b) => Number(!!b.highlight) - Number(!!a.highlight));
+    for (const m of sorted) {
       const b = document.createElement("button");
       b.type = "button";
       b.textContent = m.title;
       b.dataset.id = m.id;
-      // 2026-12-17：あるのに気づかない参加者がいたため、色を変えて目立たせる（style.css の .featured）
-      if (m.highlight) { b.classList.add("featured"); b.textContent = "★ " + m.title; }
+      if (m.highlight) {
+        b.classList.add("featured");
+        b.textContent = "📘 " + m.title + "（課題で使う内容）";
+        b.title = "クリックすると、課題で使うポインタの説明が開きます";
+        if (!this.seen(m.id)) b.classList.add("pulse");
+      }
       b.setAttribute("aria-pressed", String(this.openId === m.id));
       b.addEventListener("click", () => (this.openId === m.id ? this.close() : this.open(m.id)));
       box.append(b);
+      if (m.highlight && !this.seen(m.id)) {
+        const tip = document.createElement("span");
+        tip.className = "featured-tip";
+        tip.dataset.for = m.id;
+        tip.textContent = "← わからないときは、まずここを開いてください";
+        box.append(tip);
+      }
     }
     if (this.openId && !(list || []).some((m) => m.id === this.openId)) this.close();
   },
   list() { return [...document.querySelectorAll("#materials-list button")].map((b) => b.dataset.id); },
+  // 一度開いた教材は、点滅と吹き出しを出さない（この端末だけの表示の都合。記録には使わない）
+  seen(id) { try { return localStorage.getItem("aisup:mat-seen:" + id) === "1"; } catch (_) { return false; } },
+  markSeen(id) {
+    try { localStorage.setItem("aisup:mat-seen:" + id, "1"); } catch (_) { /* 保存できなくても表示だけの問題 */ }
+    document.querySelectorAll(`#materials-list button[data-id="${id}"]`).forEach((b) => b.classList.remove("pulse"));
+    document.querySelectorAll(`#materials-list .featured-tip[data-for="${id}"]`).forEach((t) => t.remove());
+  },
   // 2026-12-17：解説から教材の対応する箇所を開く（section は見出しの先頭の文字列）
   async openAt(id, section) {
     if (this.openId !== id) await this.open(id);
@@ -131,6 +151,7 @@ const Materials = {
     document.getElementById("materials-panel").hidden = false;
     document.body.classList.add("mat-open");       // 作業画面を詰める（style.css）
     this.mark();
+    this.markSeen(id);
     enqueue("MATERIAL_VIEW", { material_id: id, action: "open" });
   },
   close() {
