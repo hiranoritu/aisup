@@ -10,7 +10,7 @@ import json
 from typing import Any
 
 DEFAULT_CONFIG: dict[str, Any] = {
-    "rule_version": "v1.5-dev.6",
+    "rule_version": "v1.5-dev.7",
     "thresholds": {
         # RU（仕様 §4）
         "D_active": 0.10,          # D（v1.4 では D_adapt）>= これで Active の根拠
@@ -53,8 +53,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
         # キーがない設定（dev.4 まで）は True として動く
         "exclude_prev_intervened": False,
         # v1.5-dev.5：同じフェーズに完了サイクルがないとき、n−1 として最後のサイクルを使う前のフェーズ
-        # （{判定するフェーズ: 引き継ぐフェーズ}）。練習（intro）→ 主課題（main）だけ。キーがない設定（dev.4 まで）は引き継がない
-        "prev_cycle_carryover": {"main": "intro"},
+        # （{判定するフェーズ: 引き継ぐフェーズ}）。キーがない設定（dev.4 まで）は引き継がない。
+        # v1.5-dev.7（2026-12-22）：空にした（引き継がない）。練習は既習の内容で操作に慣れる段階なので、その RU が
+        # 主課題での支援の必要性を表すとは限らないため。dev.5・dev.6 は {"main": "intro"}（再生用）
+        "prev_cycle_carryover": {},
         # v1.5-dev.2（2026-12-08）：学習目標外（off_task）の質問の扱い
         #   "not_eligible" ：両群で判定の機会にしない（手順1。reason=off_task。一律群でも支援を出さない）
         #   "hold_adaptive"：手順2で適応群だけ介入しない（v1.5-dev.1。キーがない設定もこれ）
@@ -100,7 +102,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
 }
 
 # 規則の版ごとの設定。v1.3 は判定規則を変えていないので v1.2-dev.2 と同じ（config_hash も同じになる）。
-RULE_VERSION_ALIASES = {"v1.3": "v1.2-dev.2", "v1.4": "v1.4-dev.1", "v1.5": "v1.5-dev.6"}
+RULE_VERSION_ALIASES = {"v1.3": "v1.2-dev.2", "v1.4": "v1.4-dev.1", "v1.5": "v1.5-dev.7"}
 _V14_ONLY_KEYS = ("D_rule", "T_rule", "E_run_rule")
 _V15_DEV2_POLICY_KEYS = ("off_task_rule",)
 _V15_DEV2_KEYS = ("off_task_span_required",)
@@ -114,6 +116,10 @@ def config_for_rule_version(version: str, overrides: dict[str, Any] | None = Non
     """指定した規則の版の設定（仕様 v1.4 §10：v1.3 の規則でも同じログを再生できること）。"""
     v = RULE_VERSION_ALIASES.get(version, version)
     cfg = copy.deepcopy(DEFAULT_CONFIG)
+    if v in ("v1.5-dev.5", "v1.5-dev.6"):
+        # v1.5-dev.7 でやめた練習からの引き継ぎを戻す（v1.5-dev.6・dev.5 の config_hash と一致する）
+        cfg["policy"]["prev_cycle_carryover"] = {"main": "intro"}
+        cfg["rule_version"] = v
     if v in ("v1.2-dev.2", "v1.4-dev.1", "v1.5-dev.1", "v1.5-dev.2", "v1.5-dev.3", "v1.5-dev.4", "v1.5-dev.5"):
         # v1.5-dev.6 で足した HS の規則 v2 を外す（v1.5-dev.5 の config_hash と一致する）
         for k in _V15_DEV6_KEYS:
@@ -154,7 +160,7 @@ def config_for_rule_version(version: str, overrides: dict[str, Any] | None = Non
             for k in _V14_ONLY_KEYS:
                 cfg.pop(k)
     elif v not in (DEFAULT_CONFIG["rule_version"], "v1.5-dev.1", "v1.5-dev.2", "v1.5-dev.3", "v1.5-dev.4",
-                   "v1.5-dev.5"):
+                   "v1.5-dev.5", "v1.5-dev.6"):
         raise ValueError(f"unknown rule_version: {version}（使えるもの: v1.3, v1.4, "
                          f"{', '.join(sorted(set(RULE_VERSION_ALIASES.values())))}）")
     if overrides:

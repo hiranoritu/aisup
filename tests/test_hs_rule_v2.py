@@ -61,7 +61,8 @@ def test_v1_is_kept_for_replay():
 
 
 def test_config_and_versions():
-    assert NEW["rule_version"] == "v1.5-dev.6" and NEW["hs_rule"] == "v2"
+    assert NEW["rule_version"] >= "v1.5-dev.6" and NEW["hs_rule"] == "v2"          # dev.7 以降も v2
+    assert config_for_rule_version("v1.5-dev.6")["hs_rule"] == "v2"
     assert "hs_rule" not in DEV5 and DEV5["rule_version"] == "v1.5-dev.5"
     assert config_for_rule_version("v1.5") == NEW
 

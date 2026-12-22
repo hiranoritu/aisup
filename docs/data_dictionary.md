@@ -181,8 +181,8 @@ participants の `note` は `account`。
 | DECISION | opportunity_id / prompt_event_id / cycle_id | str | 判定の ID、送信された質問、質問 n のサイクル（確認の質問ではその時点で開いているサイクル）。v1.5 では確認の質問も 1 件記録します | RQ1, RQ3 |
 | | decision_rule | str | 判定の規則：`hs_now_ru_prev`（v1.5。本番）／`window2_cooldown`（v1.4 まで。再生比較用） | 再 |
 | | group / phase_name / task_id | str | 群、実験フェーズ（main でだけ支援します）、課題 | RQ3 |
-| | prev_cycle_id | str? | 直前の完了サイクル n−1（同じフェーズ内。課題はまたぐ。v1.5-dev.5：主課題の最初の質問では練習の最後のサイクル）。なければ null | RQ1, RQ3 |
-| | prev_cycle_source | str? | v1.5-dev.5：n−1 の出どころ。`same_phase`（同じフェーズ）／`practice_carryover`（練習から引き継いだ）。n−1 がなければ null（dev.4 までの記録にはない） | RQ1, RQ3 |
+| | prev_cycle_id | str? | 直前の完了サイクル n−1（同じフェーズ内。課題はまたぐ。v1.5-dev.5・dev.6 だけ：主課題の最初の質問では練習の最後のサイクル）。なければ null | RQ1, RQ3 |
+| | prev_cycle_source | str? | v1.5-dev.5：n−1 の出どころ。`same_phase`（同じフェーズ）／`practice_carryover`（練習から引き継いだ。dev.5・dev.6 の記録だけ）。v1.5-dev.7 では常に same_phase。n−1 がなければ null（dev.4 までの記録にはない） | RQ1, RQ3 |
 | | prev_supported | int? | v1.5-dev.5：n−1 で支援を提示したか（0/1。SUPPORT_SHOWN。実施不能だけなら 0）。判定には使わず、支援の直後の判定を区別するため。n−1 がなければ null | RQ3 |
 | | hs_now / ru_prev | str? | HS(n) と RU(n−1)：P／A／C／Unknown | RQ1, RQ3 |
 | | hs_reason / hs_rule_no | str / int? | v1.5-dev.6：HS(n) で当てはまった規則とその番号（v2：1 保留 `features_unavailable:…`・2 `rule2_h3_without_h1`（C）・3 `rule3_h2_or_h3_or_h4`（A）・4 `rule4_none`（P））。dev.5 までの記録にはない | RQ1, 質 |

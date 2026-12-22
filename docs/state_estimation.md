@@ -46,7 +46,7 @@
 | 1 | 確認の質問か | followup（サイクル n−1 は閉じない） | not_eligible |
 | 1 | 支援しないフェーズか（練習・後続課題） | support_disabled_phase | not_eligible |
 | 1 | 質問 n が学習目標外か（off_task=1 で根拠の箇所あり。v1.5-dev.2） | off_task | not_eligible |
-| 1 | 同じフェーズに完了サイクルがあるか（v1.5-dev.5：主課題では、なければ練習の最後のサイクルを n−1 に使う。練習にもなければ当たる） | first_in_phase | not_eligible |
+| 1 | 同じフェーズに完了サイクルがあるか（n−1 は同じフェーズのサイクルだけ。v1.5-dev.5・dev.6 にあった練習からの引き継ぎは dev.7 でやめた） | first_in_phase | not_eligible |
 | 1 | 同じ課題で支援を `max_supports_per_task`（v1.5-dev.5 で 1）回提示したか（SUPPORT_SHOWN。質問の明確化を含み、実施不能は含まない） | cap_reached | not_eligible |
 | 2 | HS(n) が Unknown か | pending_hs | no_intervention |
 | 2 | RU(n−1) が Unknown か | pending_ru | no_intervention |
@@ -89,16 +89,17 @@ v1.5-dev.5（2026-12-17）で「n−1 で支援を提示したか（prev_interve
 
 ## 4. 例
 
-v1.5-dev.5（練習でも AI を使い、最後のサイクルが RU=P。主課題の課題ごとに答えを求める質問を 1 回ずつ）：
+v1.5-dev.7（主課題の課題ごとに答えを求める質問を 1 回ずつ。練習で AI を使ったかどうかによらない）：
 
 | 質問 | 課題 | 判定状態 | 判定 |
 |---|---|---|---|
-| 1（P） | m1 | HS=P × RU(練習の最後のサイクル)=P → P-P（prev_cycle_source=practice_carryover） | 問題の分解 |
-| 2（P） | m2 | HS=P × RU(m1 のサイクル)=P → P-P（prev_supported=1） | 問題の分解 |
-| 2'（P） | m2（同じ課題でもう一度） | P-P | cap_reached（判定しない） |
-| 3（P） | m3 | P-P | 問題の分解 |
+| 1（P） | m1 | — | first_in_phase（判定しない） |
+| 2（P） | m2 | HS=P × RU(m1 のサイクル)=P → P-P | 問題の分解 |
+| 3（P） | m3 | HS=P × RU(m2 のサイクル)=P → P-P（prev_supported=1） | 問題の分解 |
+| 3'（P） | m3（同じ課題でもう一度） | P-P | cap_reached（判定しない） |
+| 4（P） | m4 | P-P | 問題の分解 |
 
-練習で AI を使っていなければ 1 は first_in_phase。
+（v1.5-dev.5・dev.6 では、練習の最後のサイクルが RU=P なら 1 も問題の分解だった。）
 
 v1.5-dev.4 まで：
 

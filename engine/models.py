@@ -141,7 +141,7 @@ class Decision:
     infeasible_reason: Optional[str] = None
     ru_finalize_ms: Optional[float] = None   # RU(n−1) の確定にかかった時間（サーバが測る。再生では None）
     # ---- v1.5-dev.5（2026-12-17）
-    prev_cycle_source: Optional[str] = None  # n−1 の出どころ：same_phase|practice_carryover（n−1 がなければ None）
+    prev_cycle_source: Optional[str] = None  # n−1 の出どころ：same_phase（dev.7 では常にこれ）|practice_carryover（dev.5・dev.6）。n−1 がなければ None
     prev_supported: Optional[int] = None     # n−1 で支援を提示したか 0/1（分析用。判定には使わない。n−1 がなければ None）
     # ---- v1.5-dev.6（2026-12-22）：HS(n) の根拠
     hs_reason: str = ""                      # 当てはまった HS の規則（v2：rule2_h3_without_h1 など）

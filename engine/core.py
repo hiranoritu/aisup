@@ -515,8 +515,8 @@ class Engine:
         scoped = [c for c in self.cycles if c.phase == self.phase]     # 同じフェーズ（課題はまたいでよい）
         prev = scoped[-1] if scoped else None
         prev_source = None if prev is None else "same_phase"
-        # v1.5-dev.5：同じフェーズに完了サイクルがなければ、設定した前のフェーズ（練習 intro → 主課題 main）の
-        # 最後のサイクルを n−1 として使う。前のフェーズにもサイクルがなければ従来どおり first_in_phase
+        # v1.5-dev.5・dev.6：同じフェーズに完了サイクルがなければ、設定した前のフェーズ（練習 intro → 主課題 main）の
+        # 最後のサイクルを n−1 として使う。v1.5-dev.7 では設定が空なので行わない（dev.5・dev.6 の記録の再生用に残す）
         src_phase = (pol.get("prev_cycle_carryover") or {}).get(self.phase or "")
         if prev is None and src_phase and not followup:
             scoped = [c for c in self.cycles if c.phase == src_phase]

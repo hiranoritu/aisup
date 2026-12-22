@@ -3,6 +3,8 @@
 - 支援を出したサイクルの直後の質問を除外しない（prev_intervened をやめる）
 - 演習問題ごとの支援の上限を 1 回にする（cap_reached。数えるのは SUPPORT_SHOWN。質問の明確化を含み、実施不能は含まない）
 - 主課題（main）の最初の質問は、練習（intro）の最後のサイクルの RU を RU(n−1) に使う（prev_cycle_source=practice_carryover）
+  → v1.5-dev.7（2026-12-22）でやめた。引き継ぎのテストは dev.6 の設定（DEV6）での再生として残す。
+    dev.7 の動きは tests/test_no_practice_carryover.py。上限・支援の直後のテストは、主課題の別の課題で 1 問目を済ませて作る
 
 どれも両群に同じく当てはめる。期待値は適応群のもの。一律群では介入するところで毎回 Trace-and-Predict。
 """
@@ -17,6 +19,7 @@ from builder import PROG_A, F, Log, code_block
 
 NEW = make_config()
 DEV4 = config_for_rule_version("v1.5-dev.4")
+DEV6 = config_for_rule_version("v1.5-dev.6")     # 練習からの引き継ぎがある最後の版
 MAIN = ["m1", "m2", "m3", "m4"]
 
 
@@ -46,6 +49,16 @@ def practice(log, kind="passive"):
         p = log.ask("質問", F(h2=1))
         log.respond("ポインタはアドレスを保持する変数です。", p)   # コードのない回答 → RU=Unknown
         log.run("")
+    log.end_task()
+
+
+def main_warmup(log, kind="passive"):
+    """主課題の別の課題（m0）で 1 問目（first_in_phase）を済ませ、そのサイクルを n−1 にする（v1.5-dev.7）。"""
+    log.task("m0")
+    if kind == "passive":
+        log.cycle_passive_adopt(F(h2=1))          # RU=P
+    else:
+        log.cycle_active_modify(F(h2=1))          # RU=A（明確な変更 D）
     log.end_task()
 
 
@@ -93,11 +106,12 @@ def test_no_practice_ai_uniform_matches_adaptive_opportunities():
 # ---------------------------------------------------------------- 練習の最後のサイクル RU=P → 1問目から介入
 @pytest.mark.parametrize("group", ["adaptive", "uniform"])
 def test_practice_carryover_supports_from_first_question(group):
+    # dev.6 の再生（dev.7 では引き継がない）
     log = Log(group=group)
     practice(log, "passive")
     for i, tid in enumerate(MAIN, start=2):
         main_task_answer_seeking(log, tid, sup(group), f"o{i}")
-    eng = replay(log.events, NEW)
+    eng = replay(log.events, DEV6)
     ds = [d for d in eng.decisions if d.phase_name == "main"]
     assert len(ds) == 4
     assert (ds[0].prev_cycle_id, ds[0].prev_cycle_source, ds[0].ru_prev) == ("c1", "practice_carryover", "P")
@@ -111,12 +125,13 @@ def test_practice_carryover_supports_from_first_question(group):
 
 
 def test_practice_carryover_uniform_matches_adaptive_opportunities():
+    # dev.6 の再生（dev.7 では引き継がない）
     out = {}
     for g in ("adaptive", "uniform"):
         log = Log(group=g); practice(log, "passive")
         for i, tid in enumerate(MAIN, start=2):
             main_task_answer_seeking(log, tid, sup(g), f"o{i}")
-        out[g] = replay(log.events, NEW).decisions
+        out[g] = replay(log.events, DEV6).decisions
     check_uniform(out["adaptive"], out["uniform"])
 
 
@@ -128,15 +143,16 @@ def test_practice_decisions_themselves_stay_not_eligible():
 
 # ---------------------------------------------------------------- 練習の最後のサイクルの RU が保留
 def test_practice_carryover_unknown_ru_is_pending():
+    # dev.6 の再生（dev.7 では引き継がない）
     log = Log(); practice(log, "unknown")
     log.task("m1"); log.ask("1", F())
-    d = replay(log.events, NEW).decisions[-1]
+    d = replay(log.events, DEV6).decisions[-1]
     assert (d.prev_cycle_source, d.ru_prev, d.decision_cell) == ("practice_carryover", "Unknown", "Pending")
     assert (d.outcome, d.reason, d.support_type) == ("no_intervention", "pending_ru", None)
 
 
 def test_practice_client_gap_at_close_makes_carryover_pending():
-    """練習の最後のサイクルに記録の欠落があれば、確定時に RU は保留（従来どおり）→ 主課題の1問目も保留。"""
+    """（dev.6 の再生）練習の最後のサイクルに記録の欠落があれば、確定時に RU は保留（従来どおり）→ 主課題の1問目も保留。"""
     log = Log()
     log.task("i1", phase="intro")
     p = log.ask("質問", F(h2=1))
@@ -146,20 +162,20 @@ def test_practice_client_gap_at_close_makes_carryover_pending():
     log.run("")
     log.end_task()
     log.task("m1"); log.ask("1", F())
-    eng = replay(log.events, NEW)
+    eng = replay(log.events, DEV6)
     assert eng.cycles[0].ru == "Unknown"
     d = eng.decisions[-1]
     assert (d.prev_cycle_source, d.reason, d.support_type) == ("practice_carryover", "pending_ru", None)
 
 
 def test_practice_cycle_closed_by_phase_end_only():
-    """練習が時間切れで PHASE_END だけが来ても、開いているサイクルを確定して RU を計算し、引き継ぐ。"""
+    """（dev.6 の再生）練習が時間切れで PHASE_END だけが来ても、開いているサイクルを確定して RU を計算し、引き継ぐ。"""
     log = Log()
     log.task("i1", phase="intro")
     log.cycle_passive_adopt(F(h2=1))
     log.add("PHASE_END", {"phase": "intro", "reason": "timeout"})
     log.task("m1"); log.ask("1", F())
-    eng = replay(log.events, NEW)
+    eng = replay(log.events, DEV6)
     assert (eng.cycles[0].close_reason, eng.cycles[0].ru) == ("phase_end", "Passive")
     d = eng.decisions[-1]
     assert (d.prev_cycle_id, d.prev_cycle_source, d.support_type) == ("c1", "practice_carryover", "decompose")
@@ -167,17 +183,18 @@ def test_practice_cycle_closed_by_phase_end_only():
 
 def test_carryover_is_only_from_practice_to_main():
     """後続演習（post）は支援を出さない段階なので、主課題からは引き継がない。"""
-    assert NEW["policy"]["prev_cycle_carryover"] == {"main": "intro"}
+    assert DEV6["policy"]["prev_cycle_carryover"] == {"main": "intro"}
+    assert NEW["policy"]["prev_cycle_carryover"] == {}                  # dev.7 では引き継がない
     log = Log(); log.task("m1"); log.cycle_passive_adopt(F(h2=1)); log.end_task()
     log.task("p1", phase="post"); log.ask("1", F())
-    d = replay(log.events, NEW).decisions[-1]
+    d = replay(log.events, DEV6).decisions[-1]
     assert (d.reason, d.prev_cycle_id, d.prev_cycle_source) == ("support_disabled_phase", None, None)
 
 
 # ---------------------------------------------------------------- 同じ演習問題での上限
 @pytest.mark.parametrize("group", ["adaptive", "uniform"])
 def test_same_task_second_answer_seeking_is_cap_reached(group):
-    log = Log(group=group); practice(log, "passive")
+    log = Log(group=group); main_warmup(log, "passive")
     log.task("m1")
     p = log.ask("答えを教えて", F())
     r = log.respond(code_block(PROG_A), p)
@@ -192,7 +209,7 @@ def test_same_task_second_answer_seeking_is_cap_reached(group):
 
 def test_cap_counts_only_shown_supports_no_intervention_first():
     """1回目が介入しない（A-A）なら、同じ課題の 2 回目（P-P）は介入する。"""
-    log = Log(); practice(log, "active")                 # RU=A
+    log = Log(); main_warmup(log, "active")              # RU=A
     log.task("m1")
     log.cycle_passive_adopt(F(h2=1))                     # HS=A × RU=A → A-A（非候補）。このサイクルは RU=P
     log.ask("答えを教えて", F())                          # HS=P × RU=P → P-P
@@ -203,7 +220,7 @@ def test_cap_counts_only_shown_supports_no_intervention_first():
 
 
 def test_infeasible_does_not_count_toward_cap():
-    log = Log(); practice(log, "passive")
+    log = Log(); main_warmup(log, "passive")
     log.task("m1")
     p = log.ask("答えを教えて", F())                      # P-P → 分解を選ぶが組み立てに失敗
     r = log.respond(code_block(PROG_A), p)
@@ -216,7 +233,7 @@ def test_infeasible_does_not_count_toward_cap():
 
 
 def test_clarify_question_counts_toward_cap():
-    log = Log(); practice(log, "active")                 # RU=A（明確な変更）
+    log = Log(); main_warmup(log, "active")              # RU=A（明確な変更）
     log.task("m1")
     p = log.ask("答えを教えて", F())                      # HS=P × RU=A → P-A：送信前に質問の明確化
     log.support("clarify_question", "o2")
@@ -229,11 +246,11 @@ def test_clarify_question_counts_toward_cap():
 
 
 def test_after_supported_cycle_is_judged_with_prev_supported():
-    log = Log(); practice(log, "passive")
+    log = Log(); main_warmup(log, "passive")
     main_task_answer_seeking(log, "m1", "decompose", "o2")
     main_task_answer_seeking(log, "m2", "decompose", "o3")
     ds = replay(log.events, NEW).decisions[1:]
-    assert [d.prev_supported for d in ds] == [0, 1]       # 練習のサイクルは支援なし／m1 のサイクルは支援あり
+    assert [d.prev_supported for d in ds] == [0, 1]       # m0 のサイクルは支援なし／m1 のサイクルは支援あり
     assert ds[1].eligible and ds[1].reason == "candidate" and ds[1].prev_cycle_id == "c2"
 
 
@@ -249,7 +266,7 @@ def test_config_keys_and_old_versions():
 
 # ---------------------------------------------------------------- 再生
 def test_replay_reproduces_same_decisions():
-    log = Log(); practice(log, "passive")
+    log = Log(); main_warmup(log, "passive")
     main_task_answer_seeking(log, "m1", "decompose", "o2")
     log.task("m2")
     p = log.ask("答え", F()); r = log.respond(code_block(PROG_A), p); log.support("decompose", "o3")
@@ -260,7 +277,7 @@ def test_replay_reproduces_same_decisions():
     live = Engine(NEW)
     got = [d for ev in ordered(log.events) if (d := live.ingest(ev)) is not None]
     assert [d.to_dict() for d in got] == [d.to_dict() for d in a.decisions]
-    assert [d.reason for d in a.decisions] == ["support_disabled_phase", "candidate", "candidate", "cap_reached"]
+    assert [d.reason for d in a.decisions] == ["first_in_phase", "candidate", "candidate", "cap_reached"]
 
 
 # ---------------------------------------------------------------- サーバ：練習から引き継いだときの支援問題の組み立て
@@ -269,7 +286,8 @@ def test_server_carryover_does_not_use_learner_program(tmp_path):
     from server_helpers import Script, make_app, start, to_phase
     from test_server import events_of, passive_cycle
     script = Script()
-    app = make_app(tmp_path, script, server_overrides={"support": {"support_generation": "rule"}})
+    # dev.6 の設定で動かす（dev.7 では引き継がないので、この分岐はその版の記録の再生と同じ条件でだけ通る）
+    app = make_app(tmp_path, script, server_overrides={"support": {"support_generation": "rule"}}, engine_cfg=DEV6)
     s = start(app, "adaptive", phase="intro")
     passive_cycle(s, "練習の質問", F(h2=1), script)        # 練習で AI のコードをそのまま使う（RU=P）
     to_phase(s, "main")

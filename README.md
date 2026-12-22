@@ -287,6 +287,14 @@ deploy/restore_backup.sh daily_20270110_033000.tar.gz.age ~/aisup_age_key.txt ./
 - サイクルを選ぶと、そのサイクルの項目を強調し、右に HS の規則と h1〜h4、RU の規則 1〜4 をこのサイクルの値で評価した表（✓・✗・？＝Unknown で決まらない。実際に使われた規則に色）、保留（Pending）の理由、Unknown の特徴量、人手確認の印、全特徴量を出す。
 - 判定は保存済みのログを今の規則の版で再生して作り、保存済みの介入判断（DECISION）と一致するかを画面上部に出す（一致しなければ件数と項目）。記録は増やさない。学習者の文字列は textContent で表示する。
 
+## 2026-12-22 の決定（練習からの引き継ぎをやめる。rule_version v1.5-dev.7）
+
+- 主課題の最初の新しい質問は、練習にサイクルがあってもなくても `first_in_phase`（判定しない）。n−1 として参照するのは同じフェーズのサイクルだけ（`policy.prev_cycle_carryover={}`。DECISION の `prev_cycle_source` は常に `same_phase`、n−1 がなければ null）。
+- 理由：練習は既習の内容で操作に慣れる段階で、理解していても AI のコードをそのまま使うことがある。その RU が、未習のポインタを扱う主課題での支援の必要性を表すとは限らない。練習の記録を判定に使うなら、「慣れるための練習」という説明そのものが判定をゆがめる。
+- 練習の終了時にサイクルを確定して RU を記録する処理は、分析用に残す（判定には使わない）。
+- 支援の直後も判定する・演習問題ごとに支援は 1 回まで（`cap_reached`）は v1.5-dev.5 のまま。
+- dev.5・dev.6 の記録（`practice_carryover` を含む）は `config_for_rule_version("v1.5-dev.6")` で当時の規則で再生でき、config_hash も同じ（`cd2173e8f2776bb4`）。詳細は `REPORT_no_practice_carryover.md`。
+
 ## 2026-12-22 の決定（HS の規則 v2。rule_version v1.5-dev.6）
 
 - 論文の査読で、HS の規則が操作的定義（ICAP）と合わないと指摘された。新しい規則（上から順。設定 `hs_rule="v2"`、`engine/hs.py`）：
@@ -312,7 +320,7 @@ deploy/restore_backup.sh daily_20270110_033000.tar.gz.age ~/aisup_age_key.txt ./
 
 - 判定の手順1から「直前のサイクルで支援を出した場合は判定しない（`prev_intervened`）」を**削除**。支援を出したサイクルも通常どおり確定して RU を計算し、次の判定に使う。DECISION に `prev_supported`（0/1。分析用）を記録。
 - 「**演習問題ごとに支援は 1 回まで**（`cap_reached`）」を追加（`policy.max_supports_per_task=1`）。数えるのは SUPPORT_SHOWN（質問の明確化・スキップ・時間切れも 1 回、実施不能は数えない）。次の課題に進めばまた出せる。両群同じ。
-- **主課題の最初の質問は、練習の最後のサイクルの RU を RU(n−1) に使って判定する**（`policy.prev_cycle_carryover={"main": "intro"}`、`prev_cycle_source=practice_carryover`）。練習で AI を使っていなければ従来どおり `first_in_phase`。保留なら `pending_ru`。引き継いだ場合、支援問題の組み立てに学習者のプログラムは使わず、AI の回答 → 予備問題の順。
+- ~~主課題の最初の質問は、練習の最後のサイクルの RU を RU(n−1) に使って判定する~~（2026-12-22、v1.5-dev.7 でやめた。下の節）
 - 理由：研究室のメンバーの試行で、答えを求める質問を課題ごとにしたのに介入が 2 回だけだった（dev.4 では 1 問目が first_in_phase、3 問目が prev_intervened）。
 - 理由の優先順は followup → support_disabled_phase → group_unset → off_task → first_in_phase → cap_reached。分析用の表の `reason_prev_intervened` 列はなくした（過去の記録に残っていれば `reason_other`）。
 - dev.4 の動きは `config_for_rule_version("v1.5-dev.4")` で再生でき、config_hash は前と同じ（`a33f106c847ba75b`）。詳細は `REPORT_consecutive_support.md`。

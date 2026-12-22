@@ -203,8 +203,11 @@ def test_10_across_tasks_but_not_across_phases():
     log.end_task()
     log.task("m1", phase="main")
     log.ask("主課題の最初", F())
-    # v1.5-dev.5：練習（intro）の最後のサイクルを主課題の最初の判定の n−1 に使う
+    # v1.5-dev.7：フェーズをまたがない（練習のサイクルを主課題の判定に使わない）
     d = decs(log)[1]
+    assert (d.outcome, d.reason, d.prev_cycle_id, d.prev_cycle_source) == ("not_eligible", "first_in_phase", None, None)
+    # v1.5-dev.5・dev.6 では練習（intro）の最後のサイクルを主課題の最初の判定の n−1 に使っていた（再生用）
+    d = decs(log, config_for_rule_version("v1.5-dev.6"))[1]
     assert (d.prev_cycle_id, d.prev_cycle_source, d.decision_cell, d.support_type) == \
         ("c1", "practice_carryover", "P-P", "decompose")
     # dev.4 まではフェーズをまたがない
