@@ -27,8 +27,10 @@ TEXT_MAX = 50
 
 
 def _support(d) -> str:
-    """その機会に選ばれた支援（一律群は適応群ならの支援 shadow）。なければ outcome。"""
-    s = d.shadow_support_type if d.group == "uniform" else d.support_type
+    """その機会に選ばれた支援。一律群は「出した支援（適応群ならの支援）」。なければ outcome。"""
+    if d.group == "uniform" and d.support_type:
+        return f"{d.support_type}（適応群なら {d.shadow_support_type or '非介入'}）"
+    s = d.support_type
     if s:
         return s
     if d.outcome == "infeasible":
