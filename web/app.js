@@ -322,13 +322,7 @@ $("chat").addEventListener("copy", (e) => {
   const node = (n) => (n && n.nodeType === 3 ? n.parentElement : n);
   const a = node(sel.anchorNode), f = node(sel.focusNode);
   const preA = a && a.closest("pre[data-block-id]"), preF = f && f.closest("pre[data-block-id]");
-  // 2026-12-22：選択の始まりが質問（あなた）の側でも、AI の回答にかかっていればその回答からのコピーとして記録する
-  let msg = (a && a.closest("[data-response-id]")) || (f && f.closest("[data-response-id]"));
-  if (!msg && sel.rangeCount) {
-    const range = sel.getRangeAt(0);
-    const hit = [...$("chat").querySelectorAll(".msg.assistant[data-response-id]")].filter((m) => range.intersectsNode(m));
-    msg = hit.length ? hit[hit.length - 1] : null;
-  }
+  const msg = a && a.closest("[data-response-id]");
   const payload = { response_id: msg ? msg.getAttribute("data-response-id") : null,
     block_id: preA && preA === preF ? preA.getAttribute("data-block-id") : null, text, method: "selection" };
   if (copyBlocked()) {

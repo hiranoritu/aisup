@@ -296,21 +296,6 @@ class ParticipantSession:
         elif typ == "SUPPORT_END":
             self.support = None
 
-    def _ai_block_in(self, ins: str) -> Optional[tuple[str, str]]:
-        """貼り付けた文字列が、この課題の AI 回答のコードブロック（20 文字以上）をまるごと含み、その半分以上を
-        占めるとき (response_id, block_id)。新しい回答から探す。"""
-        text = _norm_clip(ins).strip()
-        if not text:
-            return None
-        for m in reversed(self._chat()):
-            if m.get("role") != "assistant":
-                continue
-            for seg in segments(m.get("content", "")):
-                code = _norm_clip(seg.get("code", "")).strip() if seg.get("type") == "code" else ""
-                if len(code) >= 20 and code in text and len(code) * 2 >= len(text):
-                    return m.get("response_id"), seg.get("block_id")
-        return None
-
     def _chat(self) -> list[dict[str, Any]]:
         return self.chat.setdefault(self.task.task_id if self.task else "", [])
 
@@ -947,15 +932,10 @@ class ParticipantSession:
             c = self.last_copy
             clip = self.engine.clipboard_text
             ins = p["insert_text"]
-            block = None
             if c is not None and _norm_clip(c.get("text", "")) == _norm_clip(ins) and ins.strip():
                 p["source"] = {"type": "ai", "response_id": c.get("response_id"), "block_id": c.get("block_id")}
             elif clip is not None and clip == ins:
                 p["source"] = {"type": "editor"}       # エディタ内のコピー（由来を引き継ぐ）
-            elif (block := self._ai_block_in(ins)) is not None:
-                # 2026-12-22：コピーの記録と一致しなくても、この課題の AI 回答のコードブロックをまるごと含む貼り付けは
-                # AI からの貼り付けとする（チャット欄を範囲選択して、表示名や説明の文ごとコピーした場合など）
-                p["source"] = {"type": "ai", "response_id": block[0], "block_id": block[1], "match": "contains_block"}
             else:
                 # 画面で遮断されるはずの外部貼り付けが届いた（記録して印を付ける）
                 p["source"] = {"type": "external"}

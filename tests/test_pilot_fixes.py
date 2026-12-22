@@ -1,6 +1,6 @@
-"""2026-12-22：予備実験（研究室のメンバーの試行）で見つかった 3 点の修正。
+"""2026-12-22：予備実験（研究室のメンバーの試行）で見つかった点の修正。
 
-1. チャット欄を範囲選択して、表示名「AI」や説明の文ごとコピーして貼った場合も、AI からの貼り付けとする
+（範囲選択のコピーを AI からの貼り付けとする修正は、研究者の指示で取り下げた）
 2. サイクル中に編集が 1 つもなければ、D・S を根拠にしない（rule_version v1.5-dev.8。説明だけの質問で RU=Active にしない）
 3. 主課題3（main_sumavg）は、出力が合っていても、sum_ptr の中でポインタの演算を使っていなければ不合格
 """
@@ -21,56 +21,6 @@ from builder import Log
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NEW = make_config()
 DEV7 = config_for_rule_version("v1.5-dev.7")
-
-
-# ---------------------------------------------------------------- 1. 範囲選択のコピー
-def test_paste_containing_ai_block_with_label_is_ai(tmp_path):
-    script = Script()
-    app = make_app(tmp_path, script)
-    s = start(app, "adaptive")
-    script.features["q1"] = F(h1=1)
-    s.submit_prompt("q1")                                 # 回答は PROG_A のコードブロック
-    rid = [m for m in s.state()["chat"] if m["role"] == "assistant"][-1]["response_id"]
-    ins = "AI\n" + PROG_A + "\n"                          # 表示名ごと選択してコピーした（コピーの記録はない）
-    cev(s, [{"type": "CODE_EDIT", "payload": {"offset": 0, "delete_len": len(s.engine.doc.text),
-                                              "insert_text": ins, "kind": "paste"}}])
-    ed = events_of(app, s, "CODE_EDIT")[-1].payload
-    assert ed["source"]["type"] == "ai" and ed["source"]["response_id"] == rid
-    assert ed["source"]["match"] == "contains_block" and not ed.get("unblocked_external")
-
-
-def test_paste_of_unrelated_text_is_still_external(tmp_path):
-    script = Script()
-    app = make_app(tmp_path, script)
-    s = start(app, "adaptive")
-    script.features["q1"] = F(h1=1)
-    s.submit_prompt("q1")
-    ins = "int main(void) { return 42; }  /* どこか別の所のコード */\n" * 3
-    cev(s, [{"type": "CODE_EDIT", "payload": {"offset": 0, "delete_len": 0, "insert_text": ins, "kind": "paste"}}])
-    ed = events_of(app, s, "CODE_EDIT")[-1].payload
-    assert ed["source"]["type"] == "external" and ed["unblocked_external"] is True
-
-
-def test_short_ai_fragment_inside_long_paste_is_not_enough(tmp_path):
-    """AI のブロックが貼り付けの半分未満なら AI とはしない（大きな外部のコードに少し含まれるだけ）。"""
-    script = Script()
-    script.chat = lambda q: code_block("int tmp = *a;\n*a = *b;\n*b = tmp;")
-    app = make_app(tmp_path, script)
-    s = start(app, "adaptive")
-    script.features["q1"] = F(h1=1)
-    s.submit_prompt("q1")
-    ins = PROG_A * 3 + "int tmp = *a;\n*a = *b;\n*b = tmp;\n"
-    cev(s, [{"type": "CODE_EDIT", "payload": {"offset": 0, "delete_len": 0, "insert_text": ins, "kind": "paste"}}])
-    assert events_of(app, s, "CODE_EDIT")[-1].payload["source"]["type"] == "external"
-
-
-def test_chat_label_is_not_selectable_and_selection_copy_looks_at_whole_range():
-    with open(os.path.join(ROOT, "web", "style.css"), encoding="utf-8") as f:
-        css = f.read()
-    assert ".msg .who" in css and "user-select: none" in css
-    with open(os.path.join(ROOT, "web", "app.js"), encoding="utf-8") as f:
-        js = f.read()
-    assert "range.intersectsNode(m)" in js
 
 
 # ---------------------------------------------------------------- 2. 編集のないサイクル
