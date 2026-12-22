@@ -242,6 +242,18 @@ def compute_ru(oc: OpenCycle, end_doc: OriginDoc, cfg: dict, analyzer: Structure
             unk.append("code:unmappable")
         else:
             mapping = max(cands, key=lambda m: (m.overlap, len(m.ai_tokens)))
+    # v1.5-dev.8（2026-12-22）：このサイクルで編集が 1 つもなければ、D・S（AI のコードからどれだけ
+    # 手直ししたか）は根拠にならない（AI のコードを使っていない。説明の例のコードと、もとからある自分のコードが
+    # 違うだけ）。D・D_adapt・S を Unknown（None）にする。設定 D_requires_edit がない版（dev.7 まで）は従来どおり
+    # 編集の記録（貼り付け・打鍵など。中身が変わらない貼り直しも含む）が 1 つもないときだけ。C の no_edit_events と同じ条件
+    no_edit = bool(cfg.get("D_requires_edit")) and not oc.edits
+    if mapping is not None and no_edit:
+        feats["mapped_block"] = f"{mapping.block.response_id}:{mapping.block.block_id}"
+        feats["mapping_overlap"] = round(mapping.overlap, 4)
+        unk.append("D:no_edit_in_cycle")
+        unk.append("S:no_edit_in_cycle")
+        unk.append("C:no_edit_events")
+        mapping = None
     if mapping is not None:
         feats["mapped_block"] = f"{mapping.block.response_id}:{mapping.block.block_id}"
         feats["mapping_kind"] = mapping.kind

@@ -25,6 +25,9 @@ class Task:
     placeholder: bool = False
     hidden_inputs: list[str] = field(default_factory=list)    # 公開しない採点用入力（期待出力は参照解の実行結果）
     expected_minutes: Optional[int] = None
+    # 2026-12-22：出力のほかに提出で確かめる書き方。{"pointer_arith_in": [関数名...], "message": 不足のときの説明}。
+    # pointer_arith_in の関数の中で、ポインタの演算（p++・p + i・*(p + i) など。engine/pointer_ops.py）を使っていること
+    requirements: dict = field(default_factory=dict)
     version: str = ""                                            # 課題ファイルの内容のハッシュ（読み込み時に付ける）                      # 想定所要時間（分）。時間配分の見積もり用で、動作には使わない
 
     def public(self) -> dict:

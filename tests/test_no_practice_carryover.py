@@ -117,7 +117,7 @@ def test_replay_is_deterministic():
 def test_consecutive_and_cap_rules_are_kept():
     pol = NEW["policy"]
     assert (pol["exclude_prev_intervened"], pol["max_supports_per_task"]) == (False, 1)
-    assert NEW["rule_version"] == "v1.5-dev.7"
+    assert NEW["rule_version"] >= "v1.5-dev.7" and NEW["policy"]["prev_cycle_carryover"] == {}
 
 
 def test_server_first_main_question_after_practice_gets_no_support(tmp_path):
@@ -134,7 +134,7 @@ def test_server_first_main_question_after_practice_gets_no_support(tmp_path):
     assert r["state"]["support"] is None
     dec = events_of(app, s, "DECISION")[-1].payload
     assert (dec["reason"], dec["prev_cycle_id"], dec["prev_cycle_source"]) == ("first_in_phase", None, None)
-    assert dec["rule_version"] == "v1.5-dev.7"
+    assert dec["rule_version"] == NEW["rule_version"]
     assert compare_decisions(replay(app.store.events(s.pid), app.engine_cfg), app.store.events(s.pid))["matches"]
 
 

@@ -68,6 +68,22 @@ class OtherPage(Exception):
     pass
 
 
+def check_requirements(task: Task, pops: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """課題が求める書き方を使っているか（2026-12-22）。要件がなければ None。
+    ok：True／False／None（構文木を作れず確かめられない）。unmet：満たしていない関数。"""
+    req = task.requirements or {}
+    fns = list(req.get("pointer_arith_in") or [])
+    if not fns:
+        return None
+    if not pops.get("ok"):
+        return {"ok": None, "kind": "pointer_arith_in", "functions": fns, "unmet": [],
+                "reason": pops.get("error", "unknown"), "message": ""}
+    by = pops.get("by_function") or {}
+    unmet = [f for f in fns if not (by.get(f) or {}).get("uses_pointer_arith")]
+    return {"ok": not unmet, "kind": "pointer_arith_in", "functions": fns, "unmet": unmet,
+            "message": str(req.get("message") or "") if unmet else ""}
+
+
 def _norm_clip(s: str) -> str:
     return s.replace("\r\n", "\n").replace("\r", "\n").rstrip()
 
@@ -279,6 +295,21 @@ class ParticipantSession:
             self.support["focus"].append((ev.t, bool(p.get("away"))))
         elif typ == "SUPPORT_END":
             self.support = None
+
+    def _ai_block_in(self, ins: str) -> Optional[tuple[str, str]]:
+        """貼り付けた文字列が、この課題の AI 回答のコードブロック（20 文字以上）をまるごと含み、その半分以上を
+        占めるとき (response_id, block_id)。新しい回答から探す。"""
+        text = _norm_clip(ins).strip()
+        if not text:
+            return None
+        for m in reversed(self._chat()):
+            if m.get("role") != "assistant":
+                continue
+            for seg in segments(m.get("content", "")):
+                code = _norm_clip(seg.get("code", "")).strip() if seg.get("type") == "code" else ""
+                if len(code) >= 20 and code in text and len(code) * 2 >= len(text):
+                    return m.get("response_id"), seg.get("block_id")
+        return None
 
     def _chat(self) -> list[dict[str, Any]]:
         return self.chat.setdefault(self.task.task_id if self.task else "", [])
@@ -569,7 +600,7 @@ class ParticipantSession:
         s = self.last_submit
         if s is None:
             return None
-        return {"passed": s.get("passed"), "compile": s.get("compile"),
+        return {"passed": s.get("passed"), "compile": s.get("compile"), "requirement": s.get("requirement"),
                 "results": [r if r.get("public") else {"public": False, "pass": r.get("pass")}
                             for r in s.get("results", [])]}
 
@@ -782,10 +813,17 @@ class ParticipantSession:
                                     "actual": r.get("stdout", "") if j["public"] else None,
                                     "public": j["public"], "pass": ok,
                                     "sanitizer": r.get("sanitizer"), "timed_out": r.get("timed_out")})
-            passed = bool(out.compile.get("ok")) and bool(results) and all(x["pass"] for x in results)
+            outputs_passed = bool(out.compile.get("ok")) and bool(results) and all(x["pass"] for x in results)
+            pops = pointer_ops.analyze(code)
+            requirement = check_requirements(task, pops) if outputs_passed else None
+            # 2026-12-22：出力が合っていても、課題が求める書き方（ポインタでたどる など）を使っていなければ不合格。
+            # 書き方を確かめられないとき（構文木を作れない）は ok=None で、不合格にはしない（記録だけ）
+            passed = outputs_passed and (requirement is None or requirement["ok"] is not False)
             # 判定用の完全な記録（非公開入力の出力も含む）はイベントに保存する
             self.emit("TASK_SUBMIT", {"code": code, "code_hash": _h(code), "passed": passed,
-                                      "pointer_ops": pointer_ops.analyze(code),
+                                      "outputs_passed": outputs_passed,
+                                      **({"requirement": requirement} if requirement else {}),
+                                      "pointer_ops": pops,
                                       "wait_ms": out.wait_ms, "run_ms": out.run_ms,
                                       "compile": out.compile, "results": results,
                                       "full": [{"stdin": j["stdin"], "stdout": r.get("stdout"), "exit_code": r.get("exit_code")}
@@ -909,10 +947,15 @@ class ParticipantSession:
             c = self.last_copy
             clip = self.engine.clipboard_text
             ins = p["insert_text"]
+            block = None
             if c is not None and _norm_clip(c.get("text", "")) == _norm_clip(ins) and ins.strip():
                 p["source"] = {"type": "ai", "response_id": c.get("response_id"), "block_id": c.get("block_id")}
             elif clip is not None and clip == ins:
                 p["source"] = {"type": "editor"}       # エディタ内のコピー（由来を引き継ぐ）
+            elif (block := self._ai_block_in(ins)) is not None:
+                # 2026-12-22：コピーの記録と一致しなくても、この課題の AI 回答のコードブロックをまるごと含む貼り付けは
+                # AI からの貼り付けとする（チャット欄を範囲選択して、表示名や説明の文ごとコピーした場合など）
+                p["source"] = {"type": "ai", "response_id": block[0], "block_id": block[1], "match": "contains_block"}
             else:
                 # 画面で遮断されるはずの外部貼り付けが届いた（記録して印を付ける）
                 p["source"] = {"type": "external"}

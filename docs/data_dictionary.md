@@ -121,6 +121,7 @@ participants の `note` は `account`。
 | | title / starter_code | str | 課題名と初期コード | 再 |
 | | task_version | str | 課題ファイルの内容のハッシュ | 再 |
 | TASK_SUBMIT | code / code_hash | str | 提出したコードとそのハッシュ | RQ2 |
+| | outputs_passed / requirement | bool / object? | 2026-12-22：出力がすべて合ったか、と課題が求める書き方の確認（`{ok, kind: pointer_arith_in, functions, unmet, message}`。ok=None は確かめられなかった）。passed は両方を満たしたとき（requirement の ok=None は不合格にしない） | RQ2, 質 |
 | | compile | object | {ok, exit_code, diagnostics}。コンパイルの成否とメッセージ | RQ2 |
 | | results[] | list | 採点の入力ごとの {stdin, expected, actual, pass, public, timed_out, sanitizer}。public=false は非公開テスト | RQ2 |
 | | full[] | list | 参照解の実行結果（stdin, stdout, exit_code） | 再 |
@@ -209,6 +210,7 @@ participants の `note` は `account`。
 | | auto | str? | 画面が自動で入れた字下げ（2026-12-13）：indent（改行で前の行の字下げを引き継ぐ。{ の後は1段深く）／ dedent（空白だけの行で } を打ち、対応する { の字下げにそろえた）／ tab（Tab キーで空白4つ）。kind は typed のまま。付いていなければ学習者が打った文字だけ | RQ1, 質 |
 | | source | object? | 貼り付けの由来：{type: ai, response_id, block_id} ／ {type: editor} ／ {type: external} | RQ1 |
 | | unblocked_external / claimed_source | bool / str | 画面で遮断されるはずの外部貼り付けが届いた印（質の確認用） | 質 |
+| | source.match | str? | 2026-12-22：`contains_block`＝コピーの記録と一致しないが、この課題の AI 回答のコードブロック（20 文字以上）をまるごと含み、その半分以上を占める貼り付け（チャット欄の範囲選択で表示名・説明ごとコピーした場合など）。AI からの貼り付けとして扱う | RQ1, 質 |
 | CODE_SNAPSHOT | text / reason | str | エディタの全文と取得の契機（定期・実行・提出など）。CODE_EDIT が欠けたときの予備 | RQ2, 再 |
 | COPY_FROM_AI | response_id / block_id / text | str | AI 回答からコピーした回答・ブロックと文字列 | RQ1 |
 | | blocked | bool | 支援中のコピーで、遮断したもの | 質 |

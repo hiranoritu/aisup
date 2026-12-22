@@ -14,6 +14,12 @@
     "sum_ptr",
     "main"
   ],
+  "requirements": {
+    "pointer_arith_in": [
+      "sum_ptr"
+    ],
+    "message": "出力は合っていますが、sum_ptr の中で添字（p[i]）だけを使っています。課題のとおり、ポインタ（p++ で進める、または *(p + i)）でたどってください。"
+  },
   "starter_code": "#include <stdio.h>\n\n/* p から始まる n 個の int の合計を返す（ポインタでたどる） */\nint sum_ptr(int *p, int n) {\n    /* ここに書く */\n    return 0;\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    scanf(\"%d\", &n);\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    int sum = sum_ptr(a, n);\n    double avg = 0; /* 平均を求める */\n    printf(\"sum=%d avg=%.2f\\n\", sum, avg);\n    return 0;\n}\n",
   "reference_solution": "#include <stdio.h>\n\n/* p から始まる n 個の int の合計を返す（ポインタでたどる） */\nint sum_ptr(int *p, int n) {\n    int sum = 0;\n    int *end = p + n;\n    while (p < end) {\n        sum = sum + *p;\n        p++;\n    }\n    return sum;\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    int sum = sum_ptr(a, n);\n    double avg = (double)sum / n;\n    printf(\"sum=%d avg=%.2f\\n\", sum, avg);\n    return 0;\n}\n",
   "sample_inputs": [

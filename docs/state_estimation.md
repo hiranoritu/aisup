@@ -18,7 +18,7 @@
   - dev.5 まで（規則 v1）：h3 か h4 があれば Constructive、h2 があれば Active、どれもなければ Passive。
 - **RU**：そのサイクルの操作（コードの変更・実行・確認の質問）から、規則 1〜4 で決める（§4。rule_version v1.4-dev.1 の規則）。
   - 規則1 → Constructive：E=1 かつ（T_test≥2 または I=1）。
-  - 規則2 → Active：D_adapt≥0.10、S=1、Q=1 のどれか。
+  - 規則2 → Active：D_adapt≥0.10、S=1、Q=1 のどれか。（v1.5-dev.8：サイクル中に編集が 1 つもなければ D_adapt・S は Unknown。説明だけの質問で Active にしない）
   - 規則3 → Passive：C≥0.80 かつ D_adapt<0.10、または無変更での採用。
     - C は AI 由来のトークンの割合。v1.5-dev.3 から、貼り付け（`C_paste`）に加えて、AI 回答のコードを見ながら手で写した並び（`C_transcribed`。由来 `ai_transcribed`）も数える（`engine/transcribe.py`）。
     - v1.5-dev.4 から、C の分母は「対象範囲のうち、このサイクルで入力・変更され、終了時点で残っているトークン」。初期コードや前のサイクルから変わらない部分は入れない（D_adapt と同じ考え方）。旧定義の値は `C_range` に残す。

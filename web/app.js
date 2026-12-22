@@ -77,6 +77,8 @@ function renderSubmit() {
   if (r) {
     if (r.passed) box.append(el("span", { class: "pass", text: "合格です。" }), "次の課題に進めます。");
     else if (r.compile && !r.compile.ok) box.append(el("span", { class: "fail", text: "コンパイルできませんでした。" }), "実行結果の欄を確認してください。");
+    // 2026-12-22：出力は合っているが、課題が求める書き方（ポインタでたどる など）を使っていない
+    else if (r.requirement && r.requirement.ok === false) box.append(el("span", { class: "fail", text: "まだ合格ではありません。" }), r.requirement.message || "課題の指示どおりの書き方で書いてください。");
     else {
       const ng = r.results.filter((x) => !x.pass).length;
       box.append(el("span", { class: "fail", text: `まだ合格ではありません（${r.results.length} 件中 ${ng} 件が不一致）。` }));
@@ -320,7 +322,13 @@ $("chat").addEventListener("copy", (e) => {
   const node = (n) => (n && n.nodeType === 3 ? n.parentElement : n);
   const a = node(sel.anchorNode), f = node(sel.focusNode);
   const preA = a && a.closest("pre[data-block-id]"), preF = f && f.closest("pre[data-block-id]");
-  const msg = a && a.closest("[data-response-id]");
+  // 2026-12-22：選択の始まりが質問（あなた）の側でも、AI の回答にかかっていればその回答からのコピーとして記録する
+  let msg = (a && a.closest("[data-response-id]")) || (f && f.closest("[data-response-id]"));
+  if (!msg && sel.rangeCount) {
+    const range = sel.getRangeAt(0);
+    const hit = [...$("chat").querySelectorAll(".msg.assistant[data-response-id]")].filter((m) => range.intersectsNode(m));
+    msg = hit.length ? hit[hit.length - 1] : null;
+  }
   const payload = { response_id: msg ? msg.getAttribute("data-response-id") : null,
     block_id: preA && preA === preF ? preA.getAttribute("data-block-id") : null, text, method: "selection" };
   if (copyBlocked()) {
