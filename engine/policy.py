@@ -111,10 +111,12 @@ def choose_by_decision_state(hs_now: Optional[str], hs_features: Optional[dict],
     if cell == "P-A":
         if not pol["enable_PA"]:
             return cell, None, "non_candidate", None
-        # 条件：質問 n に具体的な情報がない（h2=0）、かつ n−1 で明確な変更（D/D_adapt/S。名前の付け替えだけは除く）
+        # 条件：n−1 で AI の回答をはっきり手直ししている（D/D_adapt/S による Active。名前の付け替えだけは除く）。
+        # 2026-12-22：「質問 n が曖昧（h2=0）」は外した。HS(n)=Passive なら h2=0 は必ず成り立つので（v1・v2 とも）、
+        # 判定は変わらない。確認の質問（Q）だけの Active は満たさず condition_unmet
         clear_mod = any(b in ("D", "D_adapt", "S") for b in prev.ru_basis) and not any(
             x.startswith("active_by_rename_only") for x in prev.review)
-        if not ((hs_features or {}).get("h2") == 0 and clear_mod):
+        if not clear_mod:
             return cell, None, "candidate", support
     elif cell == "C-A":
         if not pol["enable_CA"]:

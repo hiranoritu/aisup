@@ -21,7 +21,7 @@ _CYCLE_COLS = [
 # 後半の window_* ・cooldown・candidate_cells は v1.4 までの規則（window2_cooldown）で再生したときだけ埋まる
 _DECISION_COLS = [
     "opportunity_id", "prompt_event_id", "decision_rule", "group", "phase_name", "task_id", "cycle_id", "t",
-    "prev_cycle_id", "prev_cycle_source", "prev_supported", "hs_now", "ru_prev", "decision_cell", "prev_cycle_cell",
+    "prev_cycle_id", "prev_cycle_source", "prev_supported", "hs_now", "hs_reason", "hs_rule_no", "hs_features", "ru_prev", "decision_cell", "prev_cycle_cell",
     "outcome", "reason",
     "support_type", "timing", "shadow_support_type", "infeasible_support_type", "infeasible_reason",
     "ru_finalize_ms", "eligible", "cooldown", "window_cycle_ids", "window_states", "candidate_cells",

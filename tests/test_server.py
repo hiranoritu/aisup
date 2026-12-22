@@ -360,9 +360,12 @@ def test_apply_variation_support_run_and_grading(tmp_path):
         "task": "合計も表示する", "starter_code": PROG_A, "reference_solution": PROG_A + "\n", "tests": ["1\n", "2\n"],
         "hint": "h"})
     sb = FakeSandbox({"1\n": "A\n", "2\n": "B\n"})
-    app = make_app(tmp_path, script, engine_cfg=OLD_RULE, sandbox=sb)
+    # v1.5-dev.6 の HS 規則 v2 では h4 だけは Active になるので、この場面（h4 で Constructive）は v1 の HS 規則で作る
+    # （このテストが確かめるのは自力応用の支援の実行と採点。HS 規則 v2 は test_hs_rule_v2.py）
+    from builder import old_rule
+    app = make_app(tmp_path, script, engine_cfg=old_rule({"hs_rule": "v1"}), sandbox=sb)
     s = start(app, "adaptive")
-    # C-A 候補：HS=Constructive（h4）, RU=Active（D）, E=0（h3 の仮説なし・入力1種類）
+    # C-A 候補：HS=Constructive（h4。v1 の規則）, RU=Active（D）, E=0（h3 の仮説なし・入力1種類）
     script.features.clear()
     for q in ("a1", "a2"):
         script.features[q] = F(h4=1)

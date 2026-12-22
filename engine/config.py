@@ -10,7 +10,7 @@ import json
 from typing import Any
 
 DEFAULT_CONFIG: dict[str, Any] = {
-    "rule_version": "v1.5-dev.5",
+    "rule_version": "v1.5-dev.6",
     "thresholds": {
         # RU（仕様 §4）
         "D_active": 0.10,          # D（v1.4 では D_adapt）>= これで Active の根拠
@@ -77,6 +77,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # v1.5-dev.4：AI 由来のトークン数（C の分子）がこれ未満のサイクルには、C による規則3（Passive）を当てはめず
     # Unknown（ai_tokens_below_min）とする。値は transcribe.min_total と同じ（貼り付けと写しで最小量をそろえる）
     "c_min_ai_tokens": 20,
+    # v1.5-dev.6（2026-12-22）：HS の規則。"v2"＝h3=1 かつ h1=0 → C、h2・h3・h4 のいずれか → A、それ以外 → P
+    # （h4 だけ、h3 と h1 が同時は A。論文の操作的定義に合わせた）／"v1"＝h3 か h4 → C、h2 → A（dev.5 まで。キーがない設定もこれ）
+    "hs_rule": "v2",
     # v1.5：RU(n−1) の確定にかける時間の上限（ミリ秒。仮の値）。送信は止めない。
     # 今の構造では送信時に LLM を待たない（Q の材料は追加の質問の送信時に保存済み）ため、実際の待ちは生じない。
     # 確定にかかった時間（ru_finalize_ms）はサーバが測って DECISION に記録する。
@@ -97,19 +100,25 @@ DEFAULT_CONFIG: dict[str, Any] = {
 }
 
 # 規則の版ごとの設定。v1.3 は判定規則を変えていないので v1.2-dev.2 と同じ（config_hash も同じになる）。
-RULE_VERSION_ALIASES = {"v1.3": "v1.2-dev.2", "v1.4": "v1.4-dev.1", "v1.5": "v1.5-dev.5"}
+RULE_VERSION_ALIASES = {"v1.3": "v1.2-dev.2", "v1.4": "v1.4-dev.1", "v1.5": "v1.5-dev.6"}
 _V14_ONLY_KEYS = ("D_rule", "T_rule", "E_run_rule")
 _V15_DEV2_POLICY_KEYS = ("off_task_rule",)
 _V15_DEV2_KEYS = ("off_task_span_required",)
 _V15_DEV3_KEYS = ("transcribe",)
 _V15_DEV4_KEYS = ("C_rule", "c_min_ai_tokens")
 _V15_DEV5_POLICY_KEYS = ("exclude_prev_intervened", "prev_cycle_carryover")
+_V15_DEV6_KEYS = ("hs_rule",)
 
 
 def config_for_rule_version(version: str, overrides: dict[str, Any] | None = None) -> dict[str, Any]:
     """指定した規則の版の設定（仕様 v1.4 §10：v1.3 の規則でも同じログを再生できること）。"""
     v = RULE_VERSION_ALIASES.get(version, version)
     cfg = copy.deepcopy(DEFAULT_CONFIG)
+    if v in ("v1.2-dev.2", "v1.4-dev.1", "v1.5-dev.1", "v1.5-dev.2", "v1.5-dev.3", "v1.5-dev.4", "v1.5-dev.5"):
+        # v1.5-dev.6 で足した HS の規則 v2 を外す（v1.5-dev.5 の config_hash と一致する）
+        for k in _V15_DEV6_KEYS:
+            cfg.pop(k)
+        cfg["rule_version"] = v
     if v in ("v1.2-dev.2", "v1.4-dev.1", "v1.5-dev.1", "v1.5-dev.2", "v1.5-dev.3", "v1.5-dev.4"):
         # v1.5-dev.5 で変えた判定の機会（支援の直後を除外しない・課題ごとの上限 1・練習からの引き継ぎ）を戻す
         # （v1.5-dev.4 の config_hash と一致する）
@@ -144,7 +153,8 @@ def config_for_rule_version(version: str, overrides: dict[str, Any] | None = Non
         if v == "v1.2-dev.2":
             for k in _V14_ONLY_KEYS:
                 cfg.pop(k)
-    elif v not in (DEFAULT_CONFIG["rule_version"], "v1.5-dev.1", "v1.5-dev.2", "v1.5-dev.3", "v1.5-dev.4"):
+    elif v not in (DEFAULT_CONFIG["rule_version"], "v1.5-dev.1", "v1.5-dev.2", "v1.5-dev.3", "v1.5-dev.4",
+                   "v1.5-dev.5"):
         raise ValueError(f"unknown rule_version: {version}（使えるもの: v1.3, v1.4, "
                          f"{', '.join(sorted(set(RULE_VERSION_ALIASES.values())))}）")
     if overrides:

@@ -143,6 +143,10 @@ class Decision:
     # ---- v1.5-dev.5（2026-12-17）
     prev_cycle_source: Optional[str] = None  # n−1 の出どころ：same_phase|practice_carryover（n−1 がなければ None）
     prev_supported: Optional[int] = None     # n−1 で支援を提示したか 0/1（分析用。判定には使わない。n−1 がなければ None）
+    # ---- v1.5-dev.6（2026-12-22）：HS(n) の根拠
+    hs_reason: str = ""                      # 当てはまった HS の規則（v2：rule2_h3_without_h1 など）
+    hs_rule_no: Optional[int] = None         # その番号（1 保留・2 C・3 A・4 P）
+    hs_features: Optional[dict] = None       # 質問 n の h1〜h4（特徴が読めなければ None）
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

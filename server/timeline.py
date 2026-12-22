@@ -10,6 +10,7 @@ from typing import Any, Optional
 
 from engine.core import Engine, replay
 from engine.events import Event
+from engine.hs import HS_RULE_V2
 
 TEXT_MAX = 4000      # 1 項目に載せる文字列の上限（AI 回答・コードなど）
 
@@ -69,10 +70,13 @@ def ru_rules(features: dict[str, Any], cfg: dict[str, Any]) -> list[dict[str, An
     ]
 
 
-HS_RULES = [
+HS_RULES = [   # v1（v1.5-dev.5 まで）
     {"reason": "h3_or_h4", "result": "Constructive", "text": "h3==1 OR h4==1"},
     {"reason": "h2", "result": "Active", "text": "それ以外で h2==1"},
     {"reason": "none_of_h2_h3_h4", "result": "Passive", "text": "それ以外"},
+]
+HS_RULES_V2 = [   # v1.5-dev.6（engine/hs.py の HS_RULE_V2。規則1の保留は表に出さない）
+    {"reason": reason, "result": label, "text": text} for _, reason, label, text in HS_RULE_V2 if label
 ]
 
 RU_REASON_TEXT = {
@@ -100,7 +104,7 @@ def cycle_view(c: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
         "cycle_id": c["cycle_id"], "task_id": c["task_id"], "phase": c["phase"], "start_t": c["start_t"],
         "end_t": c["end_t"], "close_reason": c["close_reason"], "state": c["state"],
         "hs": c["hs"], "hs_reason": c["hs_reason"], "hs_conflict": c["hs_conflict"], "hs_features": c["hs_features"],
-        "hs_rules": HS_RULES,
+        "hs_rules": HS_RULES_V2 if cfg.get("hs_rule") == "v2" else HS_RULES,
         "ru": c["ru"], "ru_reason": c["ru_reason"], "ru_reason_text": RU_REASON_TEXT.get(c["ru_reason"], c["ru_reason"]),
         "ru_basis": c["ru_basis"], "ru_rules": ru_rules(f, cfg),
         "features": f, "unknown_reasons": c["unknown_reasons"], "review": c["review"],

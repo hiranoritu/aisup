@@ -185,6 +185,8 @@ participants の `note` は `account`。
 | | prev_cycle_source | str? | v1.5-dev.5：n−1 の出どころ。`same_phase`（同じフェーズ）／`practice_carryover`（練習から引き継いだ）。n−1 がなければ null（dev.4 までの記録にはない） | RQ1, RQ3 |
 | | prev_supported | int? | v1.5-dev.5：n−1 で支援を提示したか（0/1。SUPPORT_SHOWN。実施不能だけなら 0）。判定には使わず、支援の直後の判定を区別するため。n−1 がなければ null | RQ3 |
 | | hs_now / ru_prev | str? | HS(n) と RU(n−1)：P／A／C／Unknown | RQ1, RQ3 |
+| | hs_reason / hs_rule_no | str / int? | v1.5-dev.6：HS(n) で当てはまった規則とその番号（v2：1 保留 `features_unavailable:…`・2 `rule2_h3_without_h1`（C）・3 `rule3_h2_or_h3_or_h4`（A）・4 `rule4_none`（P））。dev.5 までの記録にはない | RQ1, 質 |
+| | hs_features | object? | v1.5-dev.6：質問 n の h1〜h4（特徴が読めなければ null） | RQ1, 質 |
 | | decision_cell | str? | 判定状態（例 `P-A`）。どちらかが Unknown なら `Pending`。判定機会のない followup・first_in_phase では null | RQ1, RQ3 |
 | | prev_cycle_cell | str? | n−1 のサイクル状態（分析用。判定には使いません） | RQ1 |
 | | outcome | str | support ／ no_intervention ／ not_eligible（判定機会なし）／ infeasible（条件付き支援の条件を満たさない）。生成の失敗など後から分かる実施不能は SUPPORT_INFEASIBLE で記録し、分析用の表の `final_outcome` に反映します | RQ3 |

@@ -240,7 +240,9 @@ def test_after_supported_cycle_is_judged_with_prev_supported():
 def test_config_keys_and_old_versions():
     pol = NEW["policy"]
     assert (pol["max_supports_per_task"], pol["exclude_prev_intervened"]) == (1, False)
-    assert NEW["rule_version"] == "v1.5-dev.5"
+    assert NEW["rule_version"] >= "v1.5-dev.5"                          # dev.6 以降も同じ設定を引き継ぐ
+    dev5 = config_for_rule_version("v1.5-dev.5")
+    assert dev5["policy"]["max_supports_per_task"] == 1 and dev5["policy"]["exclude_prev_intervened"] is False
     assert "exclude_prev_intervened" not in DEV4["policy"] and "prev_cycle_carryover" not in DEV4["policy"]
     assert DEV4["policy"]["max_supports_per_task"] is None and DEV4["rule_version"] == "v1.5-dev.4"
 

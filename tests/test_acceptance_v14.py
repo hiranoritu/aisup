@@ -302,7 +302,7 @@ def test_v13_rule_version_reproduces_previous_config():
     # サイクル状態の規則は v1.4 と同じ（違うのは介入判定の設定、off_task の根拠の要否、v1.5-dev.3 の写し入力の検出）
     strip = lambda c: {k: v for k, v in c.items()
                        if k not in ("rule_version", "policy", "ru_finalize_timeout_ms", "off_task_span_required",
-                                    "transcribe", "C_rule", "c_min_ai_tokens")}
+                                    "transcribe", "C_rule", "c_min_ai_tokens", "hs_rule")}
     assert strip(v15) == strip(V14)
     # v1.5-dev.1（off_task を変える前）の設定も再現できる
     v151 = config_for_rule_version("v1.5-dev.1")

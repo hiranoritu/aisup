@@ -70,15 +70,38 @@ def parse_prompt_features(raw: Any, off_task_span_required: bool = False) -> tup
 class HSResult:
     label: Optional[str]          # "Passive"|"Active"|"Constructive"|None(=Unknown)
     reason: str
-    conflict: bool = False        # h1=1 かつ (h3=1 or h4=1)
+    conflict: bool = False        # 旧規則（v1）だけ：h1=1 かつ (h3=1 or h4=1)。v2 では使わない（常に False）
+    rule_no: Optional[int] = None  # 当てはまった規則の番号（v2：1〜4。v1：1〜4 を同じ並びで振る）
 
 
-def classify_hs(f: Optional[PromptFeatures], parse_error: str = "") -> HSResult:
+# v1.5-dev.6（2026-12-22）：HS の規則 v2。論文の操作的定義（ICAP）に合わせる。上から順に当てはめる
+#   1 特徴が読めない・1 とした特徴の根拠の箇所がない → 保留（Unknown）
+#   2 h3=1 かつ h1=0                              → Constructive（仮説を示し、解決を AI に委ねていない）
+#   3 h2=1・h3=1・h4=1 のいずれか                  → Active（h4 だけ・h3 と h1 が同時は A）
+#   4 それ以外                                    → Passive
+HS_RULE_V2 = (
+    (1, "features_unavailable", None, "特徴が読めない、または 1 とした特徴の根拠の箇所がない"),
+    (2, "rule2_h3_without_h1", "Constructive", "h3==1 AND h1==0"),
+    (3, "rule3_h2_or_h3_or_h4", "Active", "h2==1 OR h3==1 OR h4==1"),
+    (4, "rule4_none", "Passive", "それ以外"),
+)
+
+
+def classify_hs(f: Optional[PromptFeatures], parse_error: str = "", rule: str = "v1") -> HSResult:
+    """rule：設定 hs_rule。"v2"（v1.5-dev.6）／"v1"（dev.5 まで。キーがない設定もこれ）。"""
     if f is None:
-        return HSResult(None, f"features_unavailable:{parse_error or 'missing'}")
+        return HSResult(None, f"features_unavailable:{parse_error or 'missing'}", rule_no=1)
+    if rule == "v2":
+        if f.h3 == 1 and f.h1 == 0:
+            return HSResult("Constructive", "rule2_h3_without_h1", rule_no=2)
+        if f.h2 == 1 or f.h3 == 1 or f.h4 == 1:
+            return HSResult("Active", "rule3_h2_or_h3_or_h4", rule_no=3)
+        return HSResult("Passive", "rule4_none", rule_no=4)
+    if rule != "v1":
+        raise ValueError(f"unknown hs_rule: {rule}")
     conflict = f.h1 == 1 and (f.h3 == 1 or f.h4 == 1)
     if f.h3 == 1 or f.h4 == 1:
-        return HSResult("Constructive", "h3_or_h4", conflict)
+        return HSResult("Constructive", "h3_or_h4", conflict, 2)
     if f.h2 == 1:
-        return HSResult("Active", "h2", conflict)
-    return HSResult("Passive", "none_of_h2_h3_h4", conflict)
+        return HSResult("Active", "h2", conflict, 3)
+    return HSResult("Passive", "none_of_h2_h3_h4", conflict, 4)

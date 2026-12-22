@@ -87,9 +87,10 @@ def test_rename_only_flagged():
 
 # ---------- HS ----------
 def test_hs_rules():
+    """HS の規則 v1（v1.5-dev.5 まで。再生用に残す）。v2 は tests/test_hs_rule_v2.py。"""
     def hs(**kw):
         f, err = parse_prompt_features(F(**kw))
-        return classify_hs(f, err)
+        return classify_hs(f, err, "v1")
     assert hs().label == "Passive"
     assert hs(h2=1).label == "Active"
     assert hs(h2=1, h3=1).label == "Constructive"

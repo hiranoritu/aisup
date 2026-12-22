@@ -52,6 +52,7 @@ class Engine:
         self._cooldown_pending = False   # 旧規則（window2_cooldown）だけが使う
         self._shown_by_task: dict[str, int] = {}   # v1.5：課題ごとの支援の提示回数（max_supports_per_task）
         self.decision_rule = self.cfg["policy"].get("decision_rule", "window2_cooldown")
+        self.hs_rule = self.cfg.get("hs_rule", "v1")     # v1.5-dev.6：HS の規則 v2（キーがない設定は v1）
         if self.decision_rule not in ("hs_now_ru_prev", "window2_cooldown"):
             raise ValueError(f"unknown decision_rule: {self.decision_rule}")
         self._last_intervened_idx = -1   # self.cycles 内の添字（§13-2 案B 用）
@@ -425,7 +426,7 @@ class Engine:
         oc = self.open
         assert oc is not None
         first = oc.prompts[0]
-        hs = classify_hs(first.features, first.parse_error)
+        hs = classify_hs(first.features, first.parse_error, self.hs_rule)
         tr = self._transcribe(oc)
         ru = compute_ru(oc, self.doc, self.cfg, self.analyzer)
         if tr is not None:
@@ -521,7 +522,7 @@ class Engine:
             scoped = [c for c in self.cycles if c.phase == src_phase]
             prev = scoped[-1] if scoped else None
             prev_source = None if prev is None else "practice_carryover"
-        hs = classify_hs(rec.features, rec.parse_error)
+        hs = classify_hs(rec.features, rec.parse_error, self.hs_rule)
         base = dict(
             opportunity_id=f"o{self._opp_seq}", prompt_event_id=draft.event_id, cycle_id=oc.cycle_id, t=t,
             group=group, phase_name=self.phase or "", cooldown=False, window_cycle_ids=[], window_states=[],
@@ -532,6 +533,8 @@ class Engine:
             prev_cycle_cell=None if prev is None else prev.state,
             prev_cycle_source=prev_source,
             prev_supported=None if prev is None else int(prev.intervened),
+            hs_reason=hs.reason, hs_rule_no=hs.rule_no,
+            hs_features=None if rec.features is None else {k: getattr(rec.features, k) for k in ("h1", "h2", "h3", "h4")},
         )
         cap = pol.get("max_supports_per_task")
         # v1.5-dev.5：n−1 で支援を出しても除外しない（キーがない設定＝dev.4 までは除外する）
