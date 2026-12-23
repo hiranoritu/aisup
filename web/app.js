@@ -296,6 +296,9 @@ async function copyBlock(responseId, seg) {
   }
   const ok = await writeClipboard(seg.code);
   if (!ok) { toast("コピーできませんでした。コードを選択してコピーしてください。"); return; }
+  // 2026-12-23：ボタンのコピーは copy イベントを通らないので、このページでコピーした文字列として覚える
+  // （覚えないと、エディタに貼るときに外部からの貼り付けとして遮断されていた）
+  rememberClip(seg.code);
   enqueueTask("COPY_FROM_AI", { response_id: responseId, block_id: seg.block_id, text: seg.code, method: "button" });
   toast("コピーしました");
 }

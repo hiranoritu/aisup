@@ -118,3 +118,21 @@ def test_server_submit_with_index_is_not_passed_and_shows_message(tmp_path):
     r = s.task_submit(SUMAVG.reference_solution)
     assert r["passed"] is True and r["state"]["task_passed"]
     assert events_of(app, s, "TASK_SUBMIT")[-1].payload["requirement"]["ok"] is True
+
+
+# ---------------------------------------------------------------- 2026-12-23：コピーボタン・確認の質問の特徴
+def test_copy_button_remembers_clip_so_paste_into_editor_is_allowed():
+    """ボタンのコピー（navigator.clipboard）は copy イベントを通らないので、覚えないと貼り付けが遮断されていた。"""
+    with open(os.path.join(ROOT, "web", "app.js"), encoding="utf-8") as f:
+        js = f.read()
+    body = js[js.index("async function copyBlock"):js.index("async function writeClipboard")]
+    assert body.index("rememberClip(seg.code)") < body.index('method: "button" });\n  toast("コピーしました")')
+
+
+def test_features_prompt_v7_excludes_fix_requests_from_asks_about_answer():
+    from server.prompts import load_prompt
+    p = load_prompt(os.path.join(ROOT, "prompts", "prompt_features.md"))
+    assert p.version.startswith("features-v7:")
+    assert "「sum=6 max=0 これは何が違うのですか」→ asks_about_answer=0" in p.system
+    assert "エラーメッセージだけを貼った質問 → asks_about_answer=0" in p.system
+    assert "「&x ってxの住所を渡してるってこと？」→ asks_about_answer=1" in p.system
