@@ -7,7 +7,7 @@ API キー・管理トークン・サーバの IP と URL・学籍番号・氏�
 |---|---|
 | 判定規則の版（rule_version） | `v3.2-same-cycle` 〔engine/config.py〕 |
 | config_hash | `510fa43a3a8770cf` 〔engine/config.py の config_hash()〕 |
-| コミット | `86b22b9`（実験に使うコード。feature/azure と同じ） |
+| コミット | `4338cc5`（このコードで実験する。feature/azure への取り込みは未） |
 | 記録の版 | `rec-2` 〔server/version.py の RECORD_VERSION〕 |
 | 作成日 | 2026-12-24 |
 
@@ -27,26 +27,26 @@ API キー・管理トークン・サーバの IP と URL・学籍番号・氏�
 
 ### サンドボックス（C の実行）〔server/sandbox.py・sandbox/Dockerfile・sandbox/runner.py〕
 - 実行環境：Docker のコンテナ（基本イメージ `debian:bookworm-slim`、`gcc`・`libc6-dev` を apt で入れる）。実行のたびに起動して捨てる（`--rm`）。
-- コンパイラ：gcc。**版は固定していない**（Debian bookworm の gcc パッケージ）。正確な版は**不明**（サーバで確かめるコマンドはチャットで示す）。
+- コンパイラ：gcc（Debian bookworm の gcc パッケージ。Dockerfile では版を指定していない）。2026-12-24 に手元で同じ Dockerfile から作ったイメージでは `gcc (Debian 12.2.0-14+deb12u1) 12.2.0`。**サーバのイメージの版は不明**（サーバで確かめる）。実験中に変わらないよう、サーバの更新（deploy/setup_server.sh）はイメージがあれば作り直さない（作り直すときは `REBUILD_SANDBOX=1`）。イメージの ID と gcc の版は、サーバの起動の記録（server_runs）と各参加者の SESSION_START（`sandbox_toolchain`）に残る〔deploy/setup_server.sh・server/sandbox.py の toolchain・server/app.py〕。
 - コンパイルのオプション：`-std=c11 -O0 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer`（リンクに `-lm`）。コンパイルの上限 20 秒。
 - コンテナの制限：`--network none`、`--read-only`、`/tmp` は tmpfs 32MB、`--memory 256m`（スワップも 256m）、`--cpus 1`、`--pids-limit 64`、`--cap-drop ALL`、`--security-opt no-new-privileges`、実行ユーザ nobody。
 - 実行ごとの制限：壁時計 3 秒、CPU 時間 2 秒（setrlimit）、出力 65,536 バイト（RLIMIT_FSIZE。標準エラーも同じ上限）、プロセス数 16（RLIMIT_NPROC）、コアダンプなし。ASan のリーク検出は無効（`detect_leaks=0`）、UBSan は最初のエラーで停止。
 - 同時に動かすコンテナ 2 個（`max_concurrent`）、待ち行列の上限 60 秒、docker の起動を含む全体の上限 60 秒。
 
 ### 自動テスト
-- `python -m pytest -q`：**591 件、すべて通過**（2026-12-24、コミット `86b22b9`）。LLM の呼び出しはすべて台本（モック）。
+- `python -m pytest -q`：**608 件、すべて通過**（2026-12-24、コミット `4338cc5`）。LLM の呼び出しはすべて台本（モック）。
 
 ## 2. LLM の設定（4.3節・付録D）〔server_config.json・server/settings.py〕
 
 | 用途 | 設定の名前 | モデルの識別子 | 主な設定 | 時間の上限 | プロンプト（版） |
 |---|---|---|---|---|---|
 | 学習者用 AI | chat | `gpt-6.2-sol` | reasoning_effort=low | 60 秒 | prompts/learner_system.md（`learner-v2:9e12a914d609`） |
-| 質問の特徴の読み取り | features | `gpt-6-luna` | reasoning_effort=none、応答形式 JSON（`response_format: json_object`） | 8 秒 | prompts/prompt_features.md（`features-v7:57c28e6315ec`） |
+| 質問の特徴の読み取り | features | `gpt-6-luna` | reasoning_effort=none、応答形式 JSON（`response_format: json_object`） | 8 秒 | prompts/prompt_features.md（`features-v7:c82e9c5970a5`） |
 | 自己説明の採点 | grade | `gpt-6.1-terra` | reasoning_effort=low、応答形式 JSON | 12 秒 | prompts/grade_rubric.md（版の行なし。内容のハッシュ `0bfdfa3a47de`） |
 | （参考）質問の特徴の比較用 | features_shadow | `gpt-6.1-terra` | reasoning_effort=none | 8 秒 | 判定には使わない（PROMPT_FEATURES_SHADOW に記録） |
 | （参考）支援問題の生成 | support | `gpt-6.1-terra` | reasoning_effort=low | 12 秒 | 今の設定（`support_generation: rule`）では使わない。支援問題は問題バンクとルールで組み立てる |
 
-- 温度などの他の設定：送るのはモデル名・メッセージ・上の params と、特徴の読み取り・採点では `response_format` だけ。**temperature は送っていない**〔server/llm.py・server/features.py・server/support.py〕。なお prompts/prompt_features.md の「運用」の節に「temperature=0」と書いてあるが、実装とは合っていない（プロンプトの注記の誤り）。
+- 温度などの他の設定：送るのはモデル名・メッセージ・上の params と、特徴の読み取り・採点では `response_format` だけ。**temperature は送っていない**〔server/llm.py・server/features.py・server/support.py〕。prompts/prompt_features.md の「運用」の節（LLM には送らない節）の注記も、2026-12-24 に「temperature は送らない」に直した（送るメッセージは変わらない。ファイルのハッシュが変わるのでプロンプトの版の文字列は変わる）。
 - 学習者用 AI に渡す文脈：システムプロンプト（課題名・課題文・断片の行数の目安 5 行を差し込む）＋その課題の会話の履歴（課題ごとに区切る `history_scope: task`、直近 20 件まで）＋今回の質問〔server/session.py の `_send_to_ai`〕。**学習者のコード（エディタの内容）は自動では渡さない**（学習者が質問文に貼った場合だけ含まれる）。
 - 質問の特徴の読み取りに渡す文脈：課題名、直前の AI の回答（先頭 400 字）、質問の原文〔prompts/prompt_features.md の user テンプレート〕。
 - 利用の上限（参加者ごと。費用は全用途の合計の見積もり）：通知＝質問 80 回または $2.0、停止（学習者用 AI に質問できなくする）＝質問 240 回または $6.0。停止のときの表示：「AI への質問の利用上限に達したため、この後は AI に質問できません。課題はこのまま自分で進めてください（実験はこのまま続けられます）。」〔server/settings.py の llm_limits〕
@@ -177,7 +177,7 @@ API キー・管理トークン・サーバの IP と URL・学籍番号・氏�
 
 ## 運用
 
-- temperature=0。モデル名・プロンプト版・生出力を PROMPT_FEATURES に保存する。
+- temperature は送らない（モデルの既定値のまま）。推論の深さなどはサーバ設定 `llm.features.params` で決める（2026-12-24：実装に合わせて注記を直した。この「運用」の節は LLM に送らない）。モデル名・プロンプト版・生出力を PROMPT_FEATURES に保存する。
 - タイムアウト（例 8 秒）・JSON 不正は `ok: false` として保存する。エンジン側で HS=Unknown、確認質問扱い（review 付き）になる。
 ````
 
@@ -221,7 +221,7 @@ feedback には、満たしていない観点について学習者が次に考�
 {
   "deref_assign": {
     "title": "参照外し・アドレス演算子を含む代入",
-    "status": "draft",
+    "status": "reviewed",
     "hint": "* が付いた変数は「その変数が指している先」を表します。どの変数の値が読まれ、どの変数に書き込まれるかを考えてみてください。",
     "criteria": [
       {
@@ -248,7 +248,7 @@ feedback には、満たしていない観点について学習者が次に考�
 {
   "ptr_param_def": {
     "title": "ポインタや配列を引数に取る関数の定義",
-    "status": "draft",
+    "status": "reviewed",
     "hint": "この関数が受け取るのは値ですか、アドレスですか。受け取ったものを使って、関数の外の何を変えられるかを考えてみてください。",
     "criteria": [
       {
@@ -648,7 +648,7 @@ post_reverse・post_sign の問題文を「実行・確かめ・確認・テス�
 
 ## 5. テスト（5.3節・表C-3）〔instruments/posttest.json・instruments/pretest.json〕
 
-- 事後テスト：版（form）`B`、内容のハッシュ `0a920f5f7bcf`（記録の instrument_version と同じ計算）。7 問（選択式 6・記述 1）。制限時間 600 秒。
+- 事後テスト：版（form）`B2`、内容のハッシュ `2bea7f857a9d`（記録の instrument_version と同じ計算）。7 問（選択式 6・記述 1）。制限時間 600 秒。
 - 採点：選択式は正答と一致で 1 点（自動）。post7（コードを書く問題）は自動採点しない（人が採点）。事後テストの選択肢は並べ替えず、「分からない」の選択肢はない〔server/analysis.py の test_rows・posttest_score〕。
 
 #### post1（choice、必須：いいえ、topic=pointer_trace）
@@ -657,17 +657,18 @@ post_reverse・post_sign の問題文を「実行・確かめ・確認・テス�
 #include <stdio.h>
 
 int main(void) {
-    int a = 4, b = 9;
-    int *p = &b;
-    *p = 2;
-    p = &a;
-    *p = *p + 3;
+    int a = 1, b = 9;
+    int *p = &a;
+    int *q = p;
+    *q = 4;
+    q = &b;
+    *q = *p + 1;
     printf("%d %d\n", a, b);
     return 0;
 }
 ````
-選択肢：(0) `7 2` ／ (1) `4 2` ／ (2) `7 9` ／ (3) `7 5` ／ (4) `わからない`
-正答：(0) `7 2`
+選択肢：(0) `1 5` ／ (1) `4 5` ／ (2) `4 9` ／ (3) `5 4` ／ (4) `わからない`
+正答：(1) `4 5`
 
 #### post2（choice、必須：いいえ、topic=pointer_trace）
 次のプログラムを実行すると何が表示されますか。
@@ -691,39 +692,39 @@ int main(void) {
 ````c
 #include <stdio.h>
 
-void f(int x) {
-    x = x + 10;
+void f(int x, int *p) {
+    x = x + 5;
+    *p = *p + x;
 }
 
 int main(void) {
-    int a = 2;
-    f(a);
-    printf("%d\n", a);
+    int a = 2, b = 3;
+    f(a, &b);
+    printf("%d %d\n", a, b);
     return 0;
 }
 ````
-選択肢：(0) `12` ／ (1) `2` ／ (2) `10` ／ (3) `コンパイルエラー` ／ (4) `わからない`
-正答：(1) `2`
+選択肢：(0) `7 10` ／ (1) `2 3` ／ (2) `2 10` ／ (3) `2 5` ／ (4) `わからない`
+正答：(2) `2 10`
 
 #### post4（choice、必須：いいえ、topic=pass_by）
 次のプログラムを実行すると何が表示されますか。
 ````c
 #include <stdio.h>
 
-void h(int *x, int y) {
-    *x = *x * 2;
-    y = y * 2;
+void g(int *p) {
+    *p = *p * 2;
 }
 
 int main(void) {
-    int a = 3, b = 3;
-    h(&a, b);
-    printf("%d %d\n", a, b);
+    int a[3] = {1, 2, 3};
+    g(&a[1]);
+    printf("%d %d %d\n", a[0], a[1], a[2]);
     return 0;
 }
 ````
-選択肢：(0) `3 3` ／ (1) `3 6` ／ (2) `6 3` ／ (3) `6 6` ／ (4) `わからない`
-正答：(2) `6 3`
+選択肢：(0) `1 2 3` ／ (1) `2 4 6` ／ (2) `2 2 3` ／ (3) `1 4 3` ／ (4) `わからない`
+正答：(3) `1 4 3`
 
 #### post5（choice、必須：いいえ、topic=array_pointer）
 次のプログラムを実行すると何が表示されますか。
@@ -779,16 +780,17 @@ void double_square(int x, int *d, int *sq) {
 | Q1 | pointer_check | `5 6` |
 | Q2 | pointer_check | `1 9` |
 
-### 事前テストと事後テストで似ている問題
-コードを並べて比べた（判断はコードの構造の比較による）。
-| 事前 | 事後 | 共通点 | 違い |
+### 事前テスト・演習問題・事後テストで似ている問題（B2 版）
+2026-12-24 に post1・post3・post4 を差し替えた（B2 版。問われる内容は、ポインタの追跡・値渡しとポインタ渡しのまま）。正答はサンドボックス（手元で作ったイメージ、gcc 12.2.0）で実行して確かめた：post1「4 5」、post3「2 10」、post4「1 4 3」。選択式は全問の最後の選択肢が「わからない」。コードの構造で比べた結果：
+| 事後テスト | 似ているもの | 共通点 | 違い |
 |---|---|---|---|
-| P4（`void twice(int n)` で n を 2 倍して表示、main の a を表示） | post3（`void f(int x)` で x に 10 を足す、main の a を表示） | **値渡しの関数で引数を書き換えても呼び出し元は変わらない、という同じ構造**（void 関数・引数の書き換え・呼び出し後に元の変数を表示） | P4 は関数の中でも表示する。数値が違う |
-| P5（`int inc(int x)` で x+1 を返す、a と b を表示） | post4（`void h(int *x, int y)` で *x と y を 2 倍、a と b を表示） | 値渡しの引数を書き換えても呼び出し元は変わらない点、2 つの変数を並べて表示する点 | post4 はポインタ引数（呼び出し元が変わる）との対比を含み、戻り値を使わない。重なりは P4–post3 より小さい |
-| Q2（`p = &a; p = &b; *p = 9;`） | post1（`p = &b; *p = 2; p = &a; *p = *p + 3;`） | ポインタの指す先を付け替えてから *p に代入する構造 | post1 は付け替えの前にも代入し、計算を含む |
-| Q1（`int y = *p + 1;`） | post2（`int *q = p; *q = 1;`） | 間接参照で値を読む・書く | post2 はポインタの複製を含む |
+| post1（`q = p` の別名で a に書く → `q = &b` に付け替えて `*q = *p + 1`） | Q2（`p = &b` に付け替えて `*p = 9`） | 指す先の付け替えの後に間接参照で書き込む | post1 は 2 つのポインタと別名を含み、読みと書きを組み合わせる |
+| post1 | post2（`int *q = p; *q = 1;`） | **同じ事後テストの中で、別名（q = p）を通した書き込みが重なる** | post1 はその後に付け替えがある |
+| post3（`f(int x, int *p)`：値の引数とポインタの引数を同じ関数で使う） | P4・P5（値の引数だけ）、main_swap（swap_value と swap_ptr の対比） | 値渡しでは呼び出し元が変わらない点 | 事前テストは値の引数だけで、ポインタの引数を含まない。前の P4–post3 のような構造の一致はない。演習の main_swap とは考え方（値とアドレスの対比）が近い |
+| post4（`g(&a[1])`：配列の要素のアドレスを渡して書き換え） | main_scale（関数で配列の要素を書き換える）、post6（`p++` の後に `*p = 0` で 1 要素だけ変わる） | 関数・ポインタで配列の 1 要素が変わる | post4 は要素のアドレスを直接渡す。演習の main_scale は全要素を添字で書き換える |
+| post2・post5・post6（変えていない） | Q1（間接参照で読む）、main_sumavg（`p + i`・`p++` でたどる） | 間接参照・ポインタの加算 | 前回の報告から変わらない |
 
-**以前報告された P4 と post3、P5 と post4 の重なりは、今も残っている**（事前テスト pre-3・事後テスト B のまま。P4–post3 は構造がほぼ同じ）。
+**前回の P4–post3・P5–post4 の重なりは、差し替えでなくなった**（事前テストに、値とポインタの両方の引数を持つ関数や、配列の要素のアドレスを渡す問題はない）。新たに、事後テストの post1 と post2 が別名による書き込みで重なる。
 
 ## 6. 質問紙（5.5節・評価3）〔instruments/questionnaire.json〕
 
@@ -799,8 +801,8 @@ void double_square(int x, int *d, int *sq) {
 |---|---|---|---|---|
 | q_mental | 課題に取り組んでいるとき、頭をどのくらい使いましたか。 | scale | 1〜7（ほとんど使わなかった 〜 非常に使った） | はい |
 | q_frustration | どのくらいいらいらしたり、ストレスを感じたりしましたか。 | scale | 1〜7（まったく 〜 非常に） | はい |
-| q_support_burden | AIの回答の後に出た「考えてみよう」の問題は、どのくらい負担でしたか（出なかった場合は 1）。 | scale | 1〜7（負担ではなかった 〜 非常に負担だった） | はい |
-| q_support_need | その問題は、学ぶうえで必要だったと思いますか（出なかった場合は 4）。 | scale | 1〜7（不要だった 〜 必要だった） | はい |
+| q_support_burden | AIの回答の後に出た「考えてみよう」の問題は、どのくらい負担でしたか。 | scale | 1〜7（負担ではなかった 〜 非常に負担だった） | はい |
+| q_support_need | その問題は、学ぶうえで必要だったと思いますか。 | scale | 1〜7（不要だった 〜 必要だった） | はい |
 | q_attention | この質問では「3」を選んでください。（注意確認の設問。期待する回答 3） | scale | 1〜5（目盛りの言葉なし） | はい |
 | q_external_ai | このシステム以外のAI（ChatGPT など）を使いましたか。使っても不利益はありません。 | choice | 使わなかった ／ 少し使った ／ よく使った | はい |
 | q_external_other | このシステム以外に使ったものがあれば選んでください（複数可）。 | multi | 検索エンジン ／ 教科書・資料 ／ 友人に聞いた ／ その他 | いいえ |
@@ -810,7 +812,8 @@ void double_square(int x, int *d, int *sq) {
 | q_comment | 感想や、使いにくかった点があれば書いてください。 | text | 自由記述 | いいえ |
 
 - 支援の負担感を尋ねる設問：あり（q_support_burden）
-- 支援が一度も出なかった参加者への表示：質問紙の設問に表示の条件はなく、**全員に同じ設問がそのまま表示される**（設問の項目に条件の設定がなく、画面・サーバにも出し分けの処理がない）〔instruments/questionnaire.json・web/phases.js・server/session.py〕。
+- 支援が一度も出なかった参加者への表示：質問紙の設問に表示の条件はなく、**全員に同じ設問がそのまま表示される**（設問の項目に条件の設定がなく、画面・サーバにも出し分けの処理がない）〔instruments/questionnaire.json・web/phases.js・server/session.py〕。2026-12-24 から、q_support_burden・q_support_need には目盛りのほかに「表示されなかった」を選べる（値 `not_shown`。数値とは別の値で記録する）。「出なかった場合は 1（4）」の指示は消した。
+- 書き出し（分析用の表 participants）：元の回答（`q_support_burden`・`q_support_need`。`not_shown` もそのまま）、実際の支援の提示回数（`supports_shown`）、提示 0 回の人を最低値 1 とした負担感（`q_support_burden_imputed`。提示があった人は数値の回答、「表示されなかった」なら空）、回答と実際の提示の有無の食い違いの印（`q_support_burden_mismatch`・`q_support_need_mismatch`：1＝食い違う）〔server/analysis.py〕。
 - 参考：支援ごとの必要性の評価（1 問・4 段階・必須）は、質問紙とは別に、支援を最後まで解いたとき（completed）だけ支援の画面で尋ねる〔server/settings.py の support.necessity_rating〕。
 
   - 設問：「この問題は、いまのあなたにとって必要だったと思いますか。」 選択肢：全く必要なかった ／ あまり必要なかった ／ やや必要だった ／ とても必要だった
@@ -821,7 +824,7 @@ void double_square(int x, int *d, int *sq) {
 ````json
 {
   "id": "swap-dec-1",
-  "status": "draft",
+  "status": "reviewed",
   "question": "swap_ptr を完成させて、main の x と y を入れ替えるには、どんな手順で考えればよいですか。正しい手順の並びを選んでください。",
   "steps": [
     "swap_ptr の引数を、int へのポインタ（int *a, int *b）にする",
@@ -864,7 +867,7 @@ void double_square(int x, int *d, int *sq) {
 ````json
 {
   "id": "swap-app-1",
-  "status": "draft",
+  "status": "reviewed",
   "question": "関数 rotate を完成させてください。3 つの変数の値を a→b→c→a の向きに 1 つずつ移します（a の値が b に、b の値が c に、c の値が a に入ります）。main はそのままでかまいません。",
   "starter_code": "#include <stdio.h>\n\nvoid rotate(int *a, int *b, int *c) {\n    /* ここに書く */\n}\n\nint main(void) {\n    int x, y, z;\n    if (scanf(\"%d %d %d\", &x, &y, &z) != 3) return 1;\n    rotate(&x, &y, &z);\n    printf(\"x=%d y=%d z=%d\\n\", x, y, z);\n    return 0;\n}\n",
   "reference_solution": "#include <stdio.h>\n\nvoid rotate(int *a, int *b, int *c) {\n    int tmp = *c;\n    *c = *b;\n    *b = *a;\n    *a = tmp;\n}\n\nint main(void) {\n    int x, y, z;\n    if (scanf(\"%d %d %d\", &x, &y, &z) != 3) return 1;\n    rotate(&x, &y, &z);\n    printf(\"x=%d y=%d z=%d\\n\", x, y, z);\n    return 0;\n}\n",
@@ -890,11 +893,11 @@ void double_square(int x, int *d, int *sq) {
 ### 問題数（種類 × 演習問題、確認済み reviewed／下書き draft）
 | 演習問題 | 問題の分解 | 自力応用 | 動作予測の予備問題 | 自己説明の予備問題 | 動作予測の入力・枠 |
 |---|---|---|---|---|---|
-| main_swap | reviewed 0／draft 2 | reviewed 0／draft 1 | reviewed 0／draft 4 | reviewed 0／draft 3 | draft・draft |
-| main_minmax | reviewed 0／draft 2 | reviewed 0／draft 1 | reviewed 0／draft 4 | reviewed 0／draft 3 | draft・draft |
-| main_sumavg | reviewed 0／draft 2 | reviewed 0／draft 1 | reviewed 0／draft 4 | reviewed 0／draft 3 | draft・draft |
-| main_scale | reviewed 0／draft 2 | reviewed 0／draft 1 | reviewed 0／draft 4 | reviewed 0／draft 3 | draft・draft |
-- 誤解の一覧（supports/misconceptions.json）6 件、自己説明の観点（supports/rubrics.json）4 概念：すべて draft。**reviewed は 0 件**。
+| main_swap | reviewed 2／draft 0 | reviewed 1／draft 0 | reviewed 4／draft 0 | reviewed 3／draft 0 | reviewed・reviewed |
+| main_minmax | reviewed 2／draft 0 | reviewed 1／draft 0 | reviewed 4／draft 0 | reviewed 3／draft 0 | reviewed・reviewed |
+| main_sumavg | reviewed 2／draft 0 | reviewed 1／draft 0 | reviewed 4／draft 0 | reviewed 3／draft 0 | reviewed・reviewed |
+| main_scale | reviewed 2／draft 0 | reviewed 1／draft 0 | reviewed 4／draft 0 | reviewed 3／draft 0 | reviewed・reviewed |
+- 2026-12-24 に研究者の指示で、全問と、誤解の一覧（6 件）・自己説明の観点（4 概念）をすべて reviewed にした（`python -m server.support_review mark reviewed`）。全問の一覧は docs/支援問題一覧.md。
 - 動作予測・検証、Trace-and-Predict、自己説明は、学習者のコード → AI の回答のコード → 予備問題の順に組み立てる（予備問題を使ったときは fallback と記録）〔server/support_build.py〕。
 
 ## 8. 実験の設定
@@ -951,6 +954,7 @@ void double_square(int x, int *d, int *sq) {
 ### 学籍番号の扱い
 - 保存場所：サーバのデータベース（data/events.sqlite3）の `accounts` 表（ログイン ID＝学籍番号とパスワードのハッシュ）と `account_participants` 表（ログイン ID と仮の参加者 ID の対応）だけ〔server/store.py・server/app.py の register_account〕。記録（events）は仮の参加者 ID（P001 など）で残す。
 - 分析用の書き出しに含まれないことの確認：テスト用のアプリで、ログイン ID「ZZLOGIN98765」のアカウントを作って開始し、「ログと判定結果をダウンロード（zip）」（19 ファイル）と「分析用の表をダウンロード（zip）」（11 ファイル）の中身を検索した結果、**どのファイルにも含まれていなかった**（2026-12-24 に確認）。学籍番号を出すのは管理画面の「アカウントの一覧（CSV）」だけ。
+- 支援問題のバンクの状態（support_bank_status）：全問 reviewed になったので、本検証で "main"（reviewed だけを使う）にしても使える問題の数は変わらない。
 - 削除する手順：**ある**。管理画面の「テスト用の参加者の削除」（`delete_participant`）で、その参加者の記録・参加者表の行・参加トークン・アカウント（学籍番号）を消し、消したことを `deleted_participants` 表に残す（消す前にバックアップを作る）〔server/store.py・server/app.py〕。暗号化したバックアップに残った分の扱いは、コードからは**不明**。
 
 ### 同意書の本文（データの保存期間・削除・問い合わせ）〔instruments/consent.md〕
@@ -973,13 +977,11 @@ void double_square(int x, int *d, int *sq) {
 
 | 論文の方法 | 今の実装 | 対応 |
 |---|---|---|
-| 第1段階：参加者×演習問題の連続した記録で、質問ごとに新規・追加・off_task を判定（システムの区切りは見せない） | なし。資料の単位は最初から**システムが区切ったサイクル**（1 サイクル 1 件の HTML） | **対応していない** |
-| 第2段階：システムのサイクルを示し、HS と RU を判定 | あり（label_sheet.csv に HS・RU を記入） | ほぼ対応。ただし比べるシステムの HS は `cycle.hs`（最初の質問の HS）。v3 の判定に使う HS はサイクルの HS（`hs_cycle`）なので、**比べる値が論文の定義と違う** |
-| システムが判定した時点までの記録だけを見せる | 支援が出た時点で打ち切る（v1.5 の考え方）。v3 では判定はサイクルの終わり（提出・次の質問など）なので、サイクルの終わりまでを見せている | 結果として対応（打ち切りは v3 では起きない） |
-| 参加者 ID・群・システムの判定・支援の内容を見せない | 見せない（評価者用の資料に含めない。key.csv は研究者だけ） | 対応 |
-| 集計：質問の種類の一致 | なし | **対応していない** |
-| 集計：HS・RU の一致（κ、混同行列） | 評価者間の κ（Cohen・Fleiss）、合議の正解とシステムの一致（正解率・マクロ F1・混同行列）、9 状態の一致 | 対応（システムの HS は上の点を直す必要あり） |
-| 集計：HS・RU・両軸の判定可能率 | システムの Unknown 率（HS・RU・Pending）、正解のうち評価者が判定不能とした数 | 一部（評価者側の判定可能率を軸ごと・両軸で出していない） |
-
-修正案はチャットで示した（実装は確認の後）。
+| 第1段階：参加者×演習問題の連続した記録で、質問ごとに新規・追加・off_task を判定（システムの区切りは見せない） | `python -m server.labeling make-stage1`：参加者×演習問題の単位で、質問ごとに 1 ページ（演習問題の始まりからその質問を送った時点まで。その質問への回答は見せない）。記入表は type（new・followup・off_task・Undeterminable）〔server/labeling_stage1.py〕 | 対応（2026-12-24） |
+| 第2段階：第1段階の後、システムのサイクルで HS と RU を判定 | `make` は第1段階の資料と記入済みの表（`--stage1-dir`・`--stage1-labels`）を確かめてから作る（未記入があれば作らない）。比べるシステムの HS はサイクルの HS（`hs_cycle`）、判定状態は hs_cycle × RU。最初の質問の HS は `sys_hs_first` に残す | 対応（2026-12-24） |
+| システムが判定した時点までの記録だけを見せる | 第1段階：その質問を送った時点まで。第2段階：サイクルの終わり（判定の時点）まで | 対応 |
+| 参加者 ID・群・システムの判定・支援の内容を見せない | どちらの段階も見せない（支援の表示中の操作・保留した質問も出さない）。対応表（_key/）は研究者だけ | 対応 |
+| 集計：質問の種類の一致 | `score-stage1`：評価者間の一致率・κ（Cohen・Fleiss）、正解とシステムの一致率・κ・混同行列、評価者ごとの判定可能率 | 対応（2026-12-24） |
+| 集計：HS・RU の一致（κ、混同行列） | 評価者間の κ、正解とシステムの正解率・マクロ F1・κ・混同行列、9 状態の一致 | 対応 |
+| 集計：HS・RU・両軸の判定可能率 | `score` の `judgeable_rate`：評価者ごと・正解・システムの HS・RU・両軸 | 対応（2026-12-24） |
 
