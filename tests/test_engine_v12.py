@@ -1,4 +1,5 @@
 """判定エンジンの v1.2 対応（仕様 v1.2 §2, §10, §15.2）。"""
+from engine.config import config_for_rule_version
 from engine import make_config, replay
 
 from builder import LEGACY, PROG_A, F, Log, code_block, OLD_RULE, old_rule
@@ -27,7 +28,7 @@ def cycle_with(log, mid, feats=None):
 
 
 def test_version_bumped():
-    assert make_config()["rule_version"] == "v3-same-cycle"
+    assert make_config()["rule_version"] == "v3.1-same-cycle"
 
 
 def test_client_gap_makes_C_I_E_unknown_not_passive():
@@ -168,7 +169,8 @@ def _E_after_repaste(rule):
     log.paste_replace_all(PROG_A, r)        # 中身が同じ貼り直し
     log.run("")
     log.ask("next", F(h2=1))
-    return replay(log.events, make_config({"E_edit_rule": rule})).cycles[0].features["E"]
+    # v1.5 の E の定義（仮説型は「仮説 → 編集 → 実行」）の確認。v3.1 の仮説型は tests/test_same_cycle.py
+    return replay(log.events, config_for_rule_version("v1.5-dev.8", {"E_edit_rule": rule})).cycles[0].features["E"]
 
 
 def test_E_ignores_repaste_of_same_code():

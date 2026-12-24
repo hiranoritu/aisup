@@ -2,7 +2,7 @@
 
 - ブランチ：`feature/same-cycle-judgment`（指示では feature/no-practice-carryover からだが、その後の修正（v1.5-dev.8・コピーボタン・features-v7）を含む `feature/pilot-fixes`＝今の `feature/azure` の 3fea46c から分岐した。no-practice-carryover の変更はすべて含まれている）
 - rule_version：**`v3-same-cycle`**（config_hash `b4029d0adb63bfda`。v1.5-dev.8 以前の版の config_hash は変わらない）
-- テスト：**555 件すべて通過**（変更前は 519 件。追加 36 件、削除 0 件）
+- テスト：**570 件すべて通過**（変更前は 519 件。追加 51 件、削除 0 件）。rule_version は 2026-12-24 の追記で v3.1-same-cycle
 
 ## 0. 現状の調査
 
@@ -144,3 +144,63 @@
 
 - 適応群（13 判定）は保留 7・C-C 5・A-A 1 で、支援は 0。保留の多くは、記録がまとめて入力されたもの（遮断のすり抜け）で RU が決まらないサイクル。
 - 例（質問文なし）：P013（一律群）main_swap の提出：P-P → Trace-and-Predict（適応群なら問題の分解）、旧方式は機会なし。
+
+## 2026-12-24 追記：E の定義などの変更（rule_version v3.1-same-cycle）
+
+config_hash `20607ae6a10de54b`（v3-same-cycle は `b4029d0adb63bfda` のまま再生できる）。
+
+| 指示 | 対応 |
+|---|---|
+| 1. E の仮説型 | 「h3=1 の質問 → 手入力の編集（貼り付け・写しは除く）→ その後、異なる入力 2 種類以上で実行」（`E_hyp_rule`）。再テスト型は変えない。課題ごとの E（後続課題）も同じ定義 |
+| 2. 規則1 | E=1 → C。E が不明なら保留（`ru_rule1="E_only"`） |
+| 3. 条件付き支援 | (D_adapt≥0.10 または S=1) かつ I=0。I（または D・S）が不明なら condition_unknown（`policy.conditional_rule`） |
+| 4. c_min_ai_tokens | 20 のまま |
+| 5-1. 関数単位の対応付けの重なり | 関数単位にも 0.30 を当てる。貼り付け・写しの記録で特定したブロックは除く（`map_overlap_function`） |
+| 5-2. 断片の再解析 | 構文解析に失敗したら、両方を `void __fragment__(void) { … }` で囲んで再解析（`structure_wrap_fragments`）。**ただし Tree-sitter の C 文法は文だけの断片の多くをそのまま解析できる**（`int t = *a; *a = *b;` や `if`・`for`・`return` の文）。失敗するのは `}` が余るなどかっこの対応が崩れた断片で、それは囲んでも解析できない。そのため、この変更で S が決まるようになる場面は少ないと見込まれる |
+| 5-3. I の新規作成 | `thresholds.I_new_creation_min`（0.80） |
+| 6. テスト | a・b → C-P（動作予測・検証）、c → C-A（自力応用）、d-1 → 保留（AI 由来 17 トークン < 20）、d-2 → P-P（問題の分解）。すべて通過 |
+| 8. 開始前の確認 | `python -m server.preflight --config server_config.json --main`（警告があれば終了コード 1）と、管理画面の上部の表示 |
+
+**判断に迷った点：「写しは除く」の決め方。** 写しの検出は、閉じた時点のコードの文字の由来を書き換える（打鍵の記録そのものには印が付かない）。また、AI のコードを手で写しても、検出されない短い並び（例では 13%）が手入力のまま残る。そこで、このサイクルで手で打って残っているトークンのうち、写しと判定された割合が 0.80 以上なら、その打鍵は写しとみなす（`thresholds.E_transcribed_ratio_max`）。削除だけの打鍵は手入力に数える。値は暫定なので、予備的な確認で見直すことを勧める。
+
+**設定ファイルの読み込みの修正**：`load_config` が既定の設定（今の版）に重ねていたため、古い版の設定ファイルを読むと、後の版で足したキーが紛れ込んで config_hash が変わっていた（作業用ツールの `--engine-config` で発覚）。ファイルの rule_version の設定に重ねるようにした。
+
+### 直したテスト
+
+| テスト | 直した内容 | 理由 |
+|---|---|---|
+| `test_same_cycle.py::test_CA_with_E1_but_T_below_2_is_condition_unmet` → `test_CA_hypothesis_edit_one_run` | v3.1 では E=0 → C-A → 自力応用。v3-same-cycle では condition_unmet であることも確かめる | E の定義と条件を変えたため |
+| `test_same_cycle.py::test_condition_unknown_is_distinguished` | I が不明 → condition_unknown。v3.1 は E を見ない、v3 は E も見ていた | 条件を変えたため |
+| `test_same_cycle.py` の版の確認・`test_same_cycle_server.py` の版・`test_engine_v12.py::test_version_bumped` | v3.1-same-cycle | 版を上げたため |
+| `test_engine_v12.py::test_E_ignores_repaste_of_same_code` | v1.5-dev.8 の設定で再生 | v1.5 の E の定義を確かめるテスト |
+
+追加したテスト：a〜d（5 件）、仮説型の E（手入力・入力 2 種類・貼り付けだけ・写しだけ）、規則1（E だけ・E が不明なら保留）、課題ごとの E、関数単位の対応付けの重なり、断片の再解析、I の新規作成の設定、開始前の確認（4 件）。
+
+### 保存済みの記録（主課題の 29 判定）の再生
+
+| | v3-same-cycle | v3.1-same-cycle |
+|---|---|---|
+| 判定状態 | C-C 11・保留 9・P-P 3・A-A 3・A-C 2・C-A 1 | **同じ** |
+| 理由 | trace_predict 16・hold_ru 7・none_by_state 6 | **同じ** |
+| 支援 | 一律群 Trace-and-Predict 16、適応群 0 | **同じ** |
+
+保留 9 件の内訳（どちらの版も同じ）：
+- 規則にどれも当てはまらない（`rule4_insufficient_evidence`）5 件：AI のコードと同じコード（D_adapt=0）なのに、そのサイクルで入力されたトークンに AI 由来がない（C_copy=0）。コードが「貼り付けの遮断 → 1 回の入力でまとめて差し替え」で入り、手入力として記録された参加者（P015・P017）。
+- 規則2が決まらない（`rule2_undetermined`）3 件：回答にコードがなく（`code:no_code_in_response`）、そのサイクルで編集もない（D・S・C が不明）。
+- 規則1が決まらない（`rule1_undetermined`）1 件：追加の質問の特徴の読み取りに失敗（E・Q が不明）。
+
+この 29 件では、仮説の質問の後に AI のコードを貼る場面がなく、関数単位の重なりの下限・断片の再解析・条件の変更が効く場面もなかったため、判定は変わらなかった。
+
+### 各段階の制限時間（今の server_config.json）
+
+| 段階 | 制限時間 |
+|---|---|
+| consent・envcheck・background | 上限なし |
+| pretest | 420 秒（7 分） |
+| intro（練習） | 480 秒（8 分） |
+| main（主課題） | 4800 秒（80 分）＝3000 秒（50 分）＋テスト用の延長 1800 秒 |
+| post（後続課題） | 1500 秒（25 分） |
+| posttest | 600 秒（10 分） |
+| questionnaire | 600 秒（10 分） |
+
+支援 1 回は最大 300 秒で、段階の制限時間に含まれる。今の設定ではテスト用の延長・長い離席・下書きの問題の使用が残っており、開始前の確認（`--main`）は終了コード 1 になる。

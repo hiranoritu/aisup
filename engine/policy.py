@@ -164,8 +164,11 @@ def choose_same_cycle(c: CycleResult, cfg: dict) -> tuple[str, Optional[str], st
         if not pol["enable_PA" if cell == "P-A" else "enable_CA"]:
             return cell, None, "none_by_state", None
         f = c.features
-        cond = k_and(k_or(ge(f.get("D_adapt"), th["D_active"]), None if f.get("S") is None else f.get("S") == 1),
-                     eq0(f.get("E")), eq0(f.get("I")))
+        ds = k_or(ge(f.get("D_adapt"), th["D_active"]), None if f.get("S") is None else f.get("S") == 1)
+        if pol.get("conditional_rule") == "DS_and_I0":
+            cond = k_and(ds, eq0(f.get("I")))          # v3.1：E は見ない
+        else:
+            cond = k_and(ds, eq0(f.get("E")), eq0(f.get("I")))
         if cond is None:
             return cell, None, "condition_unknown", support
         if cond is False:

@@ -10,7 +10,7 @@ import json
 from typing import Any
 
 DEFAULT_CONFIG: dict[str, Any] = {
-    "rule_version": "v3-same-cycle",
+    "rule_version": "v3.1-same-cycle",
     "thresholds": {
         # RU（仕様 §4）
         "D_active": 0.10,          # D（v1.4 では D_adapt）>= これで Active の根拠
@@ -18,6 +18,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "C_passive": 0.80,         # C >= これ かつ D < D_active で Passive
         "I_handtyped": 0.80,       # 手入力由来トークン比率
         "I_struct_sim_max": 0.70,  # AIコードとの構造類似度がこれ未満
+        "I_new_creation_min": 0.80,
+        # v3.1：E の仮説型の「手入力の編集」から写しを除く。このサイクルで手で打って残っているトークンのうち、写し
+        # （ai_transcribed）と判定された割合がこれ以上なら、その打鍵は写し（削除だけの編集は手入力に数える）
+        "E_transcribed_ratio_max": 0.80,  # v3.1：I の新規作成（範囲の対応付けで、このサイクルで入力したトークンの割合）の下限
         "T_min": 2,                # Constructive 規則の T（v1.4 では T_test）下限
         # 対応付け・由来追跡
         "map_min_overlap": 0.30,           # AIコードのトークンのうち学習者コードと一致する割合の下限
@@ -45,6 +49,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
         # v1.5（2026-12-03）：介入判定の規則
         #   "hs_now_ru_prev"  ：判定状態＝HS(質問 n)×RU(直前の完了サイクル n−1)（v1.5。本番はこれだけ）
         #   "window2_cooldown"：介入していない直近2サイクルの窓＋クールダウン（v1.4 までの規則。再生比較用）
+        # v3.1：条件付き支援（P-A・C-A）の条件。"DS_and_I0"＝(D_adapt≥0.10 または S=1) かつ I=0（E は見ない）。
+        # キーがない設定（v3-same-cycle）は (D_adapt≥0.10 または S=1) かつ E=0 かつ I=0
+        "conditional_rule": "DS_and_I0",
         #   "same_cycle"      ：判定状態＝同じサイクルの HS × RU。サイクルが終わるとき（次の新しい質問・提出・課題の終了・
         #                       時間切れ）に判定する（v3-same-cycle。2026-12-24。本番はこれ）
         "decision_rule": "same_cycle",
@@ -84,6 +91,16 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # v1.5-dev.6（2026-12-22）：HS の規則。"v2"＝h3=1 かつ h1=0 → C、h2・h3・h4 のいずれか → A、それ以外 → P
     # （h4 だけ、h3 と h1 が同時は A。論文の操作的定義に合わせた）／"v1"＝h3 か h4 → C、h2 → A（dev.5 まで。キーがない設定もこれ）
     "hs_rule": "v2",
+    # ---- v3.1-same-cycle（2026-12-24）。キーがない設定（v3-same-cycle まで）は従来どおり ----
+    # E の仮説型：①'＝h3=1 の質問 → 手入力の編集（貼り付け・写しは除く）→ その後、異なる入力 2 種類以上で実行。
+    # 再テスト型（②）は変えない。課題ごとの E（後続課題）も同じ定義
+    "E_hyp_rule": "typed_edit_then_2_inputs",
+    # RU の規則1：E=1 → Constructive（E が不明なら保留）。キーがない設定は「E=1 かつ（T_test≥2 または I=1）」
+    "ru_rule1": "E_only",
+    # 関数単位の対応付けにも重なり map_min_overlap を当てる（貼り付け・写しの記録で特定したブロックは除く）
+    "map_overlap_function": True,
+    # 構文解析に失敗した断片は、仮の関数で囲んで再解析する（S の構造の差）
+    "structure_wrap_fragments": True,
     # v1.5-dev.8（2026-12-22）：サイクル中に編集（貼り付け・打鍵など）が 1 つもなければ、D・D_adapt・S を Unknown にする
     # （AI の回答のコードを使っていないのに、説明の例と自分のコードの違いで Active にしない）。キーがない設定（dev.7 まで）は従来どおり
     "D_requires_edit": True,
@@ -107,7 +124,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
 }
 
 # 規則の版ごとの設定。v1.3 は判定規則を変えていないので v1.2-dev.2 と同じ（config_hash も同じになる）。
-RULE_VERSION_ALIASES = {"v1.3": "v1.2-dev.2", "v1.4": "v1.4-dev.1", "v1.5": "v1.5-dev.8", "v3": "v3-same-cycle"}
+RULE_VERSION_ALIASES = {"v1.3": "v1.2-dev.2", "v1.4": "v1.4-dev.1", "v1.5": "v1.5-dev.8", "v3": "v3.1-same-cycle"}
 _V14_ONLY_KEYS = ("D_rule", "T_rule", "E_run_rule")
 _V15_DEV2_POLICY_KEYS = ("off_task_rule",)
 _V15_DEV2_KEYS = ("off_task_span_required",)
@@ -116,12 +133,22 @@ _V15_DEV4_KEYS = ("C_rule", "c_min_ai_tokens")
 _V15_DEV5_POLICY_KEYS = ("exclude_prev_intervened", "prev_cycle_carryover")
 _V15_DEV6_KEYS = ("hs_rule",)
 _V15_DEV8_KEYS = ("D_requires_edit",)
+_V31_KEYS = ("E_hyp_rule", "ru_rule1", "map_overlap_function", "structure_wrap_fragments")
 
 
 def config_for_rule_version(version: str, overrides: dict[str, Any] | None = None) -> dict[str, Any]:
     """指定した規則の版の設定（仕様 v1.4 §10：v1.3 の規則でも同じログを再生できること）。"""
     v = RULE_VERSION_ALIASES.get(version, version)
     cfg = copy.deepcopy(DEFAULT_CONFIG)
+    if v.startswith("v1.") or v == "v3-same-cycle":
+        # v3.1 で足した E の仮説型・規則1・条件付き支援の条件・関数の対応付けの重なり・断片の再解析・I の新規作成の
+        # 設定を外す（v3-same-cycle 以前の config_hash と一致する。I の新規作成は従来どおり 0.80 で動く）
+        for k in _V31_KEYS:
+            cfg.pop(k)
+        cfg["policy"].pop("conditional_rule")
+        cfg["thresholds"].pop("I_new_creation_min")
+        cfg["thresholds"].pop("E_transcribed_ratio_max")
+        cfg["rule_version"] = v
     if v.startswith("v1."):
         # v3-same-cycle で変えた判定の方式を戻す（v1.5-dev.8 の config_hash と一致する）
         cfg["policy"]["decision_rule"] = "hs_now_ru_prev"
@@ -176,7 +203,7 @@ def config_for_rule_version(version: str, overrides: dict[str, Any] | None = Non
             for k in _V14_ONLY_KEYS:
                 cfg.pop(k)
     elif v not in (DEFAULT_CONFIG["rule_version"], "v1.5-dev.1", "v1.5-dev.2", "v1.5-dev.3", "v1.5-dev.4",
-                   "v1.5-dev.5", "v1.5-dev.6", "v1.5-dev.7", "v1.5-dev.8"):
+                   "v1.5-dev.5", "v1.5-dev.6", "v1.5-dev.7", "v1.5-dev.8", "v3-same-cycle"):
         raise ValueError(f"unknown rule_version: {version}（使えるもの: v1.3, v1.4, "
                          f"{', '.join(sorted(set(RULE_VERSION_ALIASES.values())))}）")
     if overrides:
@@ -205,5 +232,11 @@ def config_hash(cfg: dict[str, Any]) -> str:
 
 
 def load_config(path: str) -> dict[str, Any]:
+    """設定ファイルを読む。rule_version があれば、その版の設定に重ねる（2026-12-24：古い版の設定ファイルに、
+    後の版で足したキーが既定値で紛れ込まないように。config_hash が実験時と一致する）。"""
     with open(path, encoding="utf-8") as f:
-        return make_config(json.load(f))
+        data = json.load(f)
+    rv = data.get("rule_version") if isinstance(data, dict) else None
+    if rv and rv != DEFAULT_CONFIG["rule_version"]:
+        return config_for_rule_version(rv, data)
+    return make_config(data)

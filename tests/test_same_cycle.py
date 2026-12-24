@@ -11,7 +11,9 @@ from engine.events import ordered
 
 from builder import LEGACY, PROG_A, PROG_B, F, Log, code_block
 
-V3 = make_config()
+V3 = make_config()                                   # v3.1-same-cycle（2026-12-24 の E・規則1・条件の変更を含む）
+from engine.config import config_for_rule_version
+V30 = config_for_rule_version("v3-same-cycle")       # 変更前の v3
 
 
 def submit(log):
@@ -31,7 +33,8 @@ def full_code_cycle(log, feats=None, prog=PROG_A):
 
 
 def test_config_and_rule_version():
-    assert V3["rule_version"] == "v3-same-cycle" and V3["policy"]["decision_rule"] == "same_cycle"
+    assert V3["rule_version"] == "v3.1-same-cycle" and V3["policy"]["decision_rule"] == "same_cycle"
+    assert V30["policy"]["decision_rule"] == "same_cycle" and "E_hyp_rule" not in V30
     assert LEGACY["policy"]["decision_rule"] == "hs_now_ru_prev"
 
 
@@ -137,15 +140,19 @@ def test_CA_with_edit_and_no_E_I_gives_apply_variation():
     assert (d.decision_cell, d.support_type) == ("C-A", "apply_variation")
 
 
-def test_CA_with_E1_but_T_below_2_is_condition_unmet():
+def test_CA_hypothesis_edit_one_run():
     log = Log()
     log.task("m1")
-    log.cycle_active_modify(F(h3=1))                     # 仮説 → 編集 → 実行（E=1）、T_test=1、I=0 → RU=A
+    log.cycle_active_modify(F(h3=1))                     # 仮説 → 貼る → 手で書き足す → 1 回実行
     submit(log)
+    # v3.1：仮説型の E は手入力の後に異なる入力 2 種類以上が必要 → E=0 → RU=A → C-A → 自力応用（条件は D と I だけ）
     eng = replay(log.events, V3)
     c, d = eng.cycles[0], eng.decisions[0]
-    assert (c.ru, c.features["E"], c.features["T_test"]) == ("Active", 1, 1)
-    assert (d.decision_cell, d.reason, d.infeasible_support_type) == ("C-A", "condition_unmet", "apply_variation")
+    assert (c.ru, c.features["E"], c.features["T_test"]) == ("Active", 0, 1)
+    assert (d.decision_cell, d.support_type) == ("C-A", "apply_variation")
+    # 変更前の v3：E=1 → C-A の条件（E=0）を満たさず condition_unmet
+    old = replay(log.events, V30)
+    assert (old.cycles[0].features["E"], old.decisions[0].reason) == (1, "condition_unmet")
 
 
 def test_condition_unknown_is_distinguished():
@@ -156,10 +163,13 @@ def test_condition_unknown_is_distinguished():
                 ru="Active", ru_reason="rule2", ru_basis=["D_adapt"], unknown_reasons=[], state="P-A",
                 intervened=False, support_types=[], off_task=False, idle_gaps=0, review=[], event_ids=[],
                 rule_version="v3", config_hash="")
+    c = CycleResult(features={"D_adapt": 0.5, "S": 0, "E": 0, "I": None}, **base)
+    assert choose_same_cycle(c, V3)[2] == "condition_unknown"           # I が不明
     c = CycleResult(features={"D_adapt": 0.5, "S": 0, "E": None, "I": 0}, **base)
-    assert choose_same_cycle(c, V3)[2] == "condition_unknown"
-    c = CycleResult(features={"D_adapt": 0.5, "S": 0, "E": 0, "I": 0}, **base)
-    assert choose_same_cycle(c, V3)[1] == "clarify_question"
+    assert choose_same_cycle(c, V3)[1] == "clarify_question"            # v3.1 は E を見ない
+    assert choose_same_cycle(c, V30)[2] == "condition_unknown"          # 変更前の v3 は E も見ていた
+    c = CycleResult(features={"D_adapt": 0.5, "S": 0, "E": 0, "I": 1}, **base)
+    assert choose_same_cycle(c, V3)[2] == "condition_unmet"
 
 
 # ---------------------------------------------------------------- 新しい質問で判定する
@@ -343,7 +353,7 @@ def test_replay_reproduces_same_decisions():
     live = Engine(V3)
     got = [d for ev in ordered(log.events) if (d := live.ingest(ev)) is not None]
     assert [d.to_dict() for d in got] == [d.to_dict() for d in a.decisions]
-    assert all(d.rule_version == "v3-same-cycle" for d in a.decisions)
+    assert all(d.rule_version == "v3.1-same-cycle" for d in a.decisions)
 
 
 # ---------------------------------------------------------------- RU の特徴量：複数のブロック
@@ -413,3 +423,174 @@ def test_response_rows_have_hs_question_and_hs_cycle_in_v3_and_keep_hs_now_in_v1
         [("P", "C", False, None), ("C", "C", True, None)]
     old = response_rows("p01", "adaptive", replay(log.events, LEGACY), log.events)
     assert old[0]["hs_now"] == "P" and old[0]["hs_question"] is None     # v1.5 の記録は hs_now の意味のまま
+
+
+# ---------------------------------------------------------------- v3.1（2026-12-24）：E の仮説型・規則1・条件付き支援
+import json as _json
+import os as _os
+_ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+_SWAP = _json.load(open(_os.path.join(_ROOT, "tasks", "main_swap.json"), encoding="utf-8"))
+_REF = _SWAP["reference_solution"]
+_FUNC = _REF[_REF.index("void swap_ptr"):_REF.index("}", _REF.index("void swap_ptr")) + 1]
+_BODY = _FUNC[_FUNC.index("{") + 1:_FUNC.rindex("}")].strip()
+
+
+def _swap_scenario(name):
+    log = Log()
+    log.task("main_swap", starter=_SWAP["starter_code"])
+    if name in ("a", "b", "c"):
+        p = log.ask("値渡しだから x と y が変わらないのだと思う", F(h2=1, h3=1))
+        r = log.respond(code_block(_REF), p)
+        log.paste_replace_all(_REF, r)
+        if name == "c":
+            log.type_at("int tmp = *a;", "\n    int unused = 0;\n    unused = unused + 1;\n    if (unused > 5) {\n"
+                        "        printf(\"big\\n\");\n    }")
+        log.run("3 5")
+        if name == "b":
+            log.run("-2 7")
+    elif name == "d1":
+        p = log.ask("swap_ptr の中身を書いて", F(h1=1))
+        r = log.respond(code_block(_BODY), p)
+        off = log.doc.index("/* ここに書く */")
+        log.edit(off, len("/* ここに書く */"), _BODY, "paste", {"type": "ai", "response_id": r, "block_id": "0"})
+    elif name == "d2":
+        p = log.ask("swap_ptr を全部書いて", F(h1=1))
+        r = log.respond(code_block(_FUNC), p)
+        s0 = log.doc.index("void swap_ptr")
+        s1 = log.doc.index("}", s0) + 1
+        log.edit(s0, s1 - s0, _FUNC, "paste", {"type": "ai", "response_id": r, "block_id": "0"})
+    submit(log)
+    eng = replay(log.events, V3)
+    return eng.cycles[0], eng.decisions[0]
+
+
+@pytest.mark.parametrize("name,cell,support,E", [
+    ("a", "C-P", "predict_verify", 0),      # 仮説 → 模範解答をそのまま貼る → 1 回実行
+    ("b", "C-P", "predict_verify", 0),      # 同じで異なる入力 2 回（貼っただけなので仮説型の E にならない）
+    ("c", "C-A", "apply_variation", 0),     # 仮説 → 貼る → 手で書き換え（D_adapt≥0.10）→ 1 回実行
+    ("d2", "P-P", "decompose", 0),          # swap_ptr の関数全体を貼る（AI 由来 30 トークン）
+])
+def test_swap_scenarios_v31(name, cell, support, E):
+    c, d = _swap_scenario(name)
+    assert (d.decision_cell, d.support_type, c.features["E"]) == (cell, support, E), (c.ru_reason, c.features)
+
+
+def test_swap_scenario_d1_body_only_is_hold():
+    c, d = _swap_scenario("d1")                          # 本体だけ（AI 由来 17 トークン < 20）
+    assert (c.ru, c.ru_reason, c.features["ai_tokens"]) == ("Unknown", "ai_tokens_below_min", 17)
+    assert (d.decision_cell, d.reason, d.support_type) == ("Pending", "hold_ru", None)
+    assert V3["c_min_ai_tokens"] == 20
+
+
+def test_hypothesis_E_needs_hand_edit_then_two_inputs():
+    def run(hand, inputs, transcribe=False):
+        log = Log()
+        log.task("m1", starter="" if transcribe else PROG_A)     # 写しは空の欄に書き写す
+        p = log.ask("値渡しだから変わらないのだと思う", F(h3=1))
+        r = log.respond(code_block(PROG_B), p)
+        if transcribe:
+            log.type_replace_all(PROG_B)                 # AI のコードを手で写す（写しとして検出される）
+        elif hand:
+            log.type_at("int *p = &a;", "\n    *p = *p + 1;")
+        else:
+            log.paste_replace_all(PROG_B, r)
+        for s in inputs:
+            log.run(s)
+        submit(log)
+        return replay(log.events, V3).cycles[0]
+    assert run(True, ["1", "2"]).features["E"] == 1 and run(True, ["1", "2"]).ru == "Constructive"
+    assert run(True, ["1", "1"]).features["E"] == 0                # 入力が 1 種類
+    assert run(False, ["1", "2"]).features["E"] == 0               # 貼り付けだけ
+    c = run(False, ["1", "2"], transcribe=True)                     # 写しだけ
+    assert c.features["E"] == 0 and c.features["typed_tokens_remain"] is False
+
+
+def test_rule1_is_E_only_and_unknown_E_is_hold():
+    log = Log()
+    log.task("m1")
+    p, r = full_code_cycle(log, prog=PROG_B)
+    log.run("1")
+    log.run("2")
+    log.type_at("swap(&a, &b);", "\n    swap(&a, &b);")
+    log.run("1")                                         # 再テスト型（変えていない）：E=1
+    submit(log)
+    c = replay(log.events, V3).cycles[0]
+    assert (c.ru, c.ru_basis) == ("Constructive", ["E"])
+    log = Log()
+    log.task("m1")
+    p = log.ask("1", F(h3=1))
+    r = log.respond(code_block(PROG_A), p)
+    log.paste_replace_all(PROG_A, r)
+    log.add("CLIENT_GAP", {"from_seq": 3, "to_seq": 5})  # 記録の欠落 → E 不明
+    log.type_at("int *p = &a;", "\n    *p = *p + 10;\n    if (*p > 5) {\n        printf(\"big\\n\");\n    }")
+    submit(log)
+    c = replay(log.events, V3).cycles[0]
+    assert c.features["E"] is None and (c.ru, c.ru_reason) == ("Unknown", "rule1_undetermined")
+
+
+def test_post_task_E_uses_same_hypothesis_definition():
+    log = Log()
+    log.task("p1", phase="post", starter=PROG_A)
+    p = log.ask("値渡しが原因だと思う", F(h3=1))
+    log.respond("そうかもしれません。", p)
+    log.type_at("int *p = &a;", "\n    *p = *p + 1;")
+    log.run("1")
+    log.run("2")
+    log.add("TASK_END", {"reason": "completed"})
+    assert replay(log.events, V3).task_E["p1"]["E"] == 1
+    assert replay(log.events, V30).task_E["p1"]["E"] == 1       # 旧定義でも 1（編集 → 実行）
+
+
+def test_function_mapping_respects_overlap_unless_identified_by_origin():
+    from engine.codeblocks import extract_c_blocks
+    from engine.clex import lex
+    from engine.ru import map_block
+    ai = ("int f(int x) {\n    int a = x * 2;\n    int b = a + 3;\n    int c = b * b;\n    int d = c - a;\n"
+          "    int e = d * 7;\n    return e + b;\n}\n")
+    learner = "int f(int x) {\n    return x;\n}\n"
+    [b] = extract_c_blocks("r1", code_block(ai))
+    m = map_block(b, learner, lex(learner).tokens, 0.30)
+    assert m.kind == "function" and m.overlap < 0.30           # 関数名が同じでも中身が大きく違う
+    log = Log()
+    log.task("m1", starter=learner)
+    p = log.ask("f を書いて", F(h1=1))
+    log.respond(code_block(ai), p)
+    log.type_at("return x;", "\n")                           # 貼っていない（由来の記録なし）
+    submit(log)
+    c = replay(log.events, V3).cycles[0]
+    assert c.features["blocks"] == [] and any(u.startswith("D:function_overlap_below_min") for u in c.unknown_reasons)
+    assert replay(log.events, V30).cycles[0].features["blocks"]  # 変更前は候補に入っていた
+
+
+def test_fragment_is_reparsed_wrapped_in_function():
+    """構文解析に失敗したら、両方を仮の関数で囲んで再解析する（Tree-sitter の C 文法は文だけの断片も多くは解析できるので、
+    ここでは「囲まないと解析できない」解析器の代わりを使って、再解析の経路を確かめる）。"""
+    from engine.clex import lex
+    from engine.codeblocks import extract_c_blocks
+    from engine.models import OpenCycle
+    from engine.document import OriginDoc
+    from engine.ru import map_block
+    from engine.ru_cycle import _block_metrics
+    from engine.structure import get_analyzer
+    real = get_analyzer(V3["structure_analyzer"], V3.get("structure_analyzer_versions"))
+
+    class NeedsWrap:
+        name = version_label = "stub"
+        def compare(self, a, b):
+            if not a.startswith("void __fragment__"):
+                return None
+            return real.compare(a, b)
+    ai, learner = "int t = *a;\n*a = *b;\n*b = t;", "int t = *a;\nif (t > 0) {\n    *a = *b;\n}\n*b = t;"
+    [b] = extract_c_blocks("r1", code_block(ai))
+    m = map_block(b, learner, lex(learner).tokens, 0.30)
+    oc = OpenCycle(cycle_id="c1", task_id="t", phase="main", start_t=0, start_doc=OriginDoc(""))
+    doc = OriginDoc(learner, "typed@c1")
+    on = _block_metrics(m, oc, doc, V3, NeedsWrap())
+    off = _block_metrics(m, oc, doc, V30, NeedsWrap())
+    assert (on["S"], on.get("S_wrapped")) == (1, True)
+    assert off["S"] is None and "S:not_comparable" in off["unknown"]
+
+
+def test_I_new_creation_threshold_is_in_config():
+    assert V3["thresholds"]["I_new_creation_min"] == 0.80
+    assert "I_new_creation_min" not in V30["thresholds"]

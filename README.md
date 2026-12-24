@@ -287,6 +287,15 @@ deploy/restore_backup.sh daily_20270110_033000.tar.gz.age ~/aisup_age_key.txt ./
 - サイクルを選ぶと、そのサイクルの項目を強調し、右に HS の規則と h1〜h4、RU の規則 1〜4 をこのサイクルの値で評価した表（✓・✗・？＝Unknown で決まらない。実際に使われた規則に色）、保留（Pending）の理由、Unknown の特徴量、人手確認の印、全特徴量を出す。
 - 判定は保存済みのログを今の規則の版で再生して作り、保存済みの介入判断（DECISION）と一致するかを画面上部に出す（一致しなければ件数と項目）。記録は増やさない。学習者の文字列は textContent で表示する。
 
+## 2026-12-24 の決定（E の定義などの変更。rule_version v3.1-same-cycle）
+
+- **E の仮説型**（`E_hyp_rule="typed_edit_then_2_inputs"`）：h3=1 の質問 → 手入力の編集（貼り付け・写しは除く）→ その後、異なる入力 2 種類以上で実行。再テスト型は変えない。課題ごとの E（後続課題）も同じ定義。「写しは除く」は、このサイクルで手で打って残っているトークンのうち写しと判定された割合が `thresholds.E_transcribed_ratio_max`（0.80）以上なら、その打鍵を写しとみなす（削除だけの打鍵は手入力に数える）。
+- **規則1**（`ru_rule1="E_only"`）：E=1 → C。E が不明なら保留。
+- **条件付き支援**（`policy.conditional_rule="DS_and_I0"`）：(D_adapt≥0.10 または S=1) かつ I=0。I が不明なら condition_unknown。
+- **関数単位の対応付け**にも重なり 0.30 を当てる（貼り付け・写しの記録で特定したブロックは除く。`map_overlap_function`）。構文解析に失敗した断片は、仮の関数で囲んで再解析する（`structure_wrap_fragments`）。I の新規作成の 0.80 を `thresholds.I_new_creation_min` に移した。c_min_ai_tokens は 20 のまま。
+- v3-same-cycle は `config_for_rule_version("v3-same-cycle")` で再生でき、config_hash も同じ（`b4029d0adb63bfda`）。設定ファイルを読むとき（`load_config`）は、ファイルの rule_version の設定に重ねるようにした（古い版のファイルに後の版のキーが紛れ込まない）。
+- **本検証の前の確認**：`python -m server.preflight --config server_config.json --main`（テスト用の設定が残っていれば終了コード 1。各段階の制限時間の一覧も出す）。管理画面の上部にも同じ内容を出す。
+
 ## 2026-12-24 の決定（判定を同じサイクルの HS × RU にする。rule_version v3-same-cycle）
 
 - 理由：研究の説明の一貫性（先行研究にならい「どう尋ねたか」と「その回答をどう使ったか」を同じやり取りで組み合わせる）。HS(n)×RU(n−1) では観察・推定・判定・支援の対象が別のやり取りを指していた。あわせて、課題の最初に完成コードを求めて貼って提出すると支援が出ない、主課題の最初の質問を判定しない、も解消する。

@@ -45,6 +45,12 @@ def _block_metrics(m: Mapping, oc: OpenCycle, end_doc: OriginDoc, cfg: dict, ana
     S: Optional[int] = None
     struct_dist = None
     sres = analyzer.compare(m.ai_src, m.tgt_src)
+    if sres is None and cfg.get("structure_wrap_fragments"):
+        # v3.1：構文解析に失敗した断片（文だけの断片など）は、両方を仮の関数で囲んで再解析する
+        wrap = lambda s: "void __fragment__(void) {\n" + s + "\n}\n"
+        sres = analyzer.compare(wrap(m.ai_src), wrap(m.tgt_src))
+        if sres is not None:
+            out["S_wrapped"] = True
     if sres is None:
         out["unknown"].append("S:not_comparable")
     else:
@@ -63,7 +69,7 @@ def _block_metrics(m: Mapping, oc: OpenCycle, end_doc: OriginDoc, cfg: dict, ana
         start_funcs = find_functions(lex(oc.start_doc.text).tokens)
         new_creation: Tri = all(name not in start_funcs for name in m.tgt_func_names)
     elif origin_ok:
-        new_creation = sum(origin_cycle(o) == oc.cycle_id for o in origins) / n >= 0.8
+        new_creation = sum(origin_cycle(o) == oc.cycle_id for o in origins) / n >= th.get("I_new_creation_min", 0.8)
     else:
         new_creation = None
     i_val = k_and(new_creation, ge(handtyped, th["I_handtyped"]),
@@ -72,6 +78,13 @@ def _block_metrics(m: Mapping, oc: OpenCycle, end_doc: OriginDoc, cfg: dict, ana
     out["I"] = None if i_val is None or oc.gap else int(i_val)
     out["handtyped_ratio"] = None if handtyped is None else round(handtyped, 4)
     return out
+
+
+def hand_typed_remains(kinds: list[str], ratio_max: float) -> bool:
+    """手で打ったトークン（typed）が残り、そのうち写し（ai_transcribed）の割合が ratio_max 未満か（v3.1 の E の仮説型）。"""
+    n_typed = sum(k == "typed" for k in kinds)
+    n_tr = sum(k == "ai_transcribed" for k in kinds)
+    return n_typed > 0 and n_tr / (n_typed + n_tr) < ratio_max
 
 
 def _any1(vals: list[Optional[int]]) -> Optional[int]:
@@ -109,8 +122,13 @@ def compute_ru_cycle(oc: OpenCycle, end_doc: OriginDoc, cfg: dict, analyzer: Str
         Q = 0
     feats["Q"] = Q
     # --- E ---
-    E = _compute_E(oc, unk, cfg.get("E_edit_rule", "content_changed"), cfg.get("E_run_rule", "executed"))
+    end_lex0 = lex(end_doc.text)
+    here_kinds = [origin_kind(o) for o in token_origins(end_doc, end_lex0.tokens) if origin_cycle(o) == oc.cycle_id]
+    typed_remains = hand_typed_remains(here_kinds, th.get("E_transcribed_ratio_max", 0.8))
+    E = _compute_E(oc, unk, cfg.get("E_edit_rule", "content_changed"), cfg.get("E_run_rule", "executed"),
+                   cfg.get("E_hyp_rule"), typed_remains)
     feats["E"] = E
+    feats["typed_tokens_remain"] = typed_remains
 
     # --- 使った AI のコードブロック ---
     blocks = [b for rid, text in oc.responses for b in extract_c_blocks(rid, text)]
@@ -128,6 +146,11 @@ def compute_ru_cycle(oc: OpenCycle, end_doc: OriginDoc, cfg: dict, analyzer: Str
     else:
         for b in blocks:
             m = map_block(b, end_src, end_lex.tokens, th["map_min_overlap"])
+            # v3.1：関数単位の対応付けにも重なりの下限を当てる（貼り付け・写しの記録で特定したブロックは除く）
+            if m is not None and m.kind == "function" and cfg.get("map_overlap_function") \
+                    and (b.response_id, b.block_id) not in used_blocks and m.overlap < th["map_min_overlap"]:
+                unk.append(f"D:function_overlap_below_min:{b.response_id}:{b.block_id}")
+                m = None
             if m is not None:
                 cands.append(m)
             elif (b.response_id, b.block_id) in used_blocks:
@@ -190,10 +213,14 @@ def compute_ru_cycle(oc: OpenCycle, end_doc: OriginDoc, cfg: dict, analyzer: Str
 
     # --- 規則（上から順。閾値は v1.5 と同じ）---
     T_test = feats["T_test"]
-    r1 = k_and(eq1(E), k_or(ge(T_test, th["T_min"]), eq1(I)))
+    if cfg.get("ru_rule1") == "E_only":
+        r1 = eq1(E)          # v3.1：E=1 → Constructive。E が不明なら保留
+    else:
+        r1 = k_and(eq1(E), k_or(ge(T_test, th["T_min"]), eq1(I)))
     if r1 is True:
-        return RUOutput("Constructive", "rule1", ["E"] + (["T_test"] if T_test >= th["T_min"] else [])
-                        + (["I"] if I == 1 else []), feats, unk, review)
+        basis = ["E"] if cfg.get("ru_rule1") == "E_only" else \
+            ["E"] + (["T_test"] if T_test >= th["T_min"] else []) + (["I"] if I == 1 else [])
+        return RUOutput("Constructive", "rule1", basis, feats, unk, review)
     if r1 is None:
         return RUOutput("Unknown", "rule1_undetermined", [], feats, unk, review)
     d_hit, s_hit, q_hit = ge(D_adapt, th["D_active"]), eq1(S), eq1(Q)

@@ -420,7 +420,12 @@ def compute_ru(oc: OpenCycle, end_doc: OriginDoc, cfg: dict, analyzer: Structure
     return RUOutput("Unknown", "rule4_insufficient_evidence", [], feats, unk, review)
 
 
-def _compute_E(oc: OpenCycle, unk: list[str], edit_rule: str = "any", run_rule: str = "any") -> Optional[int]:
+def _compute_E(oc: OpenCycle, unk: list[str], edit_rule: str = "any", run_rule: str = "any",
+               hyp_rule: Optional[str] = None, typed_remains: bool = True) -> Optional[int]:
+    """E（観察可能な検証系列）。hyp_rule="typed_edit_then_2_inputs"（v3.1）のとき、① 仮説型は
+    「h3=1 の質問 → 手入力の編集（貼り付け・写しは除く）→ その後、異なる入力 2 種類以上で実行」。
+    手入力の編集：打鍵（kind=typed、由来 typed）の編集のうち、削除だけのもの、またはこのサイクルで手で打った文字
+    （写しと判定されなかったもの）が残っているときの打鍵（typed_remains）。② 再テスト型は変えない。"""
     # v1.4：「テスト」「再実行」「実行・確認」は実際に動いた実行（T_test に数えるもの）に限る
     if run_rule == "executed":
         runs = [r for r in oc.runs if r.executed]
@@ -429,11 +434,14 @@ def _compute_E(oc: OpenCycle, unk: list[str], edit_rule: str = "any", run_rule: 
     else:
         raise ValueError(f"unknown E_run_rule: {run_rule}")
     if edit_rule == "content_changed":
-        edits_t = [e.t for e in oc.edits if e.changed]
+        edit_recs = [e for e in oc.edits if e.changed]
     elif edit_rule == "any":
-        edits_t = [e.t for e in oc.edits]
+        edit_recs = list(oc.edits)
     else:
         raise ValueError(f"unknown E_edit_rule: {edit_rule}")
+    edits_t = [e.t for e in edit_recs]
+    if hyp_rule not in (None, "typed_edit_then_2_inputs"):
+        raise ValueError(f"unknown E_hyp_rule: {hyp_rule}")
     # ② 異なる入力2種類以上でテスト → 修正 → 以前のテストの再実行
     for k, r in enumerate(runs):
         before = runs[:k]
@@ -452,6 +460,12 @@ def _compute_E(oc: OpenCycle, unk: list[str], edit_rule: str = "any", run_rule: 
             hyp_missing = True
             continue
         if p.features.h3 != 1:
+            continue
+        if hyp_rule == "typed_edit_then_2_inputs":
+            hand = [e.t for e in edit_recs if e.t > p.t and e.kind == "typed" and isinstance(e.origin, str)
+                    and origin_kind(e.origin) == "typed" and (e.ins_len == 0 or typed_remains)]
+            if hand and len({r.stdin for r in runs if r.t > min(hand)}) >= 2:
+                return 1
             continue
         later_edits = [t for t in edits_t if t > p.t]
         if later_edits and any(r.t > min(later_edits) for r in runs):

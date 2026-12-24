@@ -38,6 +38,18 @@ async function refresh() {
     ? `割付表: 残り ${data.allocation.remaining} / ${data.allocation.total} 枠（ハッシュ ${data.allocation.hash}）`
     : "割付表がありません。サーバで python -m server.allocation を実行して作成してください（手動割付のみ可能。参加者は登録しても開始できません）。";
   // 2026-12-17：長い離席（テスト用）を許しているときは目立つように出す（本番の前に server_config.json で false に戻す）
+  // 2026-12-24：本検証の前の確認（server/preflight.py と同じ内容）
+  const pf = data.preflight;
+  if (pf) {
+    const box = $("preflight");
+    box.textContent = "";
+    box.hidden = false;
+    box.append(mk("div", { text: `判定の規則：${pf.rule_version}　` + (pf.ok ? "テスト用の設定は残っていません。" : "本検証の前に戻す設定があります：") }));
+    if (!pf.ok) box.append(mk("ul", {}, ...pf.warnings.map((w) => mk("li", { text: w }))));
+    box.append(mk("div", { text: "各段階の制限時間：" + pf.phases.map((p) => `${p.phase} ${p.effective_s == null ? "上限なし" : p.effective_min + "分"}`
+      + (p.extra_s ? `（延長 ${p.extra_s / 60} 分を含む）` : "")).join("・") }));
+    box.style.background = pf.ok ? "#e9f5ec" : "";
+  }
   const lb = data.long_break || {};
   $("long-break").hidden = !lb.enabled;
   if (lb.enabled) $("long-break").textContent = `テスト用：長い離席を許可中（ログアウト・通信の途絶 ${Math.round((lb.idle_pause_s || 0) / 60)} 分で一時停止、`

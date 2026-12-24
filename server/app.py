@@ -49,6 +49,7 @@ from .store import EventStore
 from .support import LLM_SUPPORT_TYPES, SupportGenerator
 from .support_bank import load_bank, material_refs_in
 from .support_explain import check_material_refs
+from .preflight import check as preflight_check
 from .support_build import RuleSupportBuilder
 from .tasks import load_tasks, task_ids_from_phases
 
@@ -1021,6 +1022,8 @@ class Handler(BaseHTTPRequestHandler):
                          "rule_version": self.app.engine_cfg["rule_version"],
                          "server_config_hash": self.app.server_cfg_hash,
                          "llm_provider": self.app.server_cfg["llm_provider"],
+                         # 2026-12-24：本検証の前に戻すべきテスト用の設定と、各段階の制限時間（server/preflight.py）
+                         "preflight": preflight_check(self.app.server_cfg, self.app.engine_cfg),
                          "long_break": dict((self.app.server_cfg["session"].get("long_break") or {}),
                                             enabled=bool((self.app.server_cfg["session"].get("long_break") or {}).get("enabled")))})
 

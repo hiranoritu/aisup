@@ -34,6 +34,7 @@ class EditRec:
     kind: str
     origin: "str | list[str]"
     changed: bool = True     # コードの中身が変わったか（同じ文字列での置き換えは False）
+    ins_len: int = -1        # 挿入した文字数（v3.1：削除だけの手入力の編集を見分ける。-1＝記録なし）
 
 
 @dataclass

@@ -17,7 +17,7 @@ from typing import Iterable, Optional
 
 from .config import config_hash, make_config
 from .transcribe import ShownResponse, TranscribeResult, detect_transcription, recent_shown
-from .document import OriginDoc, edit_origin
+from .document import OriginDoc, edit_origin, origin_kind
 from .events import Event, ordered
 from .hs import classify_hs, parse_prompt_features
 from .models import CycleResult, Decision, EditRec, OpenCycle, PromptRec, RunRec
@@ -167,7 +167,14 @@ class Engine:
         if tr is None:
             return
         unk: list[str] = []
-        E = _compute_E(tr, unk, self.cfg.get("E_edit_rule", "any"), self.cfg.get("E_run_rule", "any"))
+        # 課題ごとの E も同じ定義（v3.1）。手で打った文字（写しと判定されなかったもの）が残っているか
+        from .clex import lex
+        from .ru import token_origins
+        from .ru_cycle import hand_typed_remains
+        kinds = [origin_kind(o) for o in token_origins(self.doc, lex(self.doc.text).tokens)]
+        typed_remains = hand_typed_remains(kinds, self.cfg["thresholds"].get("E_transcribed_ratio_max", 0.8))
+        E = _compute_E(tr, unk, self.cfg.get("E_edit_rule", "any"), self.cfg.get("E_run_rule", "any"),
+                       self.cfg.get("E_hyp_rule"), typed_remains)
         self.task_E[tr.task_id] = {"E": E, "unknown_reasons": unk, "runs": len(tr.runs), "edits": len(tr.edits),
                                    "phase": tr.phase}
         self._task_trace = None
@@ -379,11 +386,11 @@ class Engine:
             if in_support:
                 self.open.review.append("edit_during_support")
             else:
-                self.open.edits.append(EditRec(ev.t, ev.payload.get("kind", "other"), origin, changed))
+                self.open.edits.append(EditRec(ev.t, ev.payload.get("kind", "other"), origin, changed, len(ins)))
                 if src.get("type") == "ai" and src.get("response_id") is not None:
                     self._used_blocks.add((str(src.get("response_id")), str(src.get("block_id", "0"))))
         if self._task_trace is not None and not in_support:
-            self._task_trace.edits.append(EditRec(ev.t, ev.payload.get("kind", "other"), origin, changed))
+            self._task_trace.edits.append(EditRec(ev.t, ev.payload.get("kind", "other"), origin, changed, len(ins)))
         return None
 
     def _on_code_snapshot(self, ev: Event, _s: bool):
