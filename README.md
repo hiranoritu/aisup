@@ -292,7 +292,7 @@ deploy/restore_backup.sh daily_20270110_033000.tar.gz.age ~/aisup_age_key.txt ./
 - **評定用の資料**：第1段階 `python -m server.labeling make-stage1`（参加者×演習問題の単位、質問ごとに 1 ページ。その質問を送った時点までの記録で、質問の種類 new・followup・off_task を判定。システムの区切り・参加者 ID・群・判定・支援は見せない）と `score-stage1`（一致率・κ・混同行列・判定可能率）。第2段階 `make` は第1段階の記入済みの表（`--stage1-dir`・`--stage1-labels`）を確かめてから作る（`--without-stage1` で省略）。比べるシステムの HS はサイクルの HS（`hs_cycle`）。`score` に判定可能率（評価者・正解・システムの HS・RU・両軸）と正解とシステムの κ を追加。
 - **質問紙**：q_support_burden・q_support_need に「表示されなかった」（値 `not_shown`）を足し、「出なかった場合は 1（4）」の指示を消した。分析用の表に `q_support_burden_imputed`（提示 0 回の人は 1）と `*_mismatch`（回答と実際の提示の食い違い）。
 - **事後テスト B2**：post1・post3・post4 を差し替え（ポインタの追跡・値渡しとポインタ渡しのまま。正答はサンドボックスで確認）。全問に「わからない」。
-- **支援問題**：研究者の指示で全問・誤解の一覧・自己説明の観点を reviewed にした（docs/支援問題一覧.md）。
+- **支援問題**：研究者が docs/支援問題一覧.md の全問を確認し、全問・誤解の一覧・自己説明の観点を reviewed にした（中身は変えていない。下書き 0 問）。server_config.json を `support_bank_status: "main"` にした。版 `sb-1`・内容のハッシュを supports/bank_lock.json に記録し、server_runs・SESSION_START に残す。中身が変わると起動時と preflight で警告（確かめ直したら `python -m server.support_review lock --version <版>`）。
 - **実行イメージ**：deploy/setup_server.sh は aisup-sandbox:1 があれば作り直さない（作り直すときは `REBUILD_SANDBOX=1`）。イメージ ID と gcc の版を server_runs と SESSION_START（`sandbox_toolchain`）に記録。
 - prompts/prompt_features.md の「運用」の節（LLM に送らない節）の temperature の注記を実装に合わせた。送るメッセージは同じ（版のハッシュは変わる）。
 - 論文に書く値の一覧：docs/thesis_facts.md。

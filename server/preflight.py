@@ -14,7 +14,8 @@ from typing import Any, Optional
 
 from engine.config import make_config
 
-from .settings import load_server_config
+from .settings import abspath, load_server_config
+from .support_bank import lock_status
 
 
 def phase_limits(server_cfg: dict[str, Any]) -> list[dict[str, Any]]:
@@ -43,6 +44,11 @@ def check(server_cfg: dict[str, Any], engine_cfg: Optional[dict] = None) -> dict
     if server_cfg["support"].get("support_bank_status") != "main":
         warnings.append(f"support.support_bank_status が {server_cfg['support'].get('support_bank_status')!r} です"
                         "（下書きの問題も使う）。本検証で確認済みの問題だけを使うなら \"main\"")
+    bank = None
+    if server_cfg["support"].get("support_generation") == "rule":
+        bank = lock_status(abspath(server_cfg["support"]["supports_dir"]))
+        if bank["problem"]:
+            warnings.append(bank["problem"] + "。中身を確かめ直したら python -m server.support_review lock --version <版>")
     if not server_cfg.get("allocation_file"):
         warnings.append("allocation_file（割付表）が設定されていません")
     return {
@@ -51,6 +57,8 @@ def check(server_cfg: dict[str, Any], engine_cfg: Optional[dict] = None) -> dict
         "long_break_enabled": bool(lb.get("enabled")),
         "support_bank_status": server_cfg["support"].get("support_bank_status"),
         "support_max_duration_s": server_cfg["support"].get("max_duration_s"),
+        "support_bank_version": None if bank is None else bank["bank_version"],
+        "support_bank_hash": None if bank is None else bank["content_hash"],
         "phases": phase_limits(server_cfg), "warnings": warnings, "ok": not warnings,
     }
 
@@ -72,6 +80,7 @@ def main(argv=None) -> None:
             add = f"　うちテスト用の延長 {p['extra_s']} 秒" if p["extra_s"] else ""
             print(f"  {p['phase']:<14} {lim}{add}")
         print(f"支援 1 回の上限：{res['support_max_duration_s']} 秒（段階の制限時間に含まれる）")
+        print(f"支援問題バンク：{res['support_bank_status']}・版 {res['support_bank_version']}（{res['support_bank_hash']}）")
         print("警告：" + ("なし" if res["ok"] else ""))
         for w in res["warnings"]:
             print(f"  ・{w}")

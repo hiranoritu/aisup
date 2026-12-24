@@ -10,9 +10,16 @@
   "pilot"：draft と reviewed の両方を使う
   "main" ：reviewed だけを使う（評価実験）
 形式の誤りは起動時に例外にする（テストでも同じ関数で検証する）。足りない項目は警告として返す。
+
+版と内容のハッシュ（2026-12-24）：supports/bank_lock.json に、研究者が確認した時点の版（bank_version）と内容のハッシュを
+記録する。内容のハッシュは supports/*.json（bank_lock.json を除く）を正規化した JSON（キーの順・空白に依らない）の
+sha256。起動の記録（server_runs）と各参加者の SESSION_START に版とハッシュを残し、記録と今の中身が違えば
+起動時と preflight で警告する。中身を確かめ直したら `python -m server.support_review lock --version <版>` で記録し直す。
 """
 from __future__ import annotations
 
+import glob
+import hashlib
 import json
 import os
 from dataclasses import dataclass, field
@@ -27,6 +34,55 @@ TRANSFORMS = ("remove_pointer_calls", "remove_array_calls", "swap_without_temp",
               "loop_skip_last")
 SELF_EXPLAIN_CATEGORIES = ("deref_assign", "ptr_param_def", "ptr_call", "loop_index")
 HARNESS_PLACEHOLDER = "/*@AI_FUNCTIONS@*/"
+LOCK_FILE = "bank_lock.json"
+
+
+def bank_fingerprint(supports_dir: str) -> dict[str, Any]:
+    """問題バンクの内容のハッシュ（ファイルごとと全体）。正規化した JSON で取るので、書式だけの違いでは変わらない。"""
+    files = {}
+    for path in sorted(glob.glob(os.path.join(supports_dir, "*.json"))):
+        name = os.path.basename(path)
+        if name == LOCK_FILE:
+            continue
+        with open(path, encoding="utf-8") as f:
+            canon = json.dumps(json.load(f), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        files[name] = hashlib.sha256(canon.encode("utf-8")).hexdigest()[:16]
+    whole = hashlib.sha256(json.dumps(files, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+    return {"content_hash": whole, "files": files}
+
+
+def read_lock(supports_dir: str) -> Optional[dict[str, Any]]:
+    path = os.path.join(supports_dir, LOCK_FILE)
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def lock_status(supports_dir: str) -> dict[str, Any]:
+    """記録した版・ハッシュと今の中身を比べる。problem が None なら一致。"""
+    fp, lock = bank_fingerprint(supports_dir), read_lock(supports_dir)
+    out = {"bank_version": (lock or {}).get("bank_version"), "content_hash": fp["content_hash"],
+           "locked_hash": (lock or {}).get("content_hash"), "changed_files": [], "problem": None}
+    if lock is None:
+        out["problem"] = f"支援問題バンクの版の記録（{LOCK_FILE}）がありません"
+    elif lock.get("content_hash") != fp["content_hash"]:
+        old = lock.get("files") or {}
+        out["changed_files"] = sorted(n for n in set(old) | set(fp["files"]) if old.get(n) != fp["files"].get(n))
+        out["problem"] = (f"支援問題バンクの中身が、記録した版 {lock.get('bank_version')}（{lock.get('content_hash')}）から"
+                          f"変わっています（今 {fp['content_hash']}。変わったファイル：{', '.join(out['changed_files'])}）")
+    return out
+
+
+def write_lock(supports_dir: str, version: str, note: str = "") -> dict[str, Any]:
+    fp = bank_fingerprint(supports_dir)
+    data = {"_comment": "支援問題バンクの版と内容のハッシュ（研究者が確認した時点）。中身を変えたら preflight が警告する。"
+                        "確かめ直したら python -m server.support_review lock --version <版> で記録し直す。",
+            "bank_version": version, "content_hash": fp["content_hash"], "files": fp["files"], "note": note}
+    with open(os.path.join(supports_dir, LOCK_FILE), "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    return data
 
 
 class BankError(ValueError):
@@ -40,6 +96,7 @@ class Bank:
     tasks: dict[str, dict[str, Any]]                   # task_id → 課題のバンク
     mode: str = "pilot"
     warnings: list[str] = field(default_factory=list)
+    lock: dict[str, Any] = field(default_factory=dict)   # lock_status の結果（版・今のハッシュ・食い違い）
 
     def usable(self, item: Optional[dict[str, Any]]) -> bool:
         return item is not None and item.get("status") in BANK_MODES[self.mode]
@@ -276,4 +333,5 @@ def load_bank(supports_dir: str, task_ids: list[str], mode: str = "pilot") -> Ba
         tasks[tid] = validate_task_bank(_load_json(path), tid, mis, rub)
     bank = Bank(mis, rub, tasks, mode)
     bank.warnings = bank_warnings(bank)
+    bank.lock = lock_status(supports_dir)
     return bank

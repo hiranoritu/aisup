@@ -5,6 +5,8 @@
     python -m server.support_review mark reviewed --all-of main_swap           # その課題の全項目
     python -m server.support_review mark reviewed --shared     # 誤解の一覧と採点の観点
 
+    python -m server.support_review lock --version sb-1     # 今の中身を、確認した版として記録する（2026-12-24）
+
 変更したら python -m server.support_catalog で docs/支援問題一覧.md を作り直す（このコマンドが自動で行う）。
 ID は supports/*.json と docs/支援問題一覧.md にある。predict_inputs・predict_harness は "<課題>:predict_inputs" のように指定する。
 """
@@ -16,7 +18,7 @@ import os
 import sys
 
 from .settings import abspath
-from .support_bank import STATUSES, load_bank
+from .support_bank import STATUSES, load_bank, lock_status, write_lock
 from .support_catalog import TASKS, main as catalog_main
 
 KINDS = ("decompose", "apply_variation", "predict_fallback", "self_explain_fallback")
@@ -97,6 +99,8 @@ def cmd_mark(status: str, ids: list[str], all_of: list[str], shared: bool) -> in
     load_bank(abspath("supports"), list(TASKS), "pilot")      # 形式が崩れていないか
     catalog_main([])
     print(f"{len(changed)} 件を {status} にしました：{', '.join(changed) or '（変更なし）'}")
+    if changed and lock_status(abspath("supports"))["problem"]:
+        print("中身が記録した版と違います。確かめ終わったら python -m server.support_review lock --version <版>")
     return 0
 
 
@@ -109,9 +113,16 @@ def main(argv: list[str] | None = None) -> int:
     m.add_argument("ids", nargs="*")
     m.add_argument("--all-of", action="append", default=[], choices=TASKS)
     m.add_argument("--shared", action="store_true", help="誤解の一覧と採点の観点も変える")
+    lk = sub.add_parser("lock", help="今の中身を、確認した版として supports/bank_lock.json に記録する")
+    lk.add_argument("--version", required=True)
+    lk.add_argument("--note", default="")
     a = ap.parse_args(argv)
     if a.cmd == "list":
         return cmd_list()
+    if a.cmd == "lock":
+        d = write_lock(abspath("supports"), a.version, a.note)
+        print(f"版 {d['bank_version']}（{d['content_hash']}）を記録しました")
+        return 0
     return cmd_mark(a.status, a.ids, a.all_of, a.shared)
 
 

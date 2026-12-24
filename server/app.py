@@ -178,6 +178,8 @@ class App:
             if sc["support_bank_status"] == "main":
                 for w in self.bank_warnings:
                     print(f"警告：支援問題バンク：{w}", file=sys.stderr)
+            if self.bank.lock.get("problem"):
+                print(f"警告：{self.bank.lock['problem']}", file=sys.stderr)
             self.rule_builder = RuleSupportBuilder(self.sandbox, server_cfg, self.bank)
         self.admin_token = admin_token
         self.logins = LoginSessions(clock)
@@ -317,6 +319,14 @@ class App:
         except Exception:     # 記録のための情報なので、取れなくても止めない
             return {"image": self.server_cfg["sandbox"]["image"], "image_id": None, "gcc": None}
 
+    def support_bank_record(self) -> dict[str, Any]:
+        """問題バンクの版と内容のハッシュ（2026-12-24）。記録と食い違えば support_bank_lock_ok=False。"""
+        if self.bank is None:
+            return {"support_bank_version": None, "support_bank_hash": None, "support_bank_lock_ok": None}
+        lk = self.bank.lock
+        return {"support_bank_version": lk.get("bank_version"), "support_bank_hash": lk.get("content_hash"),
+                "support_bank_lock_ok": lk.get("problem") is None}
+
     def record_server_run(self) -> dict[str, Any]:
         """サーバの起動を記録する（コミット・タグ・規則の版・設定のハッシュ。論文に載せる版と一致させるため）。"""
         info = {"app_version": app_version(), "rule_version": self.engine_cfg["rule_version"],
@@ -324,6 +334,7 @@ class App:
                 "llm_provider": self.server_cfg["llm_provider"],
                 "support_generation": self.server_cfg["support"]["support_generation"],
                 "support_bank_status": self.server_cfg["support"]["support_bank_status"],
+                **self.support_bank_record(),
                 # 2026-12-24：実行イメージの ID と gcc の版（実験中に変わっていないかを確かめる）
                 "sandbox_toolchain": self.sandbox_toolchain()}
         self.store.add_server_run(self.clock(), info)

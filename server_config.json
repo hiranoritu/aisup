@@ -8,6 +8,8 @@
     "support":  {"model": "gpt-6.1-terra", "params": {"reasoning_effort": "low"},  "timeout_s": 12},
     "grade":    {"model": "gpt-6.1-terra", "params": {"reasoning_effort": "low"},  "timeout_s": 12}
   },
+  "_comment_support": "2026-12-24：研究者が全問を確認して reviewed にしたので、確認済みの問題だけを使う（本検証の設定）。",
+  "support": {"support_bank_status": "main"},
   "_comment_long_break": "2026-12-17：研究室メンバーの動作テストの間だけ、日をまたぐ中断（ログアウトで一時停止・14 日まで）を許す。本番の前に false に戻す。",
   "session": {"long_break": {"enabled": true}},
   "_comment_phase_time_extra_s": "2026-12-17：研究室メンバーの動作テストの間だけ、主課題（支援あり）の時間上限を 30 分延ばす（50 分→80 分）。本番の前に {} に戻す。",

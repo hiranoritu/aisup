@@ -685,7 +685,9 @@ class ParticipantSession:
                 "structure_analyzer": getattr(self.engine.analyzer, "version_label", self.engine.analyzer.name),
                 "phases": [p["id"] for p in self.app.phases],
                 "sandbox_image": self.app.server_cfg["sandbox"]["image"],
-                "sandbox_toolchain": self.app.sandbox_toolchain()}, task_id="")
+                "sandbox_toolchain": self.app.sandbox_toolchain(),
+                "support_bank_status": self.app.server_cfg["support"]["support_bank_status"],
+                **self.app.support_bank_record()}, task_id="")
 
     def hello(self, page_id: str, info: dict[str, Any]) -> dict[str, Any]:
         """ページを開いたとき。初回は同意フェーズを始め、2回目以降は SESSION_RESUME を記録する。"""

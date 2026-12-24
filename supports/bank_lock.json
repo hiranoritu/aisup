@@ -1,0 +1,14 @@
+{
+  "_comment": "支援問題バンクの版と内容のハッシュ（研究者が確認した時点）。中身を変えたら preflight が警告する。確かめ直したら python -m server.support_review lock --version <版> で記録し直す。",
+  "bank_version": "sb-1",
+  "content_hash": "bd7f7064cbff4068",
+  "files": {
+    "main_minmax.json": "8870139a3ad6314b",
+    "main_scale.json": "2b0090b6913ad52d",
+    "main_sumavg.json": "3a2d6bbdae7cdc64",
+    "main_swap.json": "5a16ca6078dff9a2",
+    "misconceptions.json": "73ba4e1a6d87c579",
+    "rubrics.json": "8e24a5a24c39cfa6"
+  },
+  "note": "2026-12-24 研究者が docs/支援問題一覧.md の全問を確認し、全問を reviewed にした版"
+}
