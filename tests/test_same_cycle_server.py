@@ -43,7 +43,7 @@ def test_submit_shows_decompose_before_grading_then_resubmit_is_graded(tmp_path)
     assert not subs()                                                # 採点の前に支援
     d = events_of(app, s, "DECISION")[-1].payload
     assert (d["decision_rule"], d["trigger"], d["decision_cell"], d["rule_version"]) == \
-        ("same_cycle", "submission", "P-P", "v3.1-same-cycle")
+        ("same_cycle", "submission", "P-P", "v3.2-same-cycle")
     shown = events_of(app, s, "SUPPORT_SHOWN")[-1].payload
     assert shown["cycle_id"] == d["cycle_id"] and shown["timing"] == "cycle_end"
     end_support(s)

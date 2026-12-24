@@ -420,8 +420,16 @@ def compute_ru(oc: OpenCycle, end_doc: OriginDoc, cfg: dict, analyzer: Structure
     return RUOutput("Unknown", "rule4_insufficient_evidence", [], feats, unk, review)
 
 
+def hand_edit_times(edits, typed_remains: bool) -> list[float]:
+    """手入力の編集の時刻（v3.1・v3.2）：打鍵（kind=typed、由来 typed）のうち、削除だけのもの、またはこのサイクルで手で打った
+    文字（写しと判定されなかったもの）が残っているときの打鍵。貼り付け・写し・まとめた入力（bulk）は含まない。"""
+    return [e.t for e in edits if e.kind == "typed" and isinstance(e.origin, str)
+            and origin_kind(e.origin) == "typed" and (e.ins_len == 0 or typed_remains)]
+
+
 def _compute_E(oc: OpenCycle, unk: list[str], edit_rule: str = "any", run_rule: str = "any",
-               hyp_rule: Optional[str] = None, typed_remains: bool = True) -> Optional[int]:
+               hyp_rule: Optional[str] = None, typed_remains: bool = True,
+               retest_rule: Optional[str] = None) -> Optional[int]:
     """E（観察可能な検証系列）。hyp_rule="typed_edit_then_2_inputs"（v3.1）のとき、① 仮説型は
     「h3=1 の質問 → 手入力の編集（貼り付け・写しは除く）→ その後、異なる入力 2 種類以上で実行」。
     手入力の編集：打鍵（kind=typed、由来 typed）の編集のうち、削除だけのもの、またはこのサイクルで手で打った文字
@@ -442,6 +450,10 @@ def _compute_E(oc: OpenCycle, unk: list[str], edit_rule: str = "any", run_rule: 
     edits_t = [e.t for e in edit_recs]
     if hyp_rule not in (None, "typed_edit_then_2_inputs"):
         raise ValueError(f"unknown E_hyp_rule: {hyp_rule}")
+    if retest_rule not in (None, "hand_edit"):
+        raise ValueError(f"unknown E_retest_rule: {retest_rule}")
+    # v3.2：再テスト型の「間の編集」を手入力に限る（入力の条件は変えない）
+    retest_t = hand_edit_times(edit_recs, typed_remains) if retest_rule == "hand_edit" else edits_t
     # ② 異なる入力2種類以上でテスト → 修正 → 以前のテストの再実行
     for k, r in enumerate(runs):
         before = runs[:k]
@@ -449,7 +461,7 @@ def _compute_E(oc: OpenCycle, unk: list[str], edit_rule: str = "any", run_rule: 
             continue
         # before の最後の実行以降、r より前に編集がある
         last_before_t = max(b.t for b in before)
-        if not any(last_before_t < t < r.t for t in edits_t):
+        if not any(last_before_t < t < r.t for t in retest_t):
             continue
         if r.stdin in {b.stdin for b in before}:
             return 1
@@ -462,8 +474,7 @@ def _compute_E(oc: OpenCycle, unk: list[str], edit_rule: str = "any", run_rule: 
         if p.features.h3 != 1:
             continue
         if hyp_rule == "typed_edit_then_2_inputs":
-            hand = [e.t for e in edit_recs if e.t > p.t and e.kind == "typed" and isinstance(e.origin, str)
-                    and origin_kind(e.origin) == "typed" and (e.ins_len == 0 or typed_remains)]
+            hand = [t for t in hand_edit_times(edit_recs, typed_remains) if t > p.t]
             if hand and len({r.stdin for r in runs if r.t > min(hand)}) >= 2:
                 return 1
             continue

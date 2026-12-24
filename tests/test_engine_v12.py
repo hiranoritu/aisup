@@ -28,7 +28,7 @@ def cycle_with(log, mid, feats=None):
 
 
 def test_version_bumped():
-    assert make_config()["rule_version"] == "v3.1-same-cycle"
+    assert make_config()["rule_version"] == "v3.2-same-cycle"
 
 
 def test_client_gap_makes_C_I_E_unknown_not_passive():

@@ -20,8 +20,43 @@ from .clex import find_functions, lex, normalize_identifiers
 from .codeblocks import extract_c_blocks
 from .document import OriginDoc, origin_cycle, origin_kind
 from .models import OpenCycle
-from .ru import (Mapping, RUOutput, Tri, _compute_E, compute_D, compute_D_adapt, eq1, ge, k_and, k_or, lt,
-                 map_block, token_origins)
+from .ru import (Mapping, RUOutput, Tri, _compute_E, compute_D, compute_D_adapt, eq1, ge, hand_edit_times, k_and,
+                 k_or, lt, map_block, token_origins)
+
+AI_KINDS = ("ai", "ai_transcribed")
+
+
+def compute_D_adapt_v32(ai_toks, tg_toks, tg_excl: list[bool], start_idents: set[str]) -> tuple[float, float, int, int]:
+    """v3.2：D と D_adapt。v1.4 の D_adapt（サイクルより前の由来の挿入・名前の付け替えを除く）に加え、学習者側のトークンが
+    貼り付け・写しで入った AI 由来のもの（tg_excl）による置換と挿入も変更に数えない。D は v1.4 と同じ値。"""
+    ai_vals = [t.value for t in ai_toks]
+    tg_vals = [t.value for t in tg_toks]
+    sm = difflib.SequenceMatcher(None, ai_vals, tg_vals, autojunk=False)
+    dele = rep = ins = ex_rep = ex_ins = 0
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == "delete":
+            dele += i2 - i1
+        elif tag == "replace":
+            rep += i2 - i1
+            extra = max(0, (j2 - j1) - (i2 - i1))
+            ins += extra
+            n_ex = sum(tg_excl[j1:j2])
+            if n_ex == j2 - j1:
+                ex_rep += i2 - i1           # 置き換え先がすべて AI 由来（またはサイクルより前）の置換は数えない
+                ex_ins += extra
+            elif (i2 - i1 == 1 and j2 - j1 == 1 and ai_toks[i1].kind == "ident" and tg_toks[j1].kind == "ident"
+                  and tg_vals[j1] in start_idents):
+                ex_rep += 1
+            elif extra:
+                ex_ins += min(extra, n_ex)
+        elif tag == "insert":
+            ins += j2 - j1
+            ex_ins += sum(tg_excl[j1:j2])
+    denom = len(ai_vals) + ins
+    D = (dele + rep + ins) / denom if denom else 0.0
+    denom_a = denom - ex_ins
+    D_adapt = (dele + rep + ins - ex_rep - ex_ins) / denom_a if denom_a else 0.0
+    return D, D_adapt, ex_rep, ex_ins
 from .structure import StructureAnalyzer
 
 
@@ -31,10 +66,14 @@ def _block_metrics(m: Mapping, oc: OpenCycle, end_doc: OriginDoc, cfg: dict, ana
     th = cfg["thresholds"]
     out: dict[str, Any] = {"block": f"{m.block.response_id}:{m.block.block_id}", "mapping_kind": m.kind,
                            "mapping_overlap": round(m.overlap, 4), "unknown": [], "review": []}
-    tg_prior = [origin_kind(o) != "unknown" and origin_cycle(o) != oc.cycle_id
-                for o in token_origins(end_doc, m.tgt_tokens)]
+    tg_origins = token_origins(end_doc, m.tgt_tokens)
+    tg_prior = [origin_kind(o) != "unknown" and origin_cycle(o) != oc.cycle_id for o in tg_origins]
     start_idents = {t.value for t in lex(oc.start_doc.text).tokens if t.kind == "ident"}
-    D, D_adapt, ex_rep, ex_ins = compute_D_adapt(m.ai_tokens, m.tgt_tokens, tg_prior, start_idents)
+    if cfg.get("D_S_rule") == "hand_changes_only":
+        tg_excl = [pr or origin_kind(o) in AI_KINDS for pr, o in zip(tg_prior, tg_origins)]
+        D, D_adapt, ex_rep, ex_ins = compute_D_adapt_v32(m.ai_tokens, m.tgt_tokens, tg_excl, start_idents)
+    else:
+        D, D_adapt, ex_rep, ex_ins = compute_D_adapt(m.ai_tokens, m.tgt_tokens, tg_prior, start_idents)
     D_norm = compute_D(normalize_identifiers(m.ai_tokens), normalize_identifiers(m.tgt_tokens))
     out.update(D=D, D_adapt=D_adapt, D_norm=D_norm, D_integration_tokens=ex_rep + ex_ins,
                text_similarity=difflib.SequenceMatcher(None, normalize_identifiers(m.ai_tokens),
@@ -87,6 +126,17 @@ def hand_typed_remains(kinds: list[str], ratio_max: float) -> bool:
     return n_typed > 0 and n_tr / (n_typed + n_tr) < ratio_max
 
 
+def typing_counts_as_hand(kinds: list[str], ratio_max: float, v32: bool) -> bool:
+    """打鍵を手入力の編集として数えるか。v3.1：手で打ったトークンが残り、写しの割合が ratio_max 未満のとき。
+    v3.2：写しと判定されたトークンの割合が ratio_max 以上のときだけ写しとみなす（手で打った文字が後の貼り付けで消えて
+    何も残っていないときは、写しの証拠がないので手入力に数える）。"""
+    if not v32:
+        return hand_typed_remains(kinds, ratio_max)
+    n_typed = sum(k == "typed" for k in kinds)
+    n_tr = sum(k == "ai_transcribed" for k in kinds)
+    return not (n_typed + n_tr > 0 and n_tr / (n_typed + n_tr) >= ratio_max)
+
+
 def _any1(vals: list[Optional[int]]) -> Optional[int]:
     """一度でも 1 なら 1。1 がなく不明があれば None。すべて 0 なら 0。空なら None。"""
     if any(v == 1 for v in vals):
@@ -123,12 +173,20 @@ def compute_ru_cycle(oc: OpenCycle, end_doc: OriginDoc, cfg: dict, analyzer: Str
     feats["Q"] = Q
     # --- E ---
     end_lex0 = lex(end_doc.text)
-    here_kinds = [origin_kind(o) for o in token_origins(end_doc, end_lex0.tokens) if origin_cycle(o) == oc.cycle_id]
-    typed_remains = hand_typed_remains(here_kinds, th.get("E_transcribed_ratio_max", 0.8))
+    end_origins0 = token_origins(end_doc, end_lex0.tokens)
+    here_kinds = [origin_kind(o) for o in end_origins0 if origin_cycle(o) == oc.cycle_id]
+    typed_remains = typing_counts_as_hand(here_kinds, th.get("E_transcribed_ratio_max", 0.8),
+                                          cfg.get("D_S_rule") == "hand_changes_only")
     E = _compute_E(oc, unk, cfg.get("E_edit_rule", "content_changed"), cfg.get("E_run_rule", "executed"),
-                   cfg.get("E_hyp_rule"), typed_remains)
+                   cfg.get("E_hyp_rule"), typed_remains, cfg.get("E_retest_rule"))
+    v32 = cfg.get("D_S_rule") == "hand_changes_only"
+    # v3.2：手入力の変更（削除だけの打鍵を含む。貼り付け・写し・bulk は除く）と、AI のコードを取り込んだか
+    hand_change = bool(hand_edit_times([e for e in oc.edits if e.changed], typed_remains))
+    ai_imported = bool(used_blocks) or any(k in AI_KINDS for k in here_kinds)
+    feats["hand_change"] = hand_change
     feats["E"] = E
-    feats["typed_tokens_remain"] = typed_remains
+    feats["typed_tokens_remain"] = hand_typed_remains(here_kinds, th.get("E_transcribed_ratio_max", 0.8))
+    feats["typing_counts_as_hand"] = typed_remains
 
     # --- 使った AI のコードブロック ---
     blocks = [b for rid, text in oc.responses for b in extract_c_blocks(rid, text)]
@@ -145,6 +203,11 @@ def compute_ru_cycle(oc: OpenCycle, end_doc: OriginDoc, cfg: dict, analyzer: Str
         unk += ["D:no_edit_in_cycle", "S:no_edit_in_cycle"]
     else:
         for b in blocks:
+            if v32 and (b.response_id, b.block_id) in used_blocks and not any(
+                    lb.endswith(f"@{b.response_id}:{b.block_id}") for lb in end_doc.origins):
+                # v3.2：貼り付け・写しで入れたが、サイクルの終わりのコードに残っていないブロックは対象外
+                feats.setdefault("blocks_not_in_final_code", []).append(f"{b.response_id}:{b.block_id}")
+                continue
             m = map_block(b, end_src, end_lex.tokens, th["map_min_overlap"])
             # v3.1：関数単位の対応付けにも重なりの下限を当てる（貼り付け・写しの記録で特定したブロックは除く）
             if m is not None and m.kind == "function" and cfg.get("map_overlap_function") \
@@ -182,6 +245,16 @@ def compute_ru_cycle(oc: OpenCycle, end_doc: OriginDoc, cfg: dict, analyzer: Str
         I = 0 if len(oc.runs) == 0 and not oc.gap else None
         if I is None:
             unk.append("I:edit_log_gap" if oc.gap else "I:no_mapped_block")
+
+    if v32 and not no_edit:
+        if not hand_change:
+            S = 0                    # 手入力の変更がなければ構造の変更はない
+            unk = [u for u in unk if not u.startswith("S:")]
+        if ai_imported and not hand_change:
+            # AI のコードを取り込み、手入力の変更が一つもない：貼り付けで上書きされて消えた分を変更に数えない
+            D_adapt = D = 0.0
+            unk = [u for u in unk if not (u.startswith("D:") or u == "code:unmappable")]
+            feats["D_S_zero_no_hand_change"] = True
 
     # --- C_copy（コード全体のうち、このサイクルで入力・変更され、残っているトークン）---
     toks = end_lex.tokens

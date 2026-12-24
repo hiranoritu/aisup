@@ -10,7 +10,7 @@ import json
 from typing import Any
 
 DEFAULT_CONFIG: dict[str, Any] = {
-    "rule_version": "v3.1-same-cycle",
+    "rule_version": "v3.2-same-cycle",
     "thresholds": {
         # RU（仕様 §4）
         "D_active": 0.10,          # D（v1.4 では D_adapt）>= これで Active の根拠
@@ -101,6 +101,14 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "map_overlap_function": True,
     # 構文解析に失敗した断片は、仮の関数で囲んで再解析する（S の構造の差）
     "structure_wrap_fragments": True,
+    # ---- v3.2-same-cycle（2026-12-24）。キーがない設定（v3.1 まで）は従来どおり ----
+    # D_adapt・S：(1) 貼り付け・写しで入った AI 由来のトークンによる置換・挿入は変更に数えない、(2) サイクルの終わりのコードに
+    # 残っていない（貼り付け・写しで入れたが上書きされた）AI のブロックは対象外、(3) 手入力の変更（削除だけの打鍵を含む）が
+    # なければ S=0、AI のコードを取り込んだサイクルで手入力の変更がなければ D_adapt=0・S=0
+    "D_S_rule": "hand_changes_only",
+    # E の再テスト型：異なる入力 2 種類以上で実行 → 手入力の編集（貼り付け・写し・bulk は除く。削除だけの打鍵は含む）→
+    # 前に使った入力で再実行。写しの扱いは仮説型と同じ。課題ごとの E も同じ定義
+    "E_retest_rule": "hand_edit",
     # v1.5-dev.8（2026-12-22）：サイクル中に編集（貼り付け・打鍵など）が 1 つもなければ、D・D_adapt・S を Unknown にする
     # （AI の回答のコードを使っていないのに、説明の例と自分のコードの違いで Active にしない）。キーがない設定（dev.7 まで）は従来どおり
     "D_requires_edit": True,
@@ -124,7 +132,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
 }
 
 # 規則の版ごとの設定。v1.3 は判定規則を変えていないので v1.2-dev.2 と同じ（config_hash も同じになる）。
-RULE_VERSION_ALIASES = {"v1.3": "v1.2-dev.2", "v1.4": "v1.4-dev.1", "v1.5": "v1.5-dev.8", "v3": "v3.1-same-cycle"}
+RULE_VERSION_ALIASES = {"v1.3": "v1.2-dev.2", "v1.4": "v1.4-dev.1", "v1.5": "v1.5-dev.8", "v3": "v3.2-same-cycle"}
 _V14_ONLY_KEYS = ("D_rule", "T_rule", "E_run_rule")
 _V15_DEV2_POLICY_KEYS = ("off_task_rule",)
 _V15_DEV2_KEYS = ("off_task_span_required",)
@@ -134,12 +142,18 @@ _V15_DEV5_POLICY_KEYS = ("exclude_prev_intervened", "prev_cycle_carryover")
 _V15_DEV6_KEYS = ("hs_rule",)
 _V15_DEV8_KEYS = ("D_requires_edit",)
 _V31_KEYS = ("E_hyp_rule", "ru_rule1", "map_overlap_function", "structure_wrap_fragments")
+_V32_KEYS = ("D_S_rule", "E_retest_rule")
 
 
 def config_for_rule_version(version: str, overrides: dict[str, Any] | None = None) -> dict[str, Any]:
     """指定した規則の版の設定（仕様 v1.4 §10：v1.3 の規則でも同じログを再生できること）。"""
     v = RULE_VERSION_ALIASES.get(version, version)
     cfg = copy.deepcopy(DEFAULT_CONFIG)
+    if v.startswith("v1.") or v in ("v3-same-cycle", "v3.1-same-cycle"):
+        # v3.2 で足した D_adapt・S と E の再テスト型の設定を外す（v3.1-same-cycle 以前の config_hash と一致する）
+        for k in _V32_KEYS:
+            cfg.pop(k)
+        cfg["rule_version"] = v
     if v.startswith("v1.") or v == "v3-same-cycle":
         # v3.1 で足した E の仮説型・規則1・条件付き支援の条件・関数の対応付けの重なり・断片の再解析・I の新規作成の
         # 設定を外す（v3-same-cycle 以前の config_hash と一致する。I の新規作成は従来どおり 0.80 で動く）
@@ -203,7 +217,8 @@ def config_for_rule_version(version: str, overrides: dict[str, Any] | None = Non
             for k in _V14_ONLY_KEYS:
                 cfg.pop(k)
     elif v not in (DEFAULT_CONFIG["rule_version"], "v1.5-dev.1", "v1.5-dev.2", "v1.5-dev.3", "v1.5-dev.4",
-                   "v1.5-dev.5", "v1.5-dev.6", "v1.5-dev.7", "v1.5-dev.8", "v3-same-cycle"):
+                   "v1.5-dev.5", "v1.5-dev.6", "v1.5-dev.7", "v1.5-dev.8", "v3-same-cycle",
+                   "v3.1-same-cycle"):
         raise ValueError(f"unknown rule_version: {version}（使えるもの: v1.3, v1.4, "
                          f"{', '.join(sorted(set(RULE_VERSION_ALIASES.values())))}）")
     if overrides:

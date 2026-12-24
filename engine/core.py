@@ -170,11 +170,12 @@ class Engine:
         # 課題ごとの E も同じ定義（v3.1）。手で打った文字（写しと判定されなかったもの）が残っているか
         from .clex import lex
         from .ru import token_origins
-        from .ru_cycle import hand_typed_remains
+        from .ru_cycle import typing_counts_as_hand
         kinds = [origin_kind(o) for o in token_origins(self.doc, lex(self.doc.text).tokens)]
-        typed_remains = hand_typed_remains(kinds, self.cfg["thresholds"].get("E_transcribed_ratio_max", 0.8))
+        typed_remains = typing_counts_as_hand(kinds, self.cfg["thresholds"].get("E_transcribed_ratio_max", 0.8),
+                                              self.cfg.get("D_S_rule") == "hand_changes_only")
         E = _compute_E(tr, unk, self.cfg.get("E_edit_rule", "any"), self.cfg.get("E_run_rule", "any"),
-                       self.cfg.get("E_hyp_rule"), typed_remains)
+                       self.cfg.get("E_hyp_rule"), typed_remains, self.cfg.get("E_retest_rule"))
         self.task_E[tr.task_id] = {"E": E, "unknown_reasons": unk, "runs": len(tr.runs), "edits": len(tr.edits),
                                    "phase": tr.phase}
         self._task_trace = None

@@ -33,7 +33,7 @@ def full_code_cycle(log, feats=None, prog=PROG_A):
 
 
 def test_config_and_rule_version():
-    assert V3["rule_version"] == "v3.1-same-cycle" and V3["policy"]["decision_rule"] == "same_cycle"
+    assert V3["rule_version"] == "v3.2-same-cycle" and V3["policy"]["decision_rule"] == "same_cycle"
     assert V30["policy"]["decision_rule"] == "same_cycle" and "E_hyp_rule" not in V30
     assert LEGACY["policy"]["decision_rule"] == "hs_now_ru_prev"
 
@@ -353,7 +353,7 @@ def test_replay_reproduces_same_decisions():
     live = Engine(V3)
     got = [d for ev in ordered(log.events) if (d := live.ingest(ev)) is not None]
     assert [d.to_dict() for d in got] == [d.to_dict() for d in a.decisions]
-    assert all(d.rule_version == "v3.1-same-cycle" for d in a.decisions)
+    assert all(d.rule_version == "v3.2-same-cycle" for d in a.decisions)
 
 
 # ---------------------------------------------------------------- RU の特徴量：複数のブロック
