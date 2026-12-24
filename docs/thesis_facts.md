@@ -7,7 +7,7 @@ API キー・管理トークン・サーバの IP と URL・学籍番号・氏�
 |---|---|
 | 判定規則の版（rule_version） | `v3.2-same-cycle` 〔engine/config.py〕 |
 | config_hash | `510fa43a3a8770cf` 〔engine/config.py の config_hash()〕 |
-| コミット | `4338cc5`（このコードで実験する。feature/azure への取り込みは未） |
+| コミット | `b87006d`（このコードで実験する。feature/azure への取り込みは未） |
 | 記録の版 | `rec-2` 〔server/version.py の RECORD_VERSION〕 |
 | 作成日 | 2026-12-24 |
 
@@ -34,7 +34,7 @@ API キー・管理トークン・サーバの IP と URL・学籍番号・氏�
 - 同時に動かすコンテナ 2 個（`max_concurrent`）、待ち行列の上限 60 秒、docker の起動を含む全体の上限 60 秒。
 
 ### 自動テスト
-- `python -m pytest -q`：**608 件、すべて通過**（2026-12-24、コミット `4338cc5`）。LLM の呼び出しはすべて台本（モック）。
+- `python -m pytest -q`：**619 件、すべて通過**（2026-12-24、コミット `b87006d`）。LLM の呼び出しはすべて台本（モック）。
 
 ## 2. LLM の設定（4.3節・付録D）〔server_config.json・server/settings.py〕
 
@@ -216,7 +216,7 @@ feedback には、満たしていない観点について学習者が次に考�
 ````
 
 ### 3-4. 自己説明の観点（2 概念分）
-観点のファイルは `rubrics.yaml` ではなく **`supports/rubrics.json`**（JSON）。全 4 概念（deref_assign・ptr_param_def・ptr_call・loop_index）のうち 2 つを原文で示す。状態はすべて draft。
+観点のファイルは `rubrics.yaml` ではなく **`supports/rubrics.json`**（JSON）。全 4 概念（deref_assign・ptr_param_def・ptr_call・loop_index）のうち 2 つを原文で示す。状態はすべて reviewed（2026-12-24）。
 ````json
 {
   "deref_assign": {
@@ -897,7 +897,9 @@ void double_square(int x, int *d, int *sq) {
 | main_minmax | reviewed 2／draft 0 | reviewed 1／draft 0 | reviewed 4／draft 0 | reviewed 3／draft 0 | reviewed・reviewed |
 | main_sumavg | reviewed 2／draft 0 | reviewed 1／draft 0 | reviewed 4／draft 0 | reviewed 3／draft 0 | reviewed・reviewed |
 | main_scale | reviewed 2／draft 0 | reviewed 1／draft 0 | reviewed 4／draft 0 | reviewed 3／draft 0 | reviewed・reviewed |
-- 2026-12-24 に研究者の指示で、全問と、誤解の一覧（6 件）・自己説明の観点（4 概念）をすべて reviewed にした（`python -m server.support_review mark reviewed`）。全問の一覧は docs/支援問題一覧.md。
+- 2026-12-24 に研究者が docs/支援問題一覧.md の全問を確認し、全問と、誤解の一覧（6 件）・自己説明の観点（4 概念）をすべて reviewed にした（`python -m server.support_review mark reviewed`）。問題文・選択肢・正答・ヒントは変えていない（変える前の版と status 以外が同じことを確かめた）。**下書き（draft）は 0 問**。
+- 本検証の設定 server_config.json は `support.support_bank_status: "main"`（reviewed だけを使う）。その設定で、全問の正答をサンドボックスで実行して確かめ、4 つの演習問題 × 5 種類の支援（問題の分解・自力応用・動作予測・自己説明・質問の具体化）と一律群の Trace-and-Predict が組み立てられることをテストした〔tests/test_bank_main.py〕。
+- 問題バンクの版：`sb-1`、内容のハッシュ `bd7f7064cbff4068`（supports/*.json を正規化した JSON の sha256 の先頭 16 桁。supports/bank_lock.json）。版とハッシュはサーバの起動の記録（server_runs）と各参加者の SESSION_START（`support_bank_version`・`support_bank_hash`・`support_bank_lock_ok`）に残る。中身が記録した版から変わると、起動時と preflight で警告する〔server/support_bank.py・server/preflight.py〕。
 - 動作予測・検証、Trace-and-Predict、自己説明は、学習者のコード → AI の回答のコード → 予備問題の順に組み立てる（予備問題を使ったときは fallback と記録）〔server/support_build.py〕。
 
 ## 8. 実験の設定
@@ -918,7 +920,7 @@ void double_square(int x, int *d, int *sq) {
 - 支援の最大時間：300 秒（段階の制限時間に含まれる）。スキップできるまで：30 秒（質問の具体化（振り返り）も同じ）。スキップの理由：もう分かっている ／ 時間を使いたくない ／ 問題の意味が分からない（必ず 1 つ選ぶ）。
 - 支援の上限：同じ演習問題で実際に出す支援は 1 回（スキップも 1 回に数える。実施不能・支援なしの判定は数えない）〔engine/config.py の policy.max_supports_per_task〕。支援 1 問は、解答 1 回＋ヒント 1 回＋再挑戦 1 回まで〔server/session.py〕。
 - 支援を出す段階：主課題（main）だけ〔policy.support_enabled_phases〕。
-- **今の server_config.json にはテスト用の設定が残っている**：主課題の延長 1800 秒（`phase_time_extra_s`）、長い離席（`session.long_break.enabled: true`）、下書きの問題も使う（`support_bank_status: pilot`）。本検証の前に戻す（`python -m server.preflight --main` で確かめる）。
+- **今の server_config.json にはテスト用の設定が残っている**：主課題の延長 1800 秒（`phase_time_extra_s`）、長い離席（`session.long_break.enabled: true`）。本検証の前に戻す（支援問題の設定は 2026-12-24 に "main" にした）（`python -m server.preflight --main` で確かめる）。
 
 ### 判定に使う閾値（設定ファイルの値）〔engine/config.py〕
 | 名前 | 値 | 使い方 |
@@ -954,7 +956,7 @@ void double_square(int x, int *d, int *sq) {
 ### 学籍番号の扱い
 - 保存場所：サーバのデータベース（data/events.sqlite3）の `accounts` 表（ログイン ID＝学籍番号とパスワードのハッシュ）と `account_participants` 表（ログイン ID と仮の参加者 ID の対応）だけ〔server/store.py・server/app.py の register_account〕。記録（events）は仮の参加者 ID（P001 など）で残す。
 - 分析用の書き出しに含まれないことの確認：テスト用のアプリで、ログイン ID「ZZLOGIN98765」のアカウントを作って開始し、「ログと判定結果をダウンロード（zip）」（19 ファイル）と「分析用の表をダウンロード（zip）」（11 ファイル）の中身を検索した結果、**どのファイルにも含まれていなかった**（2026-12-24 に確認）。学籍番号を出すのは管理画面の「アカウントの一覧（CSV）」だけ。
-- 支援問題のバンクの状態（support_bank_status）：全問 reviewed になったので、本検証で "main"（reviewed だけを使う）にしても使える問題の数は変わらない。
+- 支援問題のバンクの状態（support_bank_status）："main"（reviewed だけを使う）。全問 reviewed なので使える問題の数は pilot と同じ。
 - 削除する手順：**ある**。管理画面の「テスト用の参加者の削除」（`delete_participant`）で、その参加者の記録・参加者表の行・参加トークン・アカウント（学籍番号）を消し、消したことを `deleted_participants` 表に残す（消す前にバックアップを作る）〔server/store.py・server/app.py〕。暗号化したバックアップに残った分の扱いは、コードからは**不明**。
 
 ### 同意書の本文（データの保存期間・削除・問い合わせ）〔instruments/consent.md〕
