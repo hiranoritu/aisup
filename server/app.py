@@ -310,13 +310,22 @@ class App:
             pass
         return out
 
+    def sandbox_toolchain(self) -> dict[str, Any]:
+        f = getattr(self.sandbox, "toolchain", None)
+        try:
+            return f() if callable(f) else {"image": self.server_cfg["sandbox"]["image"], "image_id": None, "gcc": None}
+        except Exception:     # 記録のための情報なので、取れなくても止めない
+            return {"image": self.server_cfg["sandbox"]["image"], "image_id": None, "gcc": None}
+
     def record_server_run(self) -> dict[str, Any]:
         """サーバの起動を記録する（コミット・タグ・規則の版・設定のハッシュ。論文に載せる版と一致させるため）。"""
         info = {"app_version": app_version(), "rule_version": self.engine_cfg["rule_version"],
                 "config_hash": config_hash(self.engine_cfg), "server_config_hash": self.server_cfg_hash,
                 "llm_provider": self.server_cfg["llm_provider"],
                 "support_generation": self.server_cfg["support"]["support_generation"],
-                "support_bank_status": self.server_cfg["support"]["support_bank_status"]}
+                "support_bank_status": self.server_cfg["support"]["support_bank_status"],
+                # 2026-12-24：実行イメージの ID と gcc の版（実験中に変わっていないかを確かめる）
+                "sandbox_toolchain": self.sandbox_toolchain()}
         self.store.add_server_run(self.clock(), info)
         return info
 

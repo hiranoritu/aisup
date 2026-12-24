@@ -684,7 +684,8 @@ class ParticipantSession:
                 "app_version": app_version(), "record_version": RECORD_VERSION,
                 "structure_analyzer": getattr(self.engine.analyzer, "version_label", self.engine.analyzer.name),
                 "phases": [p["id"] for p in self.app.phases],
-                "sandbox_image": self.app.server_cfg["sandbox"]["image"]}, task_id="")
+                "sandbox_image": self.app.server_cfg["sandbox"]["image"],
+                "sandbox_toolchain": self.app.sandbox_toolchain()}, task_id="")
 
     def hello(self, page_id: str, info: dict[str, Any]) -> dict[str, Any]:
         """ページを開いたとき。初回は同意フェーズを始め、2回目以降は SESSION_RESUME を記録する。"""
@@ -1721,7 +1722,10 @@ def _validate_answer(item: dict[str, Any], ans: Any) -> None:
             raise BadRequest(f"{item['id']}: choices")
     elif t == "scale":
         lo, hi = item.get("min", 1), item.get("max", 7)
-        if not isinstance(ans, int) or not lo <= ans <= hi:
+        na = (item.get("na") or {}).get("value")
+        if na is not None and ans == na:
+            return                     # 2026-12-24：「表示されなかった」など、数値とは別の値
+        if not isinstance(ans, int) or isinstance(ans, bool) or not lo <= ans <= hi:
             raise BadRequest(f"{item['id']}: scale")
     elif t in ("text", "code"):
         if not isinstance(ans, str) or len(ans) > 5000:

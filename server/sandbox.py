@@ -67,6 +67,25 @@ class DockerSandbox:
         except (OSError, subprocess.TimeoutExpired):
             return False
 
+    def toolchain(self) -> dict[str, Any]:
+        """実行イメージの ID とコンパイラの版（2026-12-24。実験中に変わっていないかを記録で確かめるため）。"""
+        if hasattr(self, "_toolchain"):
+            return self._toolchain
+        out: dict[str, Any] = {"image": self.cfg.image, "image_id": None, "gcc": None}
+        try:
+            p = subprocess.run([self.cfg.docker, "image", "inspect", "--format", "{{.Id}}", self.cfg.image],
+                               capture_output=True, text=True, timeout=10)
+            if p.returncode == 0:
+                out["image_id"] = p.stdout.strip()
+            p = subprocess.run([self.cfg.docker, "run", "--rm", "--network", "none", "--entrypoint", "gcc",
+                                self.cfg.image, "--version"], capture_output=True, text=True, timeout=30)
+            if p.returncode == 0 and p.stdout:
+                out["gcc"] = p.stdout.splitlines()[0].strip()
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        self._toolchain = out
+        return out
+
     def run(self, src: str, stdins: list[str]) -> RunOutcome:
         """同時実行数を max_concurrent までに抑えて実行する（仕様 v1.2 §15.6）。"""
         t0 = time.monotonic()

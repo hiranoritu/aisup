@@ -10,7 +10,7 @@
   "decompose": [
     {
       "id": "swap-dec-1",
-      "status": "draft",
+      "status": "reviewed",
       "question": "swap_ptr を完成させて、main の x と y を入れ替えるには、どんな手順で考えればよいですか。正しい手順の並びを選んでください。",
       "steps": [
         "swap_ptr の引数を、int へのポインタ（int *a, int *b）にする",
@@ -48,7 +48,7 @@
     },
     {
       "id": "swap-dec-2",
-      "status": "draft",
+      "status": "reviewed",
       "question": "swap_value では x と y が入れ替わらない理由を確かめ、swap_ptr で入れ替えるまでの手順として正しいものはどれですか。",
       "steps": [
         "swap_value を実行して、呼んだ後も x と y が変わらないことを確かめる",
@@ -81,7 +81,7 @@
   "apply_variation": [
     {
       "id": "swap-app-1",
-      "status": "draft",
+      "status": "reviewed",
       "question": "関数 rotate を完成させてください。3 つの変数の値を a→b→c→a の向きに 1 つずつ移します（a の値が b に、b の値が c に、c の値が a に入ります）。main はそのままでかまいません。",
       "starter_code": "#include <stdio.h>\n\nvoid rotate(int *a, int *b, int *c) {\n    /* ここに書く */\n}\n\nint main(void) {\n    int x, y, z;\n    if (scanf(\"%d %d %d\", &x, &y, &z) != 3) return 1;\n    rotate(&x, &y, &z);\n    printf(\"x=%d y=%d z=%d\\n\", x, y, z);\n    return 0;\n}\n",
       "reference_solution": "#include <stdio.h>\n\nvoid rotate(int *a, int *b, int *c) {\n    int tmp = *c;\n    *c = *b;\n    *b = *a;\n    *a = tmp;\n}\n\nint main(void) {\n    int x, y, z;\n    if (scanf(\"%d %d %d\", &x, &y, &z) != 3) return 1;\n    rotate(&x, &y, &z);\n    printf(\"x=%d y=%d z=%d\\n\", x, y, z);\n    return 0;\n}\n",
@@ -105,7 +105,7 @@
   "predict_fallback": [
     {
       "id": "swap-pre-1",
-      "status": "draft",
+      "status": "reviewed",
       "program": "#include <stdio.h>\n\nvoid f(int a, int *b) {\n    a = a + 1;\n    *b = *b + 1;\n}\n\nint main(void) {\n    int x = 1, y = 1;\n    f(x, &y);\n    printf(\"x=%d y=%d\\n\", x, y);\n    return 0;\n}\n",
       "stdin": "",
       "answer": "x=1 y=2\n",
@@ -128,7 +128,7 @@
     },
     {
       "id": "swap-pre-2",
-      "status": "draft",
+      "status": "reviewed",
       "program": "#include <stdio.h>\n\nvoid copy_swap(int *a, int *b) {\n    *a = *b;\n    *b = *a;\n}\n\nint main(void) {\n    int x = 4, y = 9;\n    copy_swap(&x, &y);\n    printf(\"x=%d y=%d\\n\", x, y);\n    return 0;\n}\n",
       "stdin": "",
       "answer": "x=9 y=9\n",
@@ -150,7 +150,7 @@
     },
     {
       "id": "swap-pre-3",
-      "status": "draft",
+      "status": "reviewed",
       "program": "#include <stdio.h>\n\nint main(void) {\n    int a = 5;\n    int *p = &a;\n    *p = 8;\n    printf(\"a=%d *p=%d\\n\", a, *p);\n    return 0;\n}\n",
       "stdin": "",
       "answer": "a=8 *p=8\n",
@@ -168,7 +168,7 @@
     },
     {
       "id": "swap-pre-4",
-      "status": "draft",
+      "status": "reviewed",
       "program": "#include <stdio.h>\n\nvoid add(int *p, int v) {\n    *p = *p + v;\n    v = 0;\n}\n\nint main(void) {\n    int s = 1, k = 5;\n    add(&s, k);\n    printf(\"s=%d k=%d\\n\", s, k);\n    return 0;\n}\n",
       "stdin": "",
       "answer": "s=6 k=5\n",
@@ -192,7 +192,7 @@
   "self_explain_fallback": [
     {
       "id": "swap-exp-1",
-      "status": "draft",
+      "status": "reviewed",
       "code": "#include <stdio.h>\n\n/* 値渡しの swap：a と b を入れ替えようとしている */\nvoid swap_value(int a, int b) {\n    int tmp = a;\n    a = b;\n    b = tmp;\n}\n\n/* ポインタを使った swap */\nvoid swap_ptr(int *a, int *b) {\n    int tmp = *a;\n    *a = *b;\n    *b = tmp;\n}\n\nint main(void) {\n    int x, y;\n    if (scanf(\"%d %d\", &x, &y) != 2) return 1;\n\n    swap_value(x, y);\n    printf(\"value: x=%d y=%d\\n\", x, y);\n\n    swap_ptr(&x, &y);\n    printf(\"pointer: x=%d y=%d\\n\", x, y);\n    return 0;\n}\n",
       "lines": [
         12,
@@ -209,7 +209,7 @@
     },
     {
       "id": "swap-exp-2",
-      "status": "draft",
+      "status": "reviewed",
       "code": "#include <stdio.h>\n\n/* 値渡しの swap：a と b を入れ替えようとしている */\nvoid swap_value(int a, int b) {\n    int tmp = a;\n    a = b;\n    b = tmp;\n}\n\n/* ポインタを使った swap */\nvoid swap_ptr(int *a, int *b) {\n    int tmp = *a;\n    *a = *b;\n    *b = tmp;\n}\n\nint main(void) {\n    int x, y;\n    if (scanf(\"%d %d\", &x, &y) != 2) return 1;\n\n    swap_value(x, y);\n    printf(\"value: x=%d y=%d\\n\", x, y);\n\n    swap_ptr(&x, &y);\n    printf(\"pointer: x=%d y=%d\\n\", x, y);\n    return 0;\n}\n",
       "lines": [
         11
@@ -224,7 +224,7 @@
     },
     {
       "id": "swap-exp-3",
-      "status": "draft",
+      "status": "reviewed",
       "code": "#include <stdio.h>\n\n/* 値渡しの swap：a と b を入れ替えようとしている */\nvoid swap_value(int a, int b) {\n    int tmp = a;\n    a = b;\n    b = tmp;\n}\n\n/* ポインタを使った swap */\nvoid swap_ptr(int *a, int *b) {\n    int tmp = *a;\n    *a = *b;\n    *b = tmp;\n}\n\nint main(void) {\n    int x, y;\n    if (scanf(\"%d %d\", &x, &y) != 2) return 1;\n\n    swap_value(x, y);\n    printf(\"value: x=%d y=%d\\n\", x, y);\n\n    swap_ptr(&x, &y);\n    printf(\"pointer: x=%d y=%d\\n\", x, y);\n    return 0;\n}\n",
       "lines": [
         24
@@ -238,7 +238,7 @@
     }
   ],
   "predict_inputs": {
-    "status": "draft",
+    "status": "reviewed",
     "inputs": [
       "3 5\n",
       "-1 7\n",
@@ -247,7 +247,7 @@
     "comment": "x と y が違う値の入力だけにした（同じ値だと、入れ替えの誤解の出力が正答と同じになるため）"
   },
   "predict_harness": {
-    "status": "draft",
+    "status": "reviewed",
     "program": "#include <stdio.h>\n\n/*@AI_FUNCTIONS@*/\n\nint main(void) {\n    int x, y;\n    if (scanf(\"%d %d\", &x, &y) != 2) return 1;\n    swap_ptr(&x, &y);\n    printf(\"x=%d y=%d\\n\", x, y);\n    return 0;\n}\n",
     "comment": "AI の回答が swap_ptr の定義だけのときに組み込む枠。swap_value は使わない（AI が swap_value も書いた場合に重複しないように）"
   }

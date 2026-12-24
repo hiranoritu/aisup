@@ -22,8 +22,8 @@ def _with_support_and_posttest(app):
     s.emit("SUPPORT_RATING", {"opportunity_id": "o9", "rating": 3, "rating_label": "やや必要だった"})
     s.emit("SUPPORT_END", {"opportunity_id": "o9", "reason": "completed"})
     to_phase(s, "posttest")
-    # post1 の正答は 0、post2 の正答は 2。post7 はコードを書く問題（自動採点なし）
-    s.save_answers({"post1": 0, "post2": 1, "post7": "int main(void){return 0;}"}, final=True)
+    # post1 の正答は 1（B2 版。2026-12-24 に差し替え）、post2 の正答は 2。post7 はコードを書く問題（自動採点なし）
+    s.save_answers({"post1": 1, "post2": 1, "post7": "int main(void){return 0;}"}, final=True)
     return s
 
 

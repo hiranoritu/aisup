@@ -133,7 +133,8 @@ def _load(name):
 def test_pre_and_post_forms():
     """2026-12-15：事前テストは前提知識テスト（pre-2）に変えた。事後テストはポインタの問題（B 版）のまま。"""
     a, b = _load("pretest"), _load("posttest")
-    assert (a["form"], a["pretest_version"], b["form"]) == ("pre-3", "pre-3", "B")
+    # 2026-12-24：事後テストの post1・post3・post4 を差し替えて B2 版
+    assert (a["form"], a["pretest_version"], b["form"]) == ("pre-3", "pre-3", "B2")
     assert [it["id"] for it in a["items"]] == ["P1", "P2", "P3", "P4", "P5", "P6", "Q1", "Q2"]
     assert [it["category"] for it in a["items"]] == ["prereq"] * 6 + ["pointer_check"] * 2
     for it in a["items"]:

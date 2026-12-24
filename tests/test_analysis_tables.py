@@ -64,7 +64,7 @@ def build(tmp_path):
     script.grade = lambda u: GRADE_ALL
     app = make_app(tmp_path, script, server_overrides={"phases": PHASES})
     s1 = run_participant(app, script, "adaptive", {"bg1": 0, "bg2": 0, "bg3": 1},
-                         {"P1": 0, "P2": 1, "P3": 0}, {"post1": 0, "post2": 2, "post3": 1, "post4": 2})
+                         {"P1": 0, "P2": 1, "P3": 0}, {"post1": 1, "post2": 2, "post3": 2, "post4": 3})
     s2 = run_participant(app, script, "uniform", {"bg1": 0, "bg2": 2, "bg3": 2},
                          {"P1": "dont_know", "Q1": 0, "Q2": 0}, {})
     lt = app.create_participant(None, "adaptive", note="loadtest")
@@ -114,7 +114,7 @@ def test_participant_table_values(tmp_path):
     # u は Q1・Q2 とも正解 → ポインタ既習の疑い。P1 は「分からない」
     assert u["prereq_score"] == 0 and u["pointer_check_score"] == 2 and u["pointer_prior_flag"] == 1
     assert u["dont_know_count"] == 1
-    # 事後 B 版の正解：post1=0, post2=2, post3=1, post4=2 → 4 問正解
+    # 事後 B2 版（2026-12-24）の正解：post1=1, post2=2, post3=2, post4=3 → 4 問正解
     assert a["posttest_score"] == 4 and u["posttest_score"] == 0 and u["posttest_answered"] == 0
     assert a["attention_pass"] is True and u["attention_pass"] is False
     assert a["q_effort"] == 4 and a["q_data_use"] == 0
@@ -159,7 +159,7 @@ def test_test_table(tmp_path):
     assert pre["P1"]["submitted"] is True and pre["P1"]["instrument_version"] and pre["P1"]["pretest_version"] == "pre-3"
     assert pre["P1"]["answer_first_s"] is not None and pre["P1"]["answer_first_s"] >= 0
     post = {r["item_id"]: r for r in mine if r["phase"] == "posttest"}
-    assert post["post1"]["form"] == "B" and post["post1"]["correct"] is True and post["post1"]["result"] is None
+    assert post["post1"]["form"] == "B2" and post["post1"]["correct"] is True and post["post1"]["result"] is None
     assert post["post7"]["type"] == "code" and post["post7"]["correct"] is None   # 記述は人手で採点（manual_score）
 
 

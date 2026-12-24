@@ -190,6 +190,13 @@ function formItem(it, num, kind) {
     }
     if (it.labels) row.append(el("span", { class: "note", text: it.labels[1] }));
     wrap.append(row);
+    // 2026-12-24：数値とは別の答え（例：「表示されなかった」）。値は it.na.value（数値ではない）で記録する
+    if (it.na) {
+      const r = el("input", { type: "radio", name, value: String(it.na.value) });
+      r.checked = cur === it.na.value;
+      r.onchange = () => set(it.na.value);
+      wrap.append(el("label", { class: "choice scale-na" }, r, el("span", { text: it.na.label })));
+    }
   } else {
     const ta = el("textarea", { rows: it.type === "code" ? 8 : 3, class: it.type === "code" ? "mini-editor" : "",
       spellcheck: it.type === "code" ? "false" : "true" });

@@ -240,6 +240,15 @@ def participant_row(p: dict[str, Any], evs: list[Event], eng: Engine, instrument
         if it.get("type") == "note":
             continue
         row[it["id"]] = qn.get(it["id"], {}).get("answer")
+        if it.get("na"):
+            # 2026-12-24：「表示されなかった」と実際の支援の提示回数の食い違いの印（1＝食い違う、0＝合う、None＝回答なし）
+            a, shown = row[it["id"]], row.get("supports_shown", 0)
+            said_none = a == it["na"]["value"]
+            row[f"{it['id']}_mismatch"] = None if a in (None, "") else int(said_none != (shown == 0))
+            if "impute_if_no_support" in it:
+                # 提示 0 回の人を最低値（1）とした値。提示があった人は数値の回答（「表示されなかった」なら None）
+                row[f"{it['id']}_imputed"] = it["impute_if_no_support"] if shown == 0 else \
+                    (a if isinstance(a, int) else None)
     att = next((it for it in qinst.get("items", []) if it.get("attention_check")), None)
     if att is not None:
         a = row.get(att["id"])

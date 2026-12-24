@@ -4,6 +4,7 @@
 作る）は Docker のサンドボックスで確かめる（ない環境では飛ばす）。それ以外は決定的な偽サンドボックスで確かめる。
 """
 import copy
+import os
 import json
 
 import pytest
@@ -22,6 +23,9 @@ TASKS = ["main_swap", "main_minmax", "main_sumavg", "main_scale"]
 SB = DockerSandbox()
 needs_docker = pytest.mark.skipif(not SB.available(), reason="Docker か sandbox イメージ（aisup-sandbox:1）がない")
 CFG = make_server_config()
+
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def bank(mode="pilot"):
@@ -70,8 +74,34 @@ def test_schema_validation_fails_on_missing_items():
             validate_task_bank(d, "main_swap", mis, rub)
 
 
-def test_draft_items_are_not_used_in_main_mode():
+def _drafted_dir(tmp_path):
+    """2026-12-24 に全問を reviewed にしたので、下書きの扱いは、写したバンクをすべて draft に戻して確かめる。"""
+    import shutil
+    d = tmp_path / "supports"
+    shutil.copytree(os.path.join(ROOT, "supports"), d)
+    for f in d.glob("*.json"):
+        data = json.loads(f.read_text(encoding="utf-8"))
+        def walk(x):
+            if isinstance(x, dict):
+                if x.get("status") in ("draft", "reviewed"):
+                    x["status"] = "draft"
+                for v in x.values():
+                    walk(v)
+            elif isinstance(x, list):
+                for v in x:
+                    walk(v)
+        walk(data)
+        f.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    return str(d)
+
+
+def test_all_items_are_reviewed():
     b = bank("main")
+    assert not b.warnings and all(b.items(t, "decompose") for t in TASKS)
+
+
+def test_draft_items_are_not_used_in_main_mode(tmp_path):
+    b = load_bank(_drafted_dir(tmp_path), list(TASKS), "main")
     assert b.items("main_swap", "decompose") == [] and b.warnings      # 下書きのままなので警告が出る
     rb = RuleSupportBuilder(FakeSandbox(), CFG, b)
     g = rb.generate("decompose", "o1", ctx())
@@ -81,8 +111,9 @@ def test_draft_items_are_not_used_in_main_mode():
 
 
 def test_main_mode_warns_at_startup(tmp_path, capsys):
-    app = make_app(tmp_path, Script(), server_overrides={"support": {"support_generation": "rule",
-                                                                     "support_bank_status": "main"}})
+    app = make_app(tmp_path / "app", Script(), server_overrides={"support": {"support_generation": "rule",
+                                                                             "support_bank_status": "main",
+                                                                             "supports_dir": _drafted_dir(tmp_path)}})
     assert app.bank_warnings and any("main_swap" in w for w in app.bank_warnings)
     assert "支援問題バンク" in capsys.readouterr().err
 
@@ -178,7 +209,7 @@ def test_predict_falls_back_when_two_distractors_cannot_be_made():
                                                                 ctx(code=t.reference_solution))
     assert g.ok and g.meta["source"] == "fallback" and g.meta["bank_kind"] == "predict_fallback"
     assert g.meta["construction_tried"][0]["reason"] == "insufficient_distractors"
-    assert g.meta["bank_status"] == "draft" and g.meta["repeat_shown"] == 0
+    assert g.meta["bank_status"] == "reviewed" and g.meta["repeat_shown"] == 0
     assert len(g.public["choices"]) >= 3
 
 

@@ -3,7 +3,7 @@
   "concepts": {
     "deref_assign": {
       "title": "参照外し・アドレス演算子を含む代入",
-      "status": "draft",
+      "status": "reviewed",
       "hint": "* が付いた変数は「その変数が指している先」を表します。どの変数の値が読まれ、どの変数に書き込まれるかを考えてみてください。",
       "criteria": [
         {
@@ -26,7 +26,7 @@
     },
     "ptr_param_def": {
       "title": "ポインタや配列を引数に取る関数の定義",
-      "status": "draft",
+      "status": "reviewed",
       "hint": "この関数が受け取るのは値ですか、アドレスですか。受け取ったものを使って、関数の外の何を変えられるかを考えてみてください。",
       "criteria": [
         {
@@ -49,7 +49,7 @@
     },
     "ptr_call": {
       "title": "ポインタや配列を渡す関数の呼び出し",
-      "status": "draft",
+      "status": "reviewed",
       "hint": "& を付けると何が渡りますか。呼び出しの後で、main の変数がどうなっているかを考えてみてください。",
       "criteria": [
         {
@@ -68,7 +68,7 @@
     },
     "loop_index": {
       "title": "ループの中での配列の添字の操作",
-      "status": "draft",
+      "status": "reviewed",
       "hint": "i が 0 のとき、1 のとき、最後のときに、それぞれどの要素を扱っているかを書き出してみてください。",
       "criteria": [
         {

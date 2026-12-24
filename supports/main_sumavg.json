@@ -10,7 +10,7 @@
   "decompose": [
     {
       "id": "sumavg-dec-1",
-      "status": "draft",
+      "status": "reviewed",
       "question": "sum_ptr と平均の計算を完成させるには、どんな手順で考えればよいですか。正しい手順の並びを選んでください。",
       "steps": [
         "sum を 0 にし、p が指す先の値 *p を sum に足す",
@@ -49,7 +49,7 @@
     },
     {
       "id": "sumavg-dec-2",
-      "status": "draft",
+      "status": "reviewed",
       "question": "sum_ptr で、ポインタを使って配列をたどる手順として正しいものはどれですか。",
       "steps": [
         "終わりの位置 end = p + n を求める",
@@ -81,7 +81,7 @@
   "apply_variation": [
     {
       "id": "sumavg-app-1",
-      "status": "draft",
+      "status": "reviewed",
       "question": "関数 sum_positive を完成させてください。p から始まる n 個の int のうち、正の値（0 より大きい値）だけを足した合計を返します。sum_ptr と同じく、添字ではなくポインタでたどってください。main はそのままでかまいません。",
       "starter_code": "#include <stdio.h>\n\nint sum_positive(int *p, int n) {\n    /* ここに書く */\n    return 0;\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    printf(\"sum=%d\\n\", sum_positive(a, n));\n    return 0;\n}\n",
       "reference_solution": "#include <stdio.h>\n\nint sum_positive(int *p, int n) {\n    int sum = 0;\n    int *end = p + n;\n    while (p < end) {\n        if (*p > 0) sum = sum + *p;\n        p++;\n    }\n    return sum;\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    printf(\"sum=%d\\n\", sum_positive(a, n));\n    return 0;\n}\n",
@@ -110,7 +110,7 @@
   "predict_fallback": [
     {
       "id": "sumavg-pre-1",
-      "status": "draft",
+      "status": "reviewed",
       "program": "#include <stdio.h>\n\nint main(void) {\n    int a[4] = {3, 5, 7, 9};\n    int *p = a;\n    p++;\n    printf(\"%d %d\\n\", *p, *(p + 2));\n    return 0;\n}\n",
       "stdin": "",
       "answer": "5 9\n",
@@ -129,7 +129,7 @@
     },
     {
       "id": "sumavg-pre-2",
-      "status": "draft",
+      "status": "reviewed",
       "program": "#include <stdio.h>\n\nint sum3(int *p) {\n    return *p + *(p + 1) + *(p + 2);\n}\n\nint main(void) {\n    int a[5] = {1, 2, 3, 4, 5};\n    printf(\"%d %d\\n\", sum3(a), sum3(a + 2));\n    return 0;\n}\n",
       "stdin": "",
       "answer": "6 12\n",
@@ -147,7 +147,7 @@
     },
     {
       "id": "sumavg-pre-3",
-      "status": "draft",
+      "status": "reviewed",
       "program": "#include <stdio.h>\n\nvoid add_all(int *p, int n, int v) {\n    for (int i = 0; i < n; i++) {\n        *(p + i) = *(p + i) + v;\n    }\n}\n\nint main(void) {\n    int a[3] = {1, 2, 3};\n    add_all(a, 3, 10);\n    printf(\"%d %d %d\\n\", a[0], a[1], a[2]);\n    return 0;\n}\n",
       "stdin": "",
       "answer": "11 12 13\n",
@@ -169,7 +169,7 @@
     },
     {
       "id": "sumavg-pre-4",
-      "status": "draft",
+      "status": "reviewed",
       "program": "#include <stdio.h>\n\nint main(void) {\n    int a[4] = {1, 2, 3, 5};\n    int *p = a;\n    int s = 0;\n    for (int i = 0; i < 4; i++) {\n        s = s + *p;\n        p++;\n    }\n    printf(\"s=%d avg=%.2f\\n\", s, (double)s / 4);\n    return 0;\n}\n",
       "stdin": "",
       "answer": "s=11 avg=2.75\n",
@@ -189,7 +189,7 @@
   "self_explain_fallback": [
     {
       "id": "sumavg-exp-1",
-      "status": "draft",
+      "status": "reviewed",
       "code": "#include <stdio.h>\n\n/* p から始まる n 個の int の合計を返す（ポインタでたどる） */\nint sum_ptr(int *p, int n) {\n    int sum = 0;\n    int *end = p + n;\n    while (p < end) {\n        sum = sum + *p;\n        p++;\n    }\n    return sum;\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    int sum = sum_ptr(a, n);\n    double avg = (double)sum / n;\n    printf(\"sum=%d avg=%.2f\\n\", sum, avg);\n    return 0;\n}\n",
       "lines": [
         8
@@ -203,7 +203,7 @@
     },
     {
       "id": "sumavg-exp-2",
-      "status": "draft",
+      "status": "reviewed",
       "code": "#include <stdio.h>\n\n/* p から始まる n 個の int の合計を返す（ポインタでたどる） */\nint sum_ptr(int *p, int n) {\n    int sum = 0;\n    int *end = p + n;\n    while (p < end) {\n        sum = sum + *p;\n        p++;\n    }\n    return sum;\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    int sum = sum_ptr(a, n);\n    double avg = (double)sum / n;\n    printf(\"sum=%d avg=%.2f\\n\", sum, avg);\n    return 0;\n}\n",
       "lines": [
         4
@@ -217,7 +217,7 @@
     },
     {
       "id": "sumavg-exp-3",
-      "status": "draft",
+      "status": "reviewed",
       "code": "#include <stdio.h>\n\n/* p から始まる n 個の int の合計を返す（ポインタでたどる） */\nint sum_ptr(int *p, int n) {\n    int sum = 0;\n    int *end = p + n;\n    while (p < end) {\n        sum = sum + *p;\n        p++;\n    }\n    return sum;\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    int sum = sum_ptr(a, n);\n    double avg = (double)sum / n;\n    printf(\"sum=%d avg=%.2f\\n\", sum, avg);\n    return 0;\n}\n",
       "lines": [
         19
@@ -231,7 +231,7 @@
     }
   ],
   "predict_inputs": {
-    "status": "draft",
+    "status": "reviewed",
     "inputs": [
       "4\n1 2 3 4\n",
       "3\n10 20 30\n",
@@ -239,7 +239,7 @@
     ]
   },
   "predict_harness": {
-    "status": "draft",
+    "status": "reviewed",
     "program": "#include <stdio.h>\n\n/*@AI_FUNCTIONS@*/\n\nint main(void) {\n    int n;\n    int a[100];\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    int sum = sum_ptr(a, n);\n    printf(\"sum=%d avg=%.2f\\n\", sum, (double)sum / n);\n    return 0;\n}\n"
   }
 }

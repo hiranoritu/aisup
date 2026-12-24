@@ -340,7 +340,14 @@ GUIDE = """# 記入の手引き（定義の部分は下書き：研究者が確�
 # ==================================================================== make
 def make(zip_path: str, out_dir: str, seed: int, phases: list[str], cfg: dict,
          tasks_dir: str, include_notes: bool = False, allow_config_mismatch: bool = False,
-         compare_versions: Iterable[str] = ()) -> dict:
+         compare_versions: Iterable[str] = (), stage1: Optional[tuple[str, list[str]]] = None) -> dict:
+    """第2段階（HS と RU）。stage1＝(第1段階の資料の dir, 評価者の記入済みの表)：渡すと、第1段階の記入が終わっているかを
+    確かめてから作る（2026-12-24。第1段階が終わった後に第2段階を行う）。"""
+    if stage1 is not None:
+        from .labeling_stage1 import stage1_complete
+        left = stage1_complete(stage1[0], stage1[1])
+        if not stage1[1] or any(left.values()):
+            raise ValueError(f"第1段階の記入が終わっていません（未記入の数：{left}）。第1段階が終わってから第2段階を作ってください")
     manifest, logs = read_zip(zip_path)
     notes = {p["participant_id"]: p.get("note", "") for p in manifest.get("participants", [])}
     # 実験で使った判定エンジンの設定と同じでなければ作らない（システムの判定が本番と食い違うため）
@@ -392,10 +399,16 @@ def make(zip_path: str, out_dir: str, seed: int, phases: list[str], cfg: dict,
         with open(os.path.join(rdir, "items", f"{iid}.html"), "w", encoding="utf-8") as f:
             f.write(item_html(iid, it, task_text(it.cycle.task_id)))
         c = it.cycle
+        # 2026-12-24：v3（同じサイクルの判定）では、判定に使う HS はサイクルの HS（質問のうち最も深い段階）
+        same_cycle = getattr(c, "hs_cycle", None) is not None or bool(getattr(c, "prompts_detail", None))
+        sys_hs = (c.hs_cycle if same_cycle else c.hs) or "Unknown"
+        sys_state = ("Pending" if "Unknown" in (sys_hs, c.ru) else f"{sys_hs[0]}-{c.ru[0]}") if same_cycle else c.state
         rows.append({
             "item_id": iid, "participant_id": it.participant_id, "group": it.group, "cycle_id": c.cycle_id,
-            "task_id": c.task_id, "phase": c.phase, "sys_hs": c.hs or "Unknown", "sys_ru": c.ru,
-            "sys_state": c.state, "hs_reason": c.hs_reason, "ru_reason": c.ru_reason,
+            "task_id": c.task_id, "phase": c.phase, "sys_hs": sys_hs, "sys_ru": c.ru,
+            "sys_state": sys_state, "sys_hs_first": c.hs or "Unknown",
+            "hs_reason": getattr(c, "hs_cycle_reason", "") or c.hs_reason if same_cycle else c.hs_reason,
+            "ru_reason": c.ru_reason,
             "unknown_reasons": json.dumps(c.unknown_reasons, ensure_ascii=False),
             "intervened": c.intervened, "truncated_at_support": it.cutoff_t is not None,
             "contamination_suspected": c.features.get("contamination_suspected"),
@@ -626,6 +639,27 @@ def score(dir_: str, label_paths: list[str], gold_path: Optional[str] = None, sy
                 "system_unknown_rate": None if not ids else sum(x == "Unknown" for x in p) / len(ids),
                 "confusion_gold_by_system": confusion(g, p, labels, (*labels, "Unknown")),
             }
+    # 2026-12-24：システムと正解の κ、判定可能率（評価者・正解・システムごとに HS・RU・両軸）
+    for dim, labels in (("HS", HS_LABELS), ("RU", RU_LABELS)):
+        ids = [i for i in key if gold.get(i, {}).get(dim) in labels]
+        g = [gold[i][dim] for i in ids]
+        p = [key[i][sys_col[dim]] for i in ids]
+        res[f"{dim}_all"]["cohen_kappa_gold_vs_system"] = cohen_kappa(g, p) if ids else None
+    n = max(1, len(key))
+    ok = lambda v, labels: v in labels
+    res["judgeable_rate"] = {
+        "raters": {name: {"HS": sum(ok(r.get(i, {}).get("HS"), HS_LABELS) for i in key) / n,
+                          "RU": sum(ok(r.get(i, {}).get("RU"), RU_LABELS) for i in key) / n,
+                          "both": sum(ok(r.get(i, {}).get("HS"), HS_LABELS) and ok(r.get(i, {}).get("RU"), RU_LABELS)
+                                      for i in key) / n} for name, r in raters.items()},
+        "gold": {"HS": sum(ok(gold.get(i, {}).get("HS"), HS_LABELS) for i in key) / n,
+                 "RU": sum(ok(gold.get(i, {}).get("RU"), RU_LABELS) for i in key) / n,
+                 "both": sum(ok(gold.get(i, {}).get("HS"), HS_LABELS) and ok(gold.get(i, {}).get("RU"), RU_LABELS)
+                             for i in key) / n},
+        "system": {"HS": sum(key[i][sys_col["HS"]] in HS_LABELS for i in key) / n,
+                   "RU": sum(key[i][sys_col["RU"]] in RU_LABELS for i in key) / n,
+                   "both": sum(key[i][sys_col["HS"]] in HS_LABELS and key[i][sys_col["RU"]] in RU_LABELS
+                               for i in key) / n}}
     # 9状態の一致（正解の HS・RU がともに3値のどれかの項目）
     ids = [i for i in key if gold.get(i, {}).get("HS") in HS_LABELS and gold.get(i, {}).get("RU") in RU_LABELS]
     gs = [f"{gold[i]['HS'][0]}-{gold[i]['RU'][0]}" for i in ids]
@@ -664,6 +698,23 @@ def main(argv=None) -> None:
                    help="同じログを別の規則の版でも判定して key に並べる（例 v1.3。カンマ区切り）")
     m.add_argument("--allow-config-mismatch", action="store_true",
                    help="実験時と違う設定でも作る（規則を変えた再分析用。manifest に記録する）")
+    m.add_argument("--stage1-dir", help="第1段階の資料（make-stage1 の --out）。第1段階が終わっているかを確かめる")
+    m.add_argument("--stage1-labels", nargs="*", default=[], help="第1段階の評価者の記入済みの表")
+    m.add_argument("--without-stage1", action="store_true", help="第1段階なしで作る（第1段階を行わない分析だけ）")
+    m1 = sub.add_parser("make-stage1", help="第1段階（質問の種類）の資料を作る")
+    m1.add_argument("--zip", required=True)
+    m1.add_argument("--out", required=True)
+    m1.add_argument("--seed", type=int, required=True)
+    m1.add_argument("--phases", default="main")
+    m1.add_argument("--engine-config")
+    m1.add_argument("--tasks-dir", default=abspath("tasks"))
+    m1.add_argument("--include-loadtest", action="store_true")
+    m1.add_argument("--allow-config-mismatch", action="store_true")
+    s1 = sub.add_parser("score-stage1", help="第1段階の記入を集計する")
+    s1.add_argument("--dir", required=True)
+    s1.add_argument("--labels", nargs="+", required=True)
+    s1.add_argument("--gold")
+    s1.add_argument("--json")
     d = sub.add_parser("disagree", help="評価者間の一致と、合議用の不一致一覧・gold_draft.csv を作る")
     d.add_argument("--dir", required=True, help="make の --out")
     d.add_argument("--labels", nargs="+", required=True, help="評価者ごとの記入済み label_sheet（ファイル名が評価者名）")
@@ -675,13 +726,36 @@ def main(argv=None) -> None:
     s.add_argument("--system-rule-version", default="",
                    help="make の --compare-rule-version で並べた版の判定と比べる（例 v1.3）")
     a = ap.parse_args(argv)
-    if a.cmd == "make":
+    if a.cmd == "make-stage1":
+        from .labeling_stage1 import make_stage1
         if os.path.exists(a.out) and os.listdir(a.out):
             ap.error(f"{a.out} は空ではありません（上書きしない）")
         cfg = load_config(a.engine_config) if a.engine_config else make_config()
+        info = make_stage1(a.zip, a.out, a.seed, [x.strip() for x in a.phases.split(",") if x.strip()], cfg,
+                           a.tasks_dir, a.include_loadtest, a.allow_config_mismatch)
+        print(json.dumps(info, ensure_ascii=False, indent=2))
+        print(f"評価者には {os.path.join(a.out, 'for_raters')} だけを渡してください（_key は渡さない）。")
+        return
+    if a.cmd == "score-stage1":
+        from .labeling_stage1 import score_stage1
+        res = score_stage1(a.dir, a.labels, a.gold)
+        text = json.dumps(res, ensure_ascii=False, indent=2)
+        if a.json:
+            with open(a.json, "w", encoding="utf-8") as f:
+                f.write(text)
+        print(text)
+        return
+    if a.cmd == "make":
+        if os.path.exists(a.out) and os.listdir(a.out):
+            ap.error(f"{a.out} は空ではありません（上書きしない）")
+        if not a.without_stage1 and not a.stage1_dir:
+            ap.error("第1段階の資料と記入済みの表を --stage1-dir・--stage1-labels で渡してください"
+                     "（第1段階を行わないときだけ --without-stage1）")
+        cfg = load_config(a.engine_config) if a.engine_config else make_config()
         info = make(a.zip, a.out, a.seed, [x.strip() for x in a.phases.split(",") if x.strip()], cfg,
                     a.tasks_dir, a.include_loadtest, a.allow_config_mismatch,
-                    [x.strip() for x in a.compare_rule_version.split(",") if x.strip()])
+                    [x.strip() for x in a.compare_rule_version.split(",") if x.strip()],
+                    None if a.without_stage1 else (a.stage1_dir, a.stage1_labels))
         print(json.dumps(info, ensure_ascii=False, indent=2))
         print(f"評価者には {os.path.join(a.out, 'for_raters')} だけを渡してください（_key は渡さない）。")
     elif a.cmd == "disagree":

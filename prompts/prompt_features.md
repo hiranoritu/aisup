@@ -81,5 +81,5 @@
 
 ## 運用
 
-- temperature=0。モデル名・プロンプト版・生出力を PROMPT_FEATURES に保存する。
+- temperature は送らない（モデルの既定値のまま）。推論の深さなどはサーバ設定 `llm.features.params` で決める（2026-12-24：実装に合わせて注記を直した。この「運用」の節は LLM に送らない）。モデル名・プロンプト版・生出力を PROMPT_FEATURES に保存する。
 - タイムアウト（例 8 秒）・JSON 不正は `ok: false` として保存する。エンジン側で HS=Unknown、確認質問扱い（review 付き）になる。

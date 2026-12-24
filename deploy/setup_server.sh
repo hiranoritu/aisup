@@ -85,7 +85,14 @@ else
 fi
 export APP_COMMIT APP_TAG APP_DIRTY
 echo "commit=$APP_COMMIT tag=${APP_TAG:-（なし）} dirty=$APP_DIRTY arch=$(uname -m)"
-docker compose --env-file deploy/.env --profile build build sandbox-image
+# 2026-12-24：実行イメージ（gcc）は、すでにあれば作り直さない（apt の gcc の版が実験中に変わらないように）。
+# 作り直すときは REBUILD_SANDBOX=1 を付けて実行する（版はサーバの起動の記録と SESSION_START に残る）
+if [ "${REBUILD_SANDBOX:-0}" = "1" ] || ! docker image inspect aisup-sandbox:1 >/dev/null 2>&1; then
+  docker compose --env-file deploy/.env --profile build build sandbox-image
+else
+  echo "実行イメージ aisup-sandbox:1 はそのまま使います（作り直すときは REBUILD_SANDBOX=1）"
+fi
+docker run --rm --network none --entrypoint gcc aisup-sandbox:1 --version | head -1
 docker compose --env-file deploy/.env up -d --build app caddy
 
 echo "== 毎日のバックアップ（3:30。age で暗号化して大学のクラウドへ。研究室の PC は pull_backup.sh で取り込む）"

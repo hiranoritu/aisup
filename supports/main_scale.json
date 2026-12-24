@@ -10,7 +10,7 @@
   "decompose": [
     {
       "id": "scale-dec-1",
-      "status": "draft",
+      "status": "reviewed",
       "question": "scale を完成させて、配列のすべての要素を k 倍に書き換えるには、どんな手順で考えればよいですか。正しい手順の並びを選んでください。",
       "steps": [
         "scale の中で、添字 i を 0 から n - 1 まで動かす",
@@ -49,7 +49,7 @@
     },
     {
       "id": "scale-dec-2",
-      "status": "draft",
+      "status": "reviewed",
       "question": "関数で配列の要素を書き換えられる理由と、確かめる手順として正しいものはどれですか。",
       "steps": [
         "配列名 a を渡すと、先頭の要素のアドレスが渡ると理解する",
@@ -81,7 +81,7 @@
   "apply_variation": [
     {
       "id": "scale-app-1",
-      "status": "draft",
+      "status": "reviewed",
       "question": "関数 clamp_negative を完成させてください。配列 arr（要素数 n）のうち、負の要素をすべて 0 に書き換えます。main はそのままでかまいません（入力は 1 行目が n、2 行目が n 個の要素です）。",
       "starter_code": "#include <stdio.h>\n\nvoid clamp_negative(int *arr, int n) {\n    /* ここに書く */\n}\n\nvoid print_array(int *arr, int n) {\n    for (int i = 0; i < n; i++) {\n        printf(\"%d%c\", arr[i], i == n - 1 ? '\\n' : ' ');\n    }\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    print_array(a, n);\n    clamp_negative(a, n);\n    print_array(a, n);\n    return 0;\n}\n",
       "reference_solution": "#include <stdio.h>\n\nvoid clamp_negative(int *arr, int n) {\n    for (int i = 0; i < n; i++) {\n        if (arr[i] < 0) arr[i] = 0;\n    }\n}\n\nvoid print_array(int *arr, int n) {\n    for (int i = 0; i < n; i++) {\n        printf(\"%d%c\", arr[i], i == n - 1 ? '\\n' : ' ');\n    }\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    print_array(a, n);\n    clamp_negative(a, n);\n    print_array(a, n);\n    return 0;\n}\n",
@@ -105,7 +105,7 @@
   "predict_fallback": [
     {
       "id": "scale-pre-1",
-      "status": "draft",
+      "status": "reviewed",
       "program": "#include <stdio.h>\n\nvoid add_one(int *arr, int n) {\n    for (int i = 0; i < n; i++) {\n        arr[i] = arr[i] + 1;\n    }\n}\n\nint main(void) {\n    int a[3] = {4, 5, 6};\n    add_one(a, 3);\n    add_one(a, 2);\n    printf(\"%d %d %d\\n\", a[0], a[1], a[2]);\n    return 0;\n}\n",
       "stdin": "",
       "answer": "6 7 7\n",
@@ -123,7 +123,7 @@
     },
     {
       "id": "scale-pre-2",
-      "status": "draft",
+      "status": "reviewed",
       "program": "#include <stdio.h>\n\nvoid change(int x, int arr[]) {\n    x = 100;\n    arr[0] = 100;\n}\n\nint main(void) {\n    int v = 1;\n    int a[2] = {1, 2};\n    change(v, a);\n    printf(\"v=%d a[0]=%d\\n\", v, a[0]);\n    return 0;\n}\n",
       "stdin": "",
       "answer": "v=1 a[0]=100\n",
@@ -145,7 +145,7 @@
     },
     {
       "id": "scale-pre-3",
-      "status": "draft",
+      "status": "reviewed",
       "program": "#include <stdio.h>\n\nvoid scale2(int *arr, int n) {\n    for (int i = 1; i < n; i++) {\n        arr[i] = arr[i] * 2;\n    }\n}\n\nint main(void) {\n    int a[4] = {1, 2, 3, 4};\n    scale2(a, 4);\n    printf(\"%d %d %d %d\\n\", a[0], a[1], a[2], a[3]);\n    return 0;\n}\n",
       "stdin": "",
       "answer": "1 4 6 8\n",
@@ -167,7 +167,7 @@
     },
     {
       "id": "scale-pre-4",
-      "status": "draft",
+      "status": "reviewed",
       "program": "#include <stdio.h>\n\nint main(void) {\n    int a[3] = {2, 4, 6};\n    int *p = a + 1;\n    *p = *p * 10;\n    p[1] = 0;\n    printf(\"%d %d %d\\n\", a[0], a[1], a[2]);\n    return 0;\n}\n",
       "stdin": "",
       "answer": "2 40 0\n",
@@ -188,7 +188,7 @@
   "self_explain_fallback": [
     {
       "id": "scale-exp-1",
-      "status": "draft",
+      "status": "reviewed",
       "code": "#include <stdio.h>\n\n/* arr の n 個の要素を、すべて k 倍に書き換える */\nvoid scale(int *arr, int n, int k) {\n    for (int i = 0; i < n; i++) {\n        arr[i] = arr[i] * k;\n    }\n}\n\nvoid print_array(int *arr, int n) {\n    for (int i = 0; i < n; i++) {\n        printf(\"%d%c\", arr[i], i == n - 1 ? '\\n' : ' ');\n    }\n}\n\nint main(void) {\n    int n, k;\n    int a[100];\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    if (scanf(\"%d\", &k) != 1) return 1;\n    print_array(a, n);\n    scale(a, n, k);\n    print_array(a, n);\n    return 0;\n}\n",
       "lines": [
         6
@@ -202,7 +202,7 @@
     },
     {
       "id": "scale-exp-2",
-      "status": "draft",
+      "status": "reviewed",
       "code": "#include <stdio.h>\n\n/* arr の n 個の要素を、すべて k 倍に書き換える */\nvoid scale(int *arr, int n, int k) {\n    for (int i = 0; i < n; i++) {\n        arr[i] = arr[i] * k;\n    }\n}\n\nvoid print_array(int *arr, int n) {\n    for (int i = 0; i < n; i++) {\n        printf(\"%d%c\", arr[i], i == n - 1 ? '\\n' : ' ');\n    }\n}\n\nint main(void) {\n    int n, k;\n    int a[100];\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    if (scanf(\"%d\", &k) != 1) return 1;\n    print_array(a, n);\n    scale(a, n, k);\n    print_array(a, n);\n    return 0;\n}\n",
       "lines": [
         4
@@ -217,7 +217,7 @@
     },
     {
       "id": "scale-exp-3",
-      "status": "draft",
+      "status": "reviewed",
       "code": "#include <stdio.h>\n\n/* arr の n 個の要素を、すべて k 倍に書き換える */\nvoid scale(int *arr, int n, int k) {\n    for (int i = 0; i < n; i++) {\n        arr[i] = arr[i] * k;\n    }\n}\n\nvoid print_array(int *arr, int n) {\n    for (int i = 0; i < n; i++) {\n        printf(\"%d%c\", arr[i], i == n - 1 ? '\\n' : ' ');\n    }\n}\n\nint main(void) {\n    int n, k;\n    int a[100];\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    if (scanf(\"%d\", &k) != 1) return 1;\n    print_array(a, n);\n    scale(a, n, k);\n    print_array(a, n);\n    return 0;\n}\n",
       "lines": [
         23
@@ -231,7 +231,7 @@
     }
   ],
   "predict_inputs": {
-    "status": "draft",
+    "status": "reviewed",
     "inputs": [
       "3\n1 -2 3\n2\n",
       "4\n2 5 -1 3\n3\n",
@@ -240,7 +240,7 @@
     "comment": "k が 1 でなく、要素に 0 がない入力にした（書き換えの誤解の出力が正答と違うように）"
   },
   "predict_harness": {
-    "status": "draft",
+    "status": "reviewed",
     "program": "#include <stdio.h>\n\n/*@AI_FUNCTIONS@*/\n\nint main(void) {\n    int n, k;\n    int a[100];\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    if (scanf(\"%d\", &k) != 1) return 1;\n    for (int i = 0; i < n; i++) printf(\"%d%c\", a[i], i == n - 1 ? '\\n' : ' ');\n    scale(a, n, k);\n    for (int i = 0; i < n; i++) printf(\"%d%c\", a[i], i == n - 1 ? '\\n' : ' ');\n    return 0;\n}\n",
     "comment": "表示は main の中で行う（AI が print_array も書いた場合に重複しないように）"
   }

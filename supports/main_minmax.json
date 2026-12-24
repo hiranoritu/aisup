@@ -14,7 +14,7 @@
   "decompose": [
     {
       "id": "minmax-dec-1",
-      "status": "draft",
+      "status": "reviewed",
       "question": "min_max を完成させるには、どんな手順で考えればよいですか。正しい手順の並びを選んでください。",
       "steps": [
         "*min と *max に、まず配列の最初の要素 arr[0] を入れる",
@@ -53,7 +53,7 @@
     },
     {
       "id": "minmax-dec-2",
-      "status": "draft",
+      "status": "reviewed",
       "question": "配列の最小値と最大値を、ポインタを通して main に返すための手順として正しいものはどれですか。",
       "steps": [
         "main で、結果を入れる変数 mn と mx を用意する",
@@ -85,7 +85,7 @@
   "apply_variation": [
     {
       "id": "minmax-app-1",
-      "status": "draft",
+      "status": "reviewed",
       "question": "関数 argmax を完成させてください。配列 arr（要素数 n）の最大値の添字を *idx に入れます。最大値が複数あるときは、いちばん小さい添字にします。main はそのままでかまいません。",
       "starter_code": "#include <stdio.h>\n\nvoid argmax(int *arr, int n, int *idx) {\n    /* ここに書く */\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    int k = -1;\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    argmax(a, n, &k);\n    printf(\"idx=%d\\n\", k);\n    return 0;\n}\n",
       "reference_solution": "#include <stdio.h>\n\nvoid argmax(int *arr, int n, int *idx) {\n    *idx = 0;\n    for (int i = 1; i < n; i++) {\n        if (arr[i] > arr[*idx]) *idx = i;\n    }\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    int k = -1;\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    argmax(a, n, &k);\n    printf(\"idx=%d\\n\", k);\n    return 0;\n}\n",
@@ -113,7 +113,7 @@
   "predict_fallback": [
     {
       "id": "minmax-pre-1",
-      "status": "draft",
+      "status": "reviewed",
       "program": "#include <stdio.h>\n\nvoid first_last(int *arr, int n, int *f, int *l) {\n    *f = arr[0];\n    *l = arr[n - 1];\n}\n\nint main(void) {\n    int a[4] = {7, 2, 9, 4};\n    int x = 0, y = 0;\n    first_last(a, 4, &x, &y);\n    printf(\"x=%d y=%d\\n\", x, y);\n    return 0;\n}\n",
       "stdin": "",
       "answer": "x=7 y=4\n",
@@ -135,7 +135,7 @@
     },
     {
       "id": "minmax-pre-2",
-      "status": "draft",
+      "status": "reviewed",
       "program": "#include <stdio.h>\n\nvoid bigger(int *p, int v) {\n    if (v > *p) *p = v;\n}\n\nint main(void) {\n    int a[5] = {4, 8, 1, 6, 3};\n    int m = a[0];\n    for (int i = 1; i < 5; i++) {\n        bigger(&m, a[i]);\n    }\n    printf(\"m=%d\\n\", m);\n    return 0;\n}\n",
       "stdin": "",
       "answer": "m=8\n",
@@ -154,7 +154,7 @@
     },
     {
       "id": "minmax-pre-3",
-      "status": "draft",
+      "status": "reviewed",
       "program": "#include <stdio.h>\n\nvoid count_neg(int *arr, int n, int *cnt) {\n    *cnt = 0;\n    for (int i = 0; i < n; i++) {\n        if (arr[i] < 0) *cnt = *cnt + 1;\n    }\n}\n\nint main(void) {\n    int a[5] = {-1, 3, -4, 0, -2};\n    int c = 9;\n    count_neg(a, 5, &c);\n    printf(\"c=%d\\n\", c);\n    return 0;\n}\n",
       "stdin": "",
       "answer": "c=3\n",
@@ -172,7 +172,7 @@
     },
     {
       "id": "minmax-pre-4",
-      "status": "draft",
+      "status": "reviewed",
       "program": "#include <stdio.h>\n\nint main(void) {\n    int a[3] = {5, 6, 7};\n    int *p = a;\n    *p = 1;\n    p[2] = 9;\n    printf(\"%d %d %d\\n\", a[0], a[1], a[2]);\n    return 0;\n}\n",
       "stdin": "",
       "answer": "1 6 9\n",
@@ -193,7 +193,7 @@
   "self_explain_fallback": [
     {
       "id": "minmax-exp-1",
-      "status": "draft",
+      "status": "reviewed",
       "code": "#include <stdio.h>\n\nvoid min_max(int *arr, int n, int *min, int *max) {\n    *min = arr[0];\n    *max = arr[0];\n    for (int i = 1; i < n; i++) {\n        if (arr[i] < *min) *min = arr[i];\n        if (arr[i] > *max) *max = arr[i];\n    }\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    int mn, mx;\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    min_max(a, n, &mn, &mx);\n    printf(\"min=%d max=%d\\n\", mn, mx);\n    return 0;\n}\n",
       "lines": [
         4,
@@ -209,7 +209,7 @@
     },
     {
       "id": "minmax-exp-2",
-      "status": "draft",
+      "status": "reviewed",
       "code": "#include <stdio.h>\n\nvoid min_max(int *arr, int n, int *min, int *max) {\n    *min = arr[0];\n    *max = arr[0];\n    for (int i = 1; i < n; i++) {\n        if (arr[i] < *min) *min = arr[i];\n        if (arr[i] > *max) *max = arr[i];\n    }\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    int mn, mx;\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    min_max(a, n, &mn, &mx);\n    printf(\"min=%d max=%d\\n\", mn, mx);\n    return 0;\n}\n",
       "lines": [
         3
@@ -224,7 +224,7 @@
     },
     {
       "id": "minmax-exp-3",
-      "status": "draft",
+      "status": "reviewed",
       "code": "#include <stdio.h>\n\nvoid min_max(int *arr, int n, int *min, int *max) {\n    *min = arr[0];\n    *max = arr[0];\n    for (int i = 1; i < n; i++) {\n        if (arr[i] < *min) *min = arr[i];\n        if (arr[i] > *max) *max = arr[i];\n    }\n}\n\nint main(void) {\n    int n;\n    int a[100];\n    int mn, mx;\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    min_max(a, n, &mn, &mx);\n    printf(\"min=%d max=%d\\n\", mn, mx);\n    return 0;\n}\n",
       "lines": [
         18
@@ -238,7 +238,7 @@
     }
   ],
   "predict_inputs": {
-    "status": "draft",
+    "status": "reviewed",
     "inputs": [
       "5\n9 -5 3 1 12\n",
       "4\n6 -2 0 10\n",
@@ -247,7 +247,7 @@
     "comment": "最初・2 番目・最後の要素に最小値・最大値を置いた（添字のずれの誤解の出力が、正答と違う値になるように）"
   },
   "predict_harness": {
-    "status": "draft",
+    "status": "reviewed",
     "program": "#include <stdio.h>\n\n/*@AI_FUNCTIONS@*/\n\nint main(void) {\n    int n;\n    int a[100];\n    int mn = 0, mx = 0;\n    if (scanf(\"%d\", &n) != 1 || n < 1 || n > 100) return 1;\n    for (int i = 0; i < n; i++) scanf(\"%d\", &a[i]);\n    min_max(a, n, &mn, &mx);\n    printf(\"min=%d max=%d\\n\", mn, mx);\n    return 0;\n}\n"
   }
 }

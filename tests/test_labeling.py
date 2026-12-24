@@ -104,9 +104,9 @@ def test_cli_refuses_to_overwrite(tmp_path, exported):
     out = tmp_path / "lab"
     ec = tmp_path / "engine_v15.json"                       # 実験時（このテストの記録）の設定を渡す
     ec.write_text(json.dumps(LEGACY, ensure_ascii=False), encoding="utf-8")
-    main(["make", "--zip", str(zpath), "--out", str(out), "--seed", "3", "--engine-config", str(ec)])
+    main(["make", "--zip", str(zpath), "--out", str(out), "--seed", "3", "--engine-config", str(ec), "--without-stage1"])
     with pytest.raises(SystemExit):
-        main(["make", "--zip", str(zpath), "--out", str(out), "--seed", "3", "--engine-config", str(ec)])
+        main(["make", "--zip", str(zpath), "--out", str(out), "--seed", "3", "--engine-config", str(ec), "--without-stage1"])
 
 
 def _write(path, rows):
