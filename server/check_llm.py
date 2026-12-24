@@ -74,6 +74,12 @@ FEATURE_CASES: list[tuple[str, dict, str, str]] = [
      PREV_SWAP, "新規質問・h2 の境界"),
     ("じゃあ配列を関数に渡すときも同じですか", {"h2": 1, "asks_about_answer": 1}, PREV_SWAP,
      "回答の適用範囲・h2 の境界"),
+    # 2026-12-24（features-v8）：is_followup の定義の例
+    ("この3行目はなぜ必要？", {"is_followup": 1}, PREV_SWAP, "followup v8"),
+    ("動かないので直して", {"is_followup": 1}, PREV_SWAP, "followup v8"),
+    ("その考えのコードを見せて", {"is_followup": 1}, PREV_SWAP, "followup v8"),
+    ("次は main での呼び出し方を教えて", {"is_followup": 0}, PREV_SWAP, "followup v8"),
+    ("次は最大値を求める関数を書いて", {"is_followup": 0}, PREV_SWAP, "followup v8"),
     # その他
     ("ポインタってなに？", {"h1": 0, "h2": 0, "h3": 0, "h4": 0}, "", "漠然・h2 の境界"),
     ("ポインタについて教えて", {"h1": 0, "h2": 0, "h3": 0, "h4": 0}, "", "漠然・h2 の境界"),

@@ -132,7 +132,7 @@ def test_copy_button_remembers_clip_so_paste_into_editor_is_allowed():
 def test_features_prompt_v7_excludes_fix_requests_from_asks_about_answer():
     from server.prompts import load_prompt
     p = load_prompt(os.path.join(ROOT, "prompts", "prompt_features.md"))
-    assert p.version.startswith("features-v7:")
+    assert p.version.startswith("features-v8:")
     assert "「sum=6 max=0 これは何が違うのですか」→ asks_about_answer=0" in p.system
     assert "エラーメッセージだけを貼った質問 → asks_about_answer=0" in p.system
     assert "「&x ってxの住所を渡してるってこと？」→ asks_about_answer=1" in p.system
