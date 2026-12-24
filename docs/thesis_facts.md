@@ -7,7 +7,7 @@ API キー・管理トークン・サーバの IP と URL・学籍番号・氏�
 |---|---|
 | 判定規則の版（rule_version） | `v3.2-same-cycle` 〔engine/config.py〕 |
 | config_hash | `510fa43a3a8770cf` 〔engine/config.py の config_hash()〕 |
-| コミット | `8e75f73`（feature/azure と同じ。作成時点） |
+| コミット | `86b22b9`（実験に使うコード。feature/azure と同じ） |
 | 記録の版 | `rec-2` 〔server/version.py の RECORD_VERSION〕 |
 | 作成日 | 2026-12-24 |
 
@@ -34,7 +34,7 @@ API キー・管理トークン・サーバの IP と URL・学籍番号・氏�
 - 同時に動かすコンテナ 2 個（`max_concurrent`）、待ち行列の上限 60 秒、docker の起動を含む全体の上限 60 秒。
 
 ### 自動テスト
-- `python -m pytest -q`：**591 件、すべて通過**（2026-12-24、コミット `8e75f73`）。LLM の呼び出しはすべて台本（モック）。
+- `python -m pytest -q`：**591 件、すべて通過**（2026-12-24、コミット `86b22b9`）。LLM の呼び出しはすべて台本（モック）。
 
 ## 2. LLM の設定（4.3節・付録D）〔server_config.json・server/settings.py〕
 
