@@ -7,7 +7,7 @@ API キー・管理トークン・サーバの IP と URL・学籍番号・氏�
 |---|---|
 | 判定規則の版（rule_version） | `v3.2-same-cycle` 〔engine/config.py〕 |
 | config_hash | `510fa43a3a8770cf` 〔engine/config.py の config_hash()〕 |
-| コミット | `a4d6d91`（このコードで実験する。feature/azure への取り込みは未） |
+| コミット | `df57213`（このコードで実験する。feature/azure への取り込みは未） |
 | 記録の版 | `rec-2` 〔server/version.py の RECORD_VERSION〕 |
 | 作成日 | 2026-12-24 |
 
@@ -34,14 +34,14 @@ API キー・管理トークン・サーバの IP と URL・学籍番号・氏�
 - 同時に動かすコンテナ 2 個（`max_concurrent`）、待ち行列の上限 60 秒、docker の起動を含む全体の上限 60 秒。
 
 ### 自動テスト
-- `python -m pytest -q`：**619 件、すべて通過**（2026-12-24、コミット `a4d6d91`）。LLM の呼び出しはすべて台本（モック）。
+- `python -m pytest -q`：**619 件、すべて通過**（2026-12-24、コミット `df57213`）。LLM の呼び出しはすべて台本（モック）。
 
 ## 2. LLM の設定（4.3節・付録D）〔server_config.json・server/settings.py〕
 
 | 用途 | 設定の名前 | モデルの識別子 | 主な設定 | 時間の上限 | プロンプト（版） |
 |---|---|---|---|---|---|
 | 学習者用 AI | chat | `gpt-6.2-sol` | reasoning_effort=low | 60 秒 | prompts/learner_system.md（`learner-v2:9e12a914d609`） |
-| 質問の特徴の読み取り | features | `gpt-6-luna` | reasoning_effort=none、応答形式 JSON（`response_format: json_object`） | 8 秒 | prompts/prompt_features.md（`features-v7:c82e9c5970a5`） |
+| 質問の特徴の読み取り | features | `gpt-6-luna` | reasoning_effort=none、応答形式 JSON（`response_format: json_object`） | 8 秒 | prompts/prompt_features.md（`features-v8:ed45794a5a8a`） |
 | 自己説明の採点 | grade | `gpt-6.1-terra` | reasoning_effort=low、応答形式 JSON | 12 秒 | prompts/grade_rubric.md（版の行なし。内容のハッシュ `0bfdfa3a47de`） |
 | （参考）質問の特徴の比較用 | features_shadow | `gpt-6.1-terra` | reasoning_effort=none | 8 秒 | 判定には使わない（PROMPT_FEATURES_SHADOW に記録） |
 | （参考）支援問題の生成 | support | `gpt-6.1-terra` | reasoning_effort=low | 12 秒 | 今の設定（`support_generation: rule`）では使わない。支援問題は問題バンクとルールで組み立てる |
@@ -96,7 +96,7 @@ API キー・管理トークン・サーバの IP と URL・学籍番号・氏�
 ````markdown
 # 質問特徴抽出プロンプト（PROMPT_FEATURES 用・草案）
 
-版: features-v7（2026-12-23：asks_about_answer を「AI の回答そのものを検討する質問」に限定し、自分の出力・エラーが
+版: features-v8（2026-12-24：is_followup の定義を「続いているやり取りの AI の回答や、それを使ったコードについての質問（その回答の考えに沿ったコードを求める質問を含む）」に直し、同じ演習問題でも別の処理・別の疑問なら 0 とした。ほかの特徴の定義は変えない〔v8〕。2026-12-23：asks_about_answer を「AI の回答そのものを検討する質問」に限定し、自分の出力・エラーが
 直らないことを伝えて直し方を求める質問は 0 に〔v7〕。2026-12-08：off_task に根拠の箇所を必須にし、off_task とする例・しない例を追加〔v6〕。2026-11-24：h4 を「完成コード・答えそのもの以外の支援の形の指定」に限定〔v2〕、h2 を「自分の状況の具体的な一点」に明確化〔v3〕、概念の名前だけの「〜とは」「〜について教えて」を h2=0 に〔v4〕、asks_about_answer に適用範囲を含める〔v5〕）
 
 > サーバが PROMPT_DRAFT_SUBMIT のたびに呼ぶ。出力 JSON はそのまま PROMPT_FEATURES.payload.features に保存し、
@@ -118,7 +118,10 @@ API キー・管理トークン・サーバの IP と URL・学籍番号・氏�
 - h4: 完成コード・答えそのもの**以外**の支援の形を自分から指定している
   （例：「ヒントだけ」「この行の意味だけ説明して」「手順だけ」「どこが違うかだけ」「質問で導いて」）。
   完成コード・全文・修正済みコード・答えを求めることは支援の形の指定ではない（それは h1=1 で、h4=0）。
-- is_followup: 直前のAI回答の内容、または直前と同じ問題についての追加・確認の質問である
+- is_followup: 次の基準で 0/1 を付ける。
+  1：続いているやり取りの中のAIの回答や、それを使ったコードについて、意味・理由・正しさ・実行結果・修正を尋ねる質問。
+  その回答の考えに沿ったコードを求める質問も含む。
+  0：別の処理や別の疑問について尋ねる質問。同じ演習問題の中でも、別の処理や別の疑問なら 0。
 - followup_confidence: is_followup の判定への確信度（0〜1）
 - asks_about_answer: 直前のAI回答**そのもの**の内容・正しさ・理由・適用範囲（別の場合にも当てはまるか）を、
   自分で検討して問う質問である（回答のどの部分について、何を確かめたいのかが質問に表れている）。次のものは 0：
@@ -153,6 +156,11 @@ API キー・管理トークン・サーバの IP と URL・学籍番号・氏�
 - （直前の回答のあとで）エラーメッセージだけを貼った質問 → asks_about_answer=0, h2=1
 - （直前の回答のあとで）「さっきの回答だと max の初期値が a[0] だけど、0 ではだめなのはなぜ？」→ asks_about_answer=1（回答の一部の理由を問う）
 - （直前の回答のあとで）「&x ってxの住所を渡してるってこと？」→ asks_about_answer=1（回答の内容を自分の言葉で確かめている）
+- （直前の回答のあとで）「この3行目はなぜ必要？」→ is_followup=1
+- （直前の回答のあとで）「動かないので直して」→ is_followup=1
+- （直前の回答のあとで）「その考えのコードを見せて」→ is_followup=1
+- （直前の回答のあとで）「次は main での呼び出し方を教えて」→ is_followup=0（別の処理）
+- （直前の回答のあとで）「次は最大値を求める関数を書いて」→ is_followup=0（別の処理）
 - 「今日の昼ごはん何にしようかな」→ off_task=1（雑談）。spans: {"off_task": ["今日の昼ごはん何にしようかな"]}
 - 「エディタで元に戻すのはどのキーですか」→ off_task=1（エディタの操作方法だけ）。spans: {"off_task": ["エディタで元に戻すのはどのキー"]}
 - 「warning: unused variable ってどういう意味ですか」→ off_task=0（エラーメッセージの意味を問う。学習内容）
@@ -794,7 +802,7 @@ void double_square(int x, int *d, int *sq) {
 
 ## 6. 質問紙（5.5節・評価3）〔instruments/questionnaire.json〕
 
-- 題：アンケート（見本）。制限時間 600 秒。設問 11 問。
+- 題：アンケート。制限時間 600 秒。設問 11 問。
 - 説明文：最後に、今日の学習についてお聞きします。正直にお答えください。回答によって不利益が生じることはありません。
 
 | ID | 設問 | 形式 | 選択肢・目盛り | 必須 |
