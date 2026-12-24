@@ -287,6 +287,16 @@ deploy/restore_backup.sh daily_20270110_033000.tar.gz.age ~/aisup_age_key.txt ./
 - サイクルを選ぶと、そのサイクルの項目を強調し、右に HS の規則と h1〜h4、RU の規則 1〜4 をこのサイクルの値で評価した表（✓・✗・？＝Unknown で決まらない。実際に使われた規則に色）、保留（Pending）の理由、Unknown の特徴量、人手確認の印、全特徴量を出す。
 - 判定は保存済みのログを今の規則の版で再生して作り、保存済みの介入判断（DECISION）と一致するかを画面上部に出す（一致しなければ件数と項目）。記録は増やさない。学習者の文字列は textContent で表示する。
 
+## 2026-12-24 の決定（評定用の資料・質問紙・事後テスト B2・支援問題の確認・実行イメージ。判定規則と閾値は変えない）
+
+- **評定用の資料**：第1段階 `python -m server.labeling make-stage1`（参加者×演習問題の単位、質問ごとに 1 ページ。その質問を送った時点までの記録で、質問の種類 new・followup・off_task を判定。システムの区切り・参加者 ID・群・判定・支援は見せない）と `score-stage1`（一致率・κ・混同行列・判定可能率）。第2段階 `make` は第1段階の記入済みの表（`--stage1-dir`・`--stage1-labels`）を確かめてから作る（`--without-stage1` で省略）。比べるシステムの HS はサイクルの HS（`hs_cycle`）。`score` に判定可能率（評価者・正解・システムの HS・RU・両軸）と正解とシステムの κ を追加。
+- **質問紙**：q_support_burden・q_support_need に「表示されなかった」（値 `not_shown`）を足し、「出なかった場合は 1（4）」の指示を消した。分析用の表に `q_support_burden_imputed`（提示 0 回の人は 1）と `*_mismatch`（回答と実際の提示の食い違い）。
+- **事後テスト B2**：post1・post3・post4 を差し替え（ポインタの追跡・値渡しとポインタ渡しのまま。正答はサンドボックスで確認）。全問に「わからない」。
+- **支援問題**：研究者の指示で全問・誤解の一覧・自己説明の観点を reviewed にした（docs/支援問題一覧.md）。
+- **実行イメージ**：deploy/setup_server.sh は aisup-sandbox:1 があれば作り直さない（作り直すときは `REBUILD_SANDBOX=1`）。イメージ ID と gcc の版を server_runs と SESSION_START（`sandbox_toolchain`）に記録。
+- prompts/prompt_features.md の「運用」の節（LLM に送らない節）の temperature の注記を実装に合わせた。送るメッセージは同じ（版のハッシュは変わる）。
+- 論文に書く値の一覧：docs/thesis_facts.md。
+
 ## 2026-12-24 の決定（D_adapt・S と E の再テスト型。rule_version v3.2-same-cycle）
 
 - **D_adapt・S**（`D_S_rule="hand_changes_only"`）：(1) 貼り付け・写しで入った AI 由来のトークンによる置換・挿入は変更に数えない（サイクルより前の由来を除く処理と同じ考え方）、(2) 貼り付け・写しで入れたが、サイクルの終わりのコードに残っていない AI のブロックは D_adapt と S の対象から外す（`blocks_not_in_final_code`）、(3) 手入力の変更（削除だけの打鍵を含む。貼り付け・写し・bulk は除く）がなければ S=0、(4) AI のコードを取り込んだサイクルで手入力の変更が一つもなければ D_adapt=0・S=0（貼り付けで上書きされて消えた分を「削除」に数えない）。
