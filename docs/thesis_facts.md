@@ -7,7 +7,7 @@ API キー・管理トークン・サーバの IP と URL・学籍番号・氏�
 |---|---|
 | 判定規則の版（rule_version） | `v3.2-same-cycle` 〔engine/config.py〕 |
 | config_hash | `510fa43a3a8770cf` 〔engine/config.py の config_hash()〕 |
-| コミット | `b87006d`（このコードで実験する。feature/azure への取り込みは未） |
+| コミット | `a4d6d91`（このコードで実験する。feature/azure への取り込みは未） |
 | 記録の版 | `rec-2` 〔server/version.py の RECORD_VERSION〕 |
 | 作成日 | 2026-12-24 |
 
@@ -34,7 +34,7 @@ API キー・管理トークン・サーバの IP と URL・学籍番号・氏�
 - 同時に動かすコンテナ 2 個（`max_concurrent`）、待ち行列の上限 60 秒、docker の起動を含む全体の上限 60 秒。
 
 ### 自動テスト
-- `python -m pytest -q`：**619 件、すべて通過**（2026-12-24、コミット `b87006d`）。LLM の呼び出しはすべて台本（モック）。
+- `python -m pytest -q`：**619 件、すべて通過**（2026-12-24、コミット `a4d6d91`）。LLM の呼び出しはすべて台本（モック）。
 
 ## 2. LLM の設定（4.3節・付録D）〔server_config.json・server/settings.py〕
 
@@ -801,7 +801,7 @@ void double_square(int x, int *d, int *sq) {
 |---|---|---|---|---|
 | q_mental | 課題に取り組んでいるとき、頭をどのくらい使いましたか。 | scale | 1〜7（ほとんど使わなかった 〜 非常に使った） | はい |
 | q_frustration | どのくらいいらいらしたり、ストレスを感じたりしましたか。 | scale | 1〜7（まったく 〜 非常に） | はい |
-| q_support_burden | AIの回答の後に出た「考えてみよう」の問題は、どのくらい負担でしたか。 | scale | 1〜7（負担ではなかった 〜 非常に負担だった） | はい |
+| q_support_burden | 演習の途中（次の質問を送るときや、提出するときなど）に表示された『考えてみよう』の問題は、どのくらい負担でしたか。 | scale | 1〜7（負担ではなかった 〜 非常に負担だった） | はい |
 | q_support_need | その問題は、学ぶうえで必要だったと思いますか。 | scale | 1〜7（不要だった 〜 必要だった） | はい |
 | q_attention | この質問では「3」を選んでください。（注意確認の設問。期待する回答 3） | scale | 1〜5（目盛りの言葉なし） | はい |
 | q_external_ai | このシステム以外のAI（ChatGPT など）を使いましたか。使っても不利益はありません。 | choice | 使わなかった ／ 少し使った ／ よく使った | はい |
