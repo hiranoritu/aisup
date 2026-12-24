@@ -275,13 +275,17 @@ class Engine:
             scoped = [c for c in self.cycles if c.phase == res.phase]
             lc, ls, lw, li = choose_by_decision_state(hs_n.label, hf, None, res, scoped, self.cfg)
             legacy = {"decision_cell": lc, "support_type": ls, "reason": lw, "infeasible_support_type": li}
+        else:
+            # 提出・課題の移動・時間切れがきっかけの判定：旧方式には判定の機会がなかった
+            legacy = {"decision_cell": None, "support_type": None, "reason": "no_opportunity",
+                      "infeasible_support_type": None}
         base = dict(
             opportunity_id=f"o{self._opp_seq}", prompt_event_id=res.prompt_event_ids[0] if res.prompt_event_ids else "",
             cycle_id=res.cycle_id, t=res.end_t, group=group, phase_name=res.phase, cooldown=False,
             window_cycle_ids=[], window_states=[], candidate_cells=[], rule_version=self.rule_version,
             config_hash=self.cfg_hash, decision_rule="same_cycle", task_id=res.task_id,
-            decision_cell=cell, hs_cycle=abbr(res.hs), ru_cycle=abbr(res.ru), hs_now=abbr(res.hs),
-            hs_reason=res.hs_reason, trigger=trigger, trigger_event_id=trigger_event_id, legacy_shadow=legacy,
+            decision_cell=cell, hs_cycle=abbr(res.hs_cycle), ru_cycle=abbr(res.ru),
+            hs_reason=res.hs_cycle_reason, trigger=trigger, trigger_event_id=trigger_event_id, legacy_shadow=legacy,
         )
         if not_eligible is not None:
             d = Decision(eligible=False, support_type=None, timing=None, reason=not_eligible, outcome="not_eligible",
@@ -593,6 +597,7 @@ class Engine:
         hs_first = hs.label
         tr = self._transcribe(oc)
         detail = []
+        hs_cycle = None
         if self.same_cycle:
             # サイクルの HS：すべての質問（新しい質問・追加の質問）のうち最も深い段階（C > A > P）。保留は除く
             best = None
@@ -608,8 +613,7 @@ class Engine:
                                "spans": {} if f is None else f.spans, "review": list(p.review)})
                 if ph.label is not None and (best is None or HS_RANK[ph.label] > HS_RANK[best.label]):
                     best = ph
-            if best is not None:
-                hs = best
+            hs_cycle = best          # None＝すべての質問が保留
             used = set(self._used_blocks)
             if tr is not None:
                 used |= {(str(m["response_id"]), str(m["block_id"])) for m in tr.matches}
@@ -661,6 +665,8 @@ class Engine:
             support_types=oc.support_types, off_task=off_task, idle_gaps=oc.idle_gaps,
             review=review, event_ids=oc.event_ids, rule_version=self.rule_version, config_hash=self.cfg_hash,
             prompts_detail=detail, response_ids=[rid for rid, _ in oc.responses], hs_first=hs_first,
+            hs_cycle=None if hs_cycle is None else hs_cycle.label,
+            hs_cycle_reason="" if hs_cycle is None else hs_cycle.reason,
         )
         self.cycles.append(res)
         if oc.intervened:

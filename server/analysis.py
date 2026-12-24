@@ -17,6 +17,7 @@ from typing import Any, Callable, Optional
 
 from engine.core import Engine, replay
 from engine.events import Event
+from engine.policy import abbr
 from engine.export import _CYCLE_COLS, _DECISION_COLS, DECISION_REASONS
 
 from .instruments import choice_text, is_shuffled, pretest_scores, result_of, to_choice
@@ -563,7 +564,7 @@ def summarize_pretest(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 # ======================================================================== 学習者用 AI の回答（2026-12-14）
 RESPONSE_COLS = [
     "participant_id", "group", "phase", "task_id", "response_id", "prompt_event_id", "opportunity_id",
-    "followup", "hs_now", "revised", "learner_ai_prompt_version", "n_code_blocks",
+    "followup", "hs_now", "hs_question", "hs_cycle", "revised", "learner_ai_prompt_version", "n_code_blocks",
     "full_program_in_response", "full_program_main", "full_program_targets", "full_program_method",
 ]
 
@@ -572,6 +573,10 @@ def response_rows(pid: str, group: str, eng: Engine, evs: list[Event]) -> list[d
     """回答ごと：その質問の HS（判定時の hs_now）と、回答に完成コードが含まれたか。
     learner-v2 の方針が守られているかを、質問の HS ごとの割合で確かめる（集計は summarize_responses）。"""
     dec = {d.prompt_event_id: d for d in eng.decisions}
+    # v3-same-cycle：質問ごとの HS（hs_question）と、その質問が入ったサイクルの HS（hs_cycle）。
+    # hs_now は v1.5 の意味（判定時の質問 n の HS）のまま。v3 の記録では判定に「質問 n」がないので空
+    qinfo = {x["prompt_event_id"]: (c, x) for c in eng.cycles for x in (c.prompts_detail or [])}
+    v3 = eng.decision_rule == "same_cycle"
     sent = {e.payload.get("prompt_event_id"): e.payload for e in evs if e.type == "PROMPT_SENT"}
     phase_of_task = {e.task_id: e.payload.get("phase") for e in evs if e.type == "TASK_START"}
     out = []
@@ -580,14 +585,19 @@ def response_rows(pid: str, group: str, eng: Engine, evs: list[Event]) -> list[d
             continue
         p = e.payload
         pe = p.get("prompt_event_id")
-        d = dec.get(pe)
+        d = None if v3 else dec.get(pe)
+        cq = qinfo.get(pe)
         det = p.get("full_program_detail") or {}
         out.append({
             "participant_id": pid, "group": group, "phase": phase_of_task.get(e.task_id), "task_id": e.task_id,
             "response_id": p.get("response_id"), "prompt_event_id": pe,
             "opportunity_id": d.opportunity_id if d else None,
-            "followup": None if d is None else d.reason == "followup",
-            "hs_now": d.hs_now if d else None, "revised": (sent.get(pe) or {}).get("revised"),
+            "followup": (None if cq is None else cq[1]["role"] == "followup") if v3
+            else (None if d is None else d.reason == "followup"),
+            "hs_now": d.hs_now if d else None,
+            "hs_question": None if cq is None else abbr(cq[1]["hs"]),
+            "hs_cycle": None if cq is None else abbr(cq[0].hs_cycle),
+            "revised": (sent.get(pe) or {}).get("revised"),
             "learner_ai_prompt_version": p.get("learner_ai_prompt_version"),
             "n_code_blocks": det.get("n_code_blocks"),
             "full_program_in_response": p.get("full_program_in_response"),
@@ -603,7 +613,7 @@ def summarize_responses(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for r in rows:
         if r.get("full_program_in_response") in (None, ""):
             continue           # learner-v2 より前の記録
-        key = (r.get("hs_now") or "?", bool(r.get("followup")))
+        key = (r.get("hs_now") or r.get("hs_question") or "?", bool(r.get("followup")))
         a = agg.setdefault(key, [0, 0])
         a[0] += 1
         a[1] += int(r["full_program_in_response"])

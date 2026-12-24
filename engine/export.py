@@ -17,7 +17,7 @@ _CYCLE_COLS = [
     "response_latency", "response_latency_per_100chars", "response_latency_reason",
     "unknown_reasons", "review", "prompt_event_ids", "rule_version", "config_hash",
     # v3-same-cycle：最初の質問の HS、D_adapt を採ったブロック、AI 由来のトークン数、由来の記録で分かったブロック、質問ごとの内訳
-    "hs_first", "D_block", "ai_tokens", "used_blocks_by_origin", "blocks", "prompts_detail", "response_ids",
+    "hs_cycle", "hs_cycle_reason", "hs_first", "D_block", "ai_tokens", "used_blocks_by_origin", "blocks", "prompts_detail", "response_ids",
 ]
 # 判定ごとの表（v1.5：新しい質問の送信ごとに 1 行。確認の質問は reason=followup）。
 # 後半の window_* ・cooldown・candidate_cells は v1.4 までの規則（window2_cooldown）で再生したときだけ埋まる

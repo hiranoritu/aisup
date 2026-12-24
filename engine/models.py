@@ -107,7 +107,11 @@ class CycleResult:
     # ---- v3-same-cycle（2026-12-24）
     prompts_detail: list = field(default_factory=list)   # 質問ごとの役割（new/followup）・h1〜h4・HS・根拠
     response_ids: list = field(default_factory=list)     # このサイクルの AI 回答（off_task の質問への回答は除く）
-    hs_first: Optional[str] = None                       # 最初の質問の HS（v1.5 までのサイクルの HS）
+    hs_first: Optional[str] = None                       # 最初の質問の HS（v1.5 までのサイクルの HS。hs と同じ）
+    # v3-same-cycle：サイクルの HS（すべての質問のうち最も深い段階）。判定状態（decision_cell）はこれ × RU。
+    # hs・hs_reason・state の意味は v1.5 と同じ（最初の質問の HS、それ × RU）
+    hs_cycle: Optional[str] = None
+    hs_cycle_reason: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

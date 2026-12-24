@@ -35,7 +35,9 @@ def test_submit_shows_decompose_before_grading_then_resubmit_is_graded(tmp_path)
     assert r["held_for_support"] is True and r["passed"] is None
     sp = r["state"]["support"]
     assert (sp["support_type"], sp["trigger"]) == ("decompose", "submission")
-    assert sp["public"]["question"] == app.server_cfg["support"]["decompose_question"]
+    intro = app.server_cfg["support"]["decompose_intro"]
+    bank_q = events_of(app, s, "SUPPORT_SHOWN")[-1].payload["bank_question"]
+    assert sp["public"]["question"] == intro + "\n" + bank_q and bank_q          # 共通の導入文＋元の問い
     task = s.task.task_id
     subs = lambda: [e for e in events_of(app, s, "TASK_SUBMIT") if e.task_id == task]
     assert not subs()                                                # 採点の前に支援

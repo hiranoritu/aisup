@@ -187,8 +187,9 @@ participants の `note` は `account`。
 | | prev_supported | int? | v1.5-dev.5：n−1 で支援を提示したか（0/1。SUPPORT_SHOWN。実施不能だけなら 0）。判定には使わず、支援の直後の判定を区別するため。n−1 がなければ null | RQ3 |
 | | hs_now / ru_prev | str? | HS(n) と RU(n−1)：P／A／C／Unknown | RQ1, RQ3 |
 | | trigger / trigger_event_id | str? | v3-same-cycle：判定のきっかけ（new_question／submission／task_end／timeout／aborted）とそのイベント | RQ1, RQ3 |
-| | hs_cycle / ru_cycle | str? | v3-same-cycle：判定したサイクルの HS（質問のうち最も深い段階）と RU：P／A／C／Unknown | RQ1, RQ3 |
-| | legacy_shadow | object? | v3-same-cycle：旧方式（HS(新しい質問)×RU(このサイクル)）ならどうしたか {decision_cell, support_type, reason, infeasible_support_type}。新しい質問がきっかけのときだけ。比較用で判定には使わない | 再 |
+| | hs_cycle / ru_cycle（サイクルの表では hs_cycle・hs_cycle_reason） | str? | v3-same-cycle：判定したサイクルの HS（質問のうち最も深い段階）と RU：P／A／C／Unknown | RQ1, RQ3 |
+| | legacy_shadow | object? | v3-same-cycle：旧方式（HS(新しい質問)×RU(このサイクル)）ならどうしたか {decision_cell, support_type, reason, infeasible_support_type}。提出・次の課題へ・時間切れがきっかけの判定は reason=`no_opportunity`（旧方式には判定の機会がなかった）。比較用で判定には使わない | 再 |
+| | （回答ごとの表）hs_question / hs_cycle | str? | v3-same-cycle：その質問の HS と、その質問が入ったサイクルの HS。hs_now は v1.5 の意味（判定時の質問 n の HS）のままで、v3 の記録では空 | RQ1 |
 | | hs_reason / hs_rule_no | str / int? | v1.5-dev.6：HS(n) で当てはまった規則とその番号（v2：1 保留 `features_unavailable:…`・2 `rule2_h3_without_h1`（C）・3 `rule3_h2_or_h3_or_h4`（A）・4 `rule4_none`（P））。dev.5 までの記録にはない | RQ1, 質 |
 | | hs_features | object? | v1.5-dev.6：質問 n の h1〜h4（特徴が読めなければ null） | RQ1, 質 |
 | | decision_cell | str? | 判定状態（例 `P-A`）。どちらかが Unknown なら `Pending`。判定機会のない followup・first_in_phase では null | RQ1, RQ3 |

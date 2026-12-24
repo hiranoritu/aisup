@@ -48,7 +48,8 @@ def test_first_task_full_code_paste_submit_is_judged_PP_decompose():
     assert (d.hs_cycle, d.ru_cycle, d.decision_cell) == ("P", "P", "P-P")
     assert (d.outcome, d.reason, d.support_type, d.timing) == ("support", "decompose", "decompose", "cycle_end")
     assert eng.cycles[0].close_reason == "submission"
-    assert d.legacy_shadow is None                       # 旧方式は提出では判定しなかった
+    assert d.legacy_shadow["reason"] == "no_opportunity"  # 旧方式は提出では判定しなかった
+    assert d.hs_now is None and d.ru_prev is None         # v1.5 の「質問 n」「n−1」の項目は使わない
 
 
 def test_resubmit_after_support_without_new_question_is_not_judged_again():
@@ -151,7 +152,7 @@ def test_condition_unknown_is_distinguished():
     from engine.models import CycleResult
     from engine.policy import choose_same_cycle
     base = dict(cycle_id="c1", task_id="t", phase="main", start_t=0, end_t=1, close_reason="submission",
-                prompt_event_ids=[], hs="Passive", hs_reason="", hs_conflict=False, hs_features=None,
+                prompt_event_ids=[], hs="Passive", hs_cycle="Passive", hs_reason="", hs_conflict=False, hs_features=None,
                 ru="Active", ru_reason="rule2", ru_basis=["D_adapt"], unknown_reasons=[], state="P-A",
                 intervened=False, support_types=[], off_task=False, idle_gaps=0, review=[], event_ids=[],
                 rule_version="v3", config_hash="")
@@ -289,8 +290,10 @@ def test_cycle_hs_is_the_deepest_question_in_the_cycle():
     p2 = log.ask("値渡しだから変わらないのでは？", F(followup=1, h3=1))   # 追加の質問は C
     log.respond("そうです。", p2)
     submit(log)
-    c = replay(log.events, V3).cycles[0]
-    assert (c.hs, c.hs_first) == ("Constructive", "Passive")
+    eng = replay(log.events, V3)
+    c = eng.cycles[0]
+    assert (c.hs_cycle, c.hs, c.hs_first) == ("Constructive", "Passive", "Passive")   # hs は v1.5 の意味（最初の質問）
+    assert c.state == "P-P" and eng.decisions[0].decision_cell == "C-P"             # 判定はサイクルの HS × RU
     assert [x["role"] for x in c.prompts_detail] == ["new", "followup"]
     assert [x["hs"] for x in c.prompts_detail] == ["Passive", "Constructive"]
 
@@ -357,3 +360,56 @@ def test_D_adapt_takes_max_over_used_blocks():
     assert c.features["D_adapt"] == max(b["D_adapt"] for b in c.features["blocks"])
     assert c.features["D_block"] in [b["block"] for b in c.features["blocks"]]
     assert c.features["ai_tokens"] >= 1 and "used_blocks_by_origin" in c.features
+
+
+# ---------------------------------------------------------------- 2026-12-24 追加の確認
+def test_C_copy_denominator_counts_only_tokens_remaining_at_judgment():
+    """貼り付けた後に削除したトークンは C_copy の分母・分子に入らない（判定の時点で残っているものだけ）。"""
+    from engine.clex import lex
+    log = Log()
+    log.task("m1")
+    p = log.ask("全部書いて", F(h1=1))
+    r = log.respond(code_block(PROG_A), p)
+    log.paste_replace_all(PROG_A, r)
+    keep = PROG_A.split("int main")[0]                    # main 関数を丸ごと削除する
+    log.edit(len(keep), len(PROG_A) - len(keep), "")
+    log.edit(len(keep), 0, "int x;\n")                    # 手で 1 行足す
+    submit(log)
+    c = replay(log.events, V3).cycles[0]
+    remaining = keep + "int x;\n"
+    n_left = len(lex(remaining).tokens)
+    n_typed = len(lex("int x;").tokens)
+    assert c.features["c_den"] == n_left                  # 削除した main のトークンは数えない
+    assert c.features["c_num"] == n_left - n_typed
+    assert c.features["C"] == round((n_left - n_typed) / n_left, 4)
+
+
+def test_legacy_shadow_no_opportunity_for_submission_task_end_and_timeout():
+    for end in ("submit", "next", "timeout"):
+        log = Log()
+        log.task("m1")
+        full_code_cycle(log)
+        if end == "submit":
+            submit(log)
+        elif end == "next":
+            log.add("TASK_NEXT_REQUEST", {})
+        else:
+            log.add("TASK_END", {"reason": "timeout"})
+        d = decs(log)[0]
+        assert d.legacy_shadow == {"decision_cell": None, "support_type": None, "reason": "no_opportunity",
+                                   "infeasible_support_type": None}, end
+
+
+def test_response_rows_have_hs_question_and_hs_cycle_in_v3_and_keep_hs_now_in_v15():
+    from server.analysis import response_rows
+    log = Log()
+    log.task("m1")
+    p, r = full_code_cycle(log)
+    p2 = log.ask("値渡しだから？", F(followup=1, h3=1))
+    log.respond("そうです。", p2)
+    submit(log)
+    rows = response_rows("p01", "adaptive", replay(log.events, V3), log.events)
+    assert [(x["hs_question"], x["hs_cycle"], x["followup"], x["hs_now"]) for x in rows] == \
+        [("P", "C", False, None), ("C", "C", True, None)]
+    old = response_rows("p01", "adaptive", replay(log.events, LEGACY), log.events)
+    assert old[0]["hs_now"] == "P" and old[0]["hs_question"] is None     # v1.5 の記録は hs_now の意味のまま

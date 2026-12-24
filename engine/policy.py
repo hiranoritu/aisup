@@ -149,7 +149,7 @@ def choose_same_cycle(c: CycleResult, cfg: dict) -> tuple[str, Optional[str], st
     from .ru import ge, k_and, k_or
     pol = cfg["policy"]
     th = cfg["thresholds"]
-    h, r = abbr(c.hs), abbr(c.ru)
+    h, r = abbr(c.hs_cycle), abbr(c.ru)       # サイクルの HS（質問のうち最も深い段階）× RU
     cell = "Pending" if "Unknown" in (h, r) else f"{h}-{r}"
     if h == "Unknown":
         return cell, None, "hold_hs", None

@@ -292,7 +292,10 @@ deploy/restore_backup.sh daily_20270110_033000.tar.gz.age ~/aisup_age_key.txt ./
 - 理由：研究の説明の一貫性（先行研究にならい「どう尋ねたか」と「その回答をどう使ったか」を同じやり取りで組み合わせる）。HS(n)×RU(n−1) では観察・推定・判定・支援の対象が別のやり取りを指していた。あわせて、課題の最初に完成コードを求めて貼って提出すると支援が出ない、主課題の最初の質問を判定しない、も解消する。
 - 判定の手順・HS と RU の計算・支援の選択・上限・一律群・後続課題の E は `docs/state_estimation.md` の「0. v3-same-cycle」。設定 `policy.decision_rule="same_cycle"`。実装は `engine/core.py`（`_judge`・`_prompt_same_cycle`・`_close_and_judge`）・`engine/ru_cycle.py`・`engine/policy.py`（`choose_same_cycle`）・`server/session.py`（`_build_cycle_support`・`_emit_cycle_support`）。
 - 新しいイベント：`TASK_SUBMIT_REQUEST`（提出の要求。採点の前）・`TASK_NEXT_REQUEST`（次の課題へ。移る前）・`PROMPT_HELD`（前のサイクルの支援を先に出すため、新しい質問を AI に送らなかった）。DECISION はサーバがサイクルの判定のたびに記録する（`trigger`・`trigger_event_id`・`hs_cycle`・`ru_cycle`・`legacy_shadow`＝旧方式ならどうしたか）。支援の後の編集・実行に `after_support`。
-- 支援の画面：質問の具体化は「質問の具体化（振り返り）」（最初の質問を書き直してもらう。AI には送らない。正誤・ヒント・再挑戦なし）。問題の分解の問いかけは `support.decompose_question`。提出・新しい質問・次の課題へのそれぞれで、確認の問題が出た理由と戻り方を表示する。
+- 支援の画面：質問の具体化は「質問の具体化（振り返り）」（最初の質問を書き直してもらう。AI には送らない。正誤・ヒント・再挑戦なし）。問題の分解は、共通の導入文（`support.decompose_intro`「今使ったコードを振り返って考えましょう。」）の後に、問題バンクの問題ごとの元の問いを続けて出す。
+- 列の意味（研究者の決定）：v1.5 系の列（サイクルの `hs`・`state`＝最初の質問の HS とそれ × RU、判定の `hs_now`・`ru_prev`、回答ごとの表の `hs_now`）は意味を変えない。v3 ではサイクルの HS を `hs_cycle`（質問のうち最も深い段階。判定状態 `decision_cell` はこれ × RU）、質問ごとの HS を `hs_question`（回答ごとの表）・`prompts_detail[].hs`（サイクルの表）に出す。v3 の判定では `hs_now`・`ru_prev` は空。
+- `legacy_shadow`：新しい質問がきっかけの判定は旧方式ならどうしたか。提出・次の課題へ・時間切れがきっかけの判定は `reason="no_opportunity"`（旧方式には判定の機会がなかった）。
+- 予備実験の記録の再生：`python -m server.compare_same_cycle --zip <書き出した zip> --csv data/v3_decisions.csv`（提出の前に提出の要求を補い、記録の支援を除いて v3 の判定どおりに支援を出したことにして数える。質問文は出さない）。提出・新しい質問・次の課題へのそれぞれで、確認の問題が出た理由と戻り方を表示する。
 - v1.5 系の記録は `config_for_rule_version("v1.5-dev.8")`（など）で当時の規則で再生でき、config_hash も変わらない。既存のテストは v1.5 の動きを確かめるものとして `LEGACY`（v1.5-dev.8）で動かす（`tests/server_helpers.make_app` の既定も v1.5-dev.8）。v3 のテストは `tests/test_same_cycle.py`・`tests/test_same_cycle_server.py`。詳細は `REPORT_same_cycle_judgment.md`。
 
 ## 2026-12-23 の修正（コピーボタン・確認の質問の特徴）

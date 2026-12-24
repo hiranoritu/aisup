@@ -1160,9 +1160,9 @@ class ParticipantSession:
         else:
             gen = a.generator.generate(st, dec["opportunity_id"], task, rid or "", text)
         meta = {"support_spec_version": SUPPORT_SPEC_VERSION, **gen.meta}
-        if gen.ok and st == "decompose" and sc.get("decompose_question"):
+        if gen.ok and st == "decompose" and sc.get("decompose_intro"):
             meta["bank_question"] = gen.public.get("question")
-            gen.public["question"] = sc["decompose_question"]
+            gen.public["question"] = sc["decompose_intro"] + "\n" + (gen.public.get("question") or "")
         return {"ok": gen.ok, "reason": gen.reason, "public": gen.public, "key": gen.key, "meta": meta,
                 "attempts": gen.attempts, "source_block": gen.source_block, "response_id": rid}
 
