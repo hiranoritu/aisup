@@ -7,7 +7,7 @@ API キー・管理トークン・サーバの IP と URL・学籍番号・氏�
 |---|---|
 | 判定規則の版（rule_version） | `v3.2-same-cycle` 〔engine/config.py〕 |
 | config_hash | `510fa43a3a8770cf` 〔engine/config.py の config_hash()〕 |
-| コミット | `86b22b9`（feature/azure と同じ。作成時点） |
+| コミット | `8e75f73`（feature/azure と同じ。作成時点） |
 | 記録の版 | `rec-2` 〔server/version.py の RECORD_VERSION〕 |
 | 作成日 | 2026-12-24 |
 
@@ -34,7 +34,7 @@ API キー・管理トークン・サーバの IP と URL・学籍番号・氏�
 - 同時に動かすコンテナ 2 個（`max_concurrent`）、待ち行列の上限 60 秒、docker の起動を含む全体の上限 60 秒。
 
 ### 自動テスト
-- `python -m pytest -q`：**591 件、すべて通過**（2026-12-24、コミット `86b22b9`）。LLM の呼び出しはすべて台本（モック）。
+- `python -m pytest -q`：**591 件、すべて通過**（2026-12-24、コミット `8e75f73`）。LLM の呼び出しはすべて台本（モック）。
 
 ## 2. LLM の設定（4.3節・付録D）〔server_config.json・server/settings.py〕
 
@@ -46,7 +46,7 @@ API キー・管理トークン・サーバの IP と URL・学籍番号・氏�
 | （参考）質問の特徴の比較用 | features_shadow | `gpt-6.1-terra` | reasoning_effort=none | 8 秒 | 判定には使わない（PROMPT_FEATURES_SHADOW に記録） |
 | （参考）支援問題の生成 | support | `gpt-6.1-terra` | reasoning_effort=low | 12 秒 | 今の設定（`support_generation: rule`）では使わない。支援問題は問題バンクとルールで組み立てる |
 
-- 温度などの他の設定：上の params 以外は送っていない〔server/llm.py の呼び出し〕。
+- 温度などの他の設定：送るのはモデル名・メッセージ・上の params と、特徴の読み取り・採点では `response_format` だけ。**temperature は送っていない**〔server/llm.py・server/features.py・server/support.py〕。なお prompts/prompt_features.md の「運用」の節に「temperature=0」と書いてあるが、実装とは合っていない（プロンプトの注記の誤り）。
 - 学習者用 AI に渡す文脈：システムプロンプト（課題名・課題文・断片の行数の目安 5 行を差し込む）＋その課題の会話の履歴（課題ごとに区切る `history_scope: task`、直近 20 件まで）＋今回の質問〔server/session.py の `_send_to_ai`〕。**学習者のコード（エディタの内容）は自動では渡さない**（学習者が質問文に貼った場合だけ含まれる）。
 - 質問の特徴の読み取りに渡す文脈：課題名、直前の AI の回答（先頭 400 字）、質問の原文〔prompts/prompt_features.md の user テンプレート〕。
 - 利用の上限（参加者ごと。費用は全用途の合計の見積もり）：通知＝質問 80 回または $2.0、停止（学習者用 AI に質問できなくする）＝質問 240 回または $6.0。停止のときの表示：「AI への質問の利用上限に達したため、この後は AI に質問できません。課題はこのまま自分で進めてください（実験はこのまま続けられます）。」〔server/settings.py の llm_limits〕
