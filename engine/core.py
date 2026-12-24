@@ -21,8 +21,11 @@ from .document import OriginDoc, edit_origin
 from .events import Event, ordered
 from .hs import classify_hs, parse_prompt_features
 from .models import CycleResult, Decision, EditRec, OpenCycle, PromptRec, RunRec
-from .policy import PRE_SEND, UNIFORM_SUPPORT, abbr, choose, choose_by_decision_state
-from .ru import code_hash, compute_ru
+from .policy import PRE_SEND, UNIFORM_SUPPORT, abbr, choose, choose_by_decision_state, choose_same_cycle
+from .ru import _compute_E, code_hash, compute_ru
+from .ru_cycle import compute_ru_cycle
+
+HS_RANK = {"Passive": 1, "Active": 2, "Constructive": 3}
 from .structure import get_analyzer
 
 
@@ -53,7 +56,7 @@ class Engine:
         self._shown_by_task: dict[str, int] = {}   # v1.5：課題ごとの支援の提示回数（max_supports_per_task）
         self.decision_rule = self.cfg["policy"].get("decision_rule", "window2_cooldown")
         self.hs_rule = self.cfg.get("hs_rule", "v1")     # v1.5-dev.6：HS の規則 v2（キーがない設定は v1）
-        if self.decision_rule not in ("hs_now_ru_prev", "window2_cooldown"):
+        if self.decision_rule not in ("same_cycle", "hs_now_ru_prev", "window2_cooldown"):
             raise ValueError(f"unknown decision_rule: {self.decision_rule}")
         self._last_intervened_idx = -1   # self.cycles 内の添字（§13-2 案B 用）
         # v1.2：離脱・復帰直後の打鍵・エディタ内コピー
@@ -65,6 +68,14 @@ class Engine:
         self._shown: list[ShownResponse] = []
         self._starter = ""
         self._last_compile: Optional[tuple[str, bool]] = None  # v1.4：(コードのハッシュ, 成功したか)
+        # v3-same-cycle（2026-12-24）
+        self.same_cycle = self.decision_rule == "same_cycle"
+        self._used_blocks: set[tuple[str, str]] = set()   # 開いているサイクルで貼り付けの記録から特定した AI のブロック
+        self._off_task_prompts: set[str] = set()           # サイクルを始めも終えもしない off_task の質問
+        self._task_trace: Optional[OpenCycle] = None       # 課題ごとの操作（E を課題単位で計算する。サイクルの有無によらない）
+        self.task_E: dict[str, dict] = {}                  # 課題 → {E, unknown_reasons, runs, edits}
+        self._judged: dict[str, CycleResult] = {}           # 判定したサイクル（支援の提示を記録する）
+        self._last_judged: Optional[str] = None
 
     # ------------------------------------------------------------ 公開API
     def ingest(self, ev: Event) -> Optional[Decision]:
@@ -91,6 +102,7 @@ class Engine:
         """ログ末尾で開いているサイクルを閉じる（再生時）。"""
         if self.open is not None:
             self._close(t if t is not None else self.open.last_activity_t or self.open.start_t, "log_end")
+        self._finish_task_trace()
 
     # ------------------------------------------------------------ ハンドラ
     def _on_session_start(self, ev: Event, _s: bool):
@@ -100,18 +112,65 @@ class Engine:
         return None
 
     def _on_task_start(self, ev: Event, _s: bool):
+        d = None
         if self.open is not None:
-            self._close(ev.t, "task_start")
+            res = self._close(ev.t, "task_start")
+            if self.same_cycle:
+                d = self._judge(res, "timeout", ev.event_id)
+        self._finish_task_trace()
         self.task_id = ev.task_id
         self.phase = ev.payload.get("phase", "main")
         self.doc = OriginDoc(ev.payload.get("starter_code", ""), "starter")
         self._starter = ev.payload.get("starter_code", "")
-        return None
+        self._task_trace = OpenCycle(cycle_id="task", task_id=ev.task_id, phase=self.phase or "", start_t=ev.t,
+                                     start_doc=self.doc.copy())
+        return d
 
     def _on_task_end(self, ev: Event, _s: bool):
+        d = None
         if self.open is not None:
-            self._close(ev.t, "task_end")
+            res = self._close(ev.t, "task_end")
+            if self.same_cycle:
+                reason = ev.payload.get("reason", "")
+                trig = "task_end" if reason == "completed" else ("timeout" if reason in ("timeout", "expired")
+                                                                  else "aborted")
+                d = self._judge(res, trig, ev.event_id)
+        self._finish_task_trace()
+        return d
+
+    # v3-same-cycle：提出・次の課題へ（サーバが採点・移動の前に記録する）でサイクルを閉じて判定する
+    def _on_task_submit_request(self, ev: Event, _s: bool):
+        return self._close_and_judge(ev, "submission")
+
+    def _on_task_next_request(self, ev: Event, _s: bool):
+        return self._close_and_judge(ev, "task_end")
+
+    def _close_and_judge(self, ev: Event, trigger: str) -> Optional[Decision]:
+        if not self.same_cycle or self.open is None or self.open.task_id != ev.task_id:
+            return None
+        res = self._close(ev.t, "submission" if trigger == "submission" else "task_end")
+        return self._judge(res, trigger, ev.event_id)
+
+    def _on_prompt_held(self, ev: Event, _s: bool):
+        """v3-same-cycle：前のサイクルの支援を先に出すため、送った質問を AI に送らずに保留した。
+        その質問だけで始めたサイクル（回答なし）は捨てる。支援の後、学習者が送り直すと新しいサイクルになる。"""
+        pid = ev.payload.get("prompt_event_id")
+        oc = self.open
+        if oc is not None and oc.prompts and oc.prompts[0].event_id == pid and not oc.responses:
+            self.open = None
+            self._used_blocks = set()
         return None
+
+    def _finish_task_trace(self) -> None:
+        """課題ごとの E（8：後続課題の評価の主要指標）。サイクルの有無によらず、課題の操作の記録から計算する。"""
+        tr = self._task_trace
+        if tr is None:
+            return
+        unk: list[str] = []
+        E = _compute_E(tr, unk, self.cfg.get("E_edit_rule", "any"), self.cfg.get("E_run_rule", "any"))
+        self.task_E[tr.task_id] = {"E": E, "unknown_reasons": unk, "runs": len(tr.runs), "edits": len(tr.edits),
+                                   "phase": tr.phase}
+        self._task_trace = None
 
     def _on_prompt_draft_submit(self, ev: Event, _s: bool):
         self._drafts[ev.event_id] = ev
@@ -144,6 +203,11 @@ class Engine:
         else:
             is_new = True
         rec = PromptRec(draft.event_id, draft.t, draft.payload.get("text", ""), feats, err, is_new, review)
+        if self._task_trace is not None:
+            self._task_trace.prompts.append(rec)
+
+        if self.same_cycle:
+            return self._prompt_same_cycle(draft, ev, rec, feats, is_new)
 
         if not is_new:
             assert self.open is not None
@@ -163,6 +227,81 @@ class Engine:
             return self._decide_hs_ru(draft, ev.t, rec, followup=False)
         return self._decide(draft, ev.t)
 
+    def _prompt_same_cycle(self, draft: Event, ev: Event, rec: PromptRec, feats, is_new: bool) -> Optional[Decision]:
+        """v3-same-cycle：新しい質問なら、開いているサイクルを閉じて判定してから、新しいサイクルを始める。
+        追加の質問はサイクルに加えるだけ。off_task の質問はサイクルを始めも終えもしない。"""
+        off_rule = self.cfg["policy"].get("off_task_rule", "hold_adaptive") == "not_eligible"
+        if off_rule and feats is not None and feats.off_task == 1:
+            self._off_task_prompts.add(draft.event_id)
+            return None
+        if not is_new:
+            assert self.open is not None
+            self.open.prompts.append(rec)
+            self.open.review.extend(rec.review)
+            self.open.event_ids.extend([draft.event_id, ev.event_id])
+            return None
+        d = None
+        if self.open is not None:
+            res = self._close(ev.t, "next_question")
+            d = self._judge(res, "new_question", draft.event_id, new_rec=rec)
+        self._open_cycle(draft, rec)
+        assert self.open is not None
+        self.open.event_ids.append(ev.event_id)
+        return d
+
+    def _judge(self, res: CycleResult, trigger: str, trigger_event_id: str,
+               new_rec: Optional[PromptRec] = None) -> Decision:
+        """v3-same-cycle：判定したサイクルの HS × RU（サイクルが終わるときに一度だけ）。"""
+        self._opp_seq += 1
+        group = self.group or "unknown"
+        pol = self.cfg["policy"]
+        cell, adaptive, why, held = choose_same_cycle(res, self.cfg)
+        cap = pol.get("max_supports_per_task")
+        if res.phase not in pol["support_enabled_phases"]:
+            not_eligible = "support_disabled_phase"
+        elif trigger in ("timeout", "aborted"):
+            not_eligible = trigger
+        elif group not in ("adaptive", "uniform"):
+            not_eligible = "group_unset"
+        elif cap is not None and self._shown_by_task.get(res.task_id, 0) >= cap:
+            not_eligible = "cap_reached"
+        else:
+            not_eligible = None
+        legacy = None
+        if new_rec is not None:
+            # 旧方式（HS(新しい質問)×RU(このサイクル)）ならどうしたか（比較用。判定には使わない）
+            hs_n = classify_hs(new_rec.features, new_rec.parse_error, self.hs_rule)
+            hf = None if new_rec.features is None else {k: getattr(new_rec.features, k) for k in ("h1", "h2", "h3", "h4")}
+            scoped = [c for c in self.cycles if c.phase == res.phase]
+            lc, ls, lw, li = choose_by_decision_state(hs_n.label, hf, None, res, scoped, self.cfg)
+            legacy = {"decision_cell": lc, "support_type": ls, "reason": lw, "infeasible_support_type": li}
+        base = dict(
+            opportunity_id=f"o{self._opp_seq}", prompt_event_id=res.prompt_event_ids[0] if res.prompt_event_ids else "",
+            cycle_id=res.cycle_id, t=res.end_t, group=group, phase_name=res.phase, cooldown=False,
+            window_cycle_ids=[], window_states=[], candidate_cells=[], rule_version=self.rule_version,
+            config_hash=self.cfg_hash, decision_rule="same_cycle", task_id=res.task_id,
+            decision_cell=cell, hs_cycle=abbr(res.hs), ru_cycle=abbr(res.ru), hs_now=abbr(res.hs),
+            hs_reason=res.hs_reason, trigger=trigger, trigger_event_id=trigger_event_id, legacy_shadow=legacy,
+        )
+        if not_eligible is not None:
+            d = Decision(eligible=False, support_type=None, timing=None, reason=not_eligible, outcome="not_eligible",
+                         **base)
+        elif group == "uniform":
+            # 判定状態によらず（保留でも）動作予測・検証（Trace-and-Predict）。適応群なら選んだ支援は shadow に残す
+            d = Decision(eligible=True, support_type=UNIFORM_SUPPORT, timing="cycle_end", reason=UNIFORM_SUPPORT,
+                         outcome="support", shadow_support_type=adaptive, **base)
+        elif adaptive is not None:
+            d = Decision(eligible=True, support_type=adaptive, timing="cycle_end", reason=why, outcome="support", **base)
+        elif held is not None:
+            d = Decision(eligible=True, support_type=None, timing=None, reason=why, outcome="infeasible",
+                         infeasible_support_type=held, infeasible_reason=why, **base)
+        else:
+            d = Decision(eligible=True, support_type=None, timing=None, reason=why, outcome="no_intervention", **base)
+        self.decisions.append(d)
+        self._judged[res.cycle_id] = res
+        self._last_judged = res.cycle_id
+        return d
+
     def _on_prompt_sent(self, ev: Event, _s: bool):
         if self.open is not None and ev.payload.get("revised"):
             self.open.revised_prompt = ev.payload.get("text")
@@ -172,6 +311,8 @@ class Engine:
         if self.open is None:
             self._anomaly(ev, "response_without_cycle")
             return None
+        if self.same_cycle and ev.payload.get("prompt_event_id") in self._off_task_prompts:
+            return None          # off_task の質問への回答はサイクルに入れない
         if not in_support:
             text = ev.payload.get("text", "")
             self.open.responses.append((str(ev.payload.get("response_id", ev.event_id)), text))
@@ -235,6 +376,10 @@ class Engine:
                 self.open.review.append("edit_during_support")
             else:
                 self.open.edits.append(EditRec(ev.t, ev.payload.get("kind", "other"), origin, changed))
+                if src.get("type") == "ai" and src.get("response_id") is not None:
+                    self._used_blocks.add((str(src.get("response_id")), str(src.get("block_id", "0"))))
+        if self._task_trace is not None and not in_support:
+            self._task_trace.edits.append(EditRec(ev.t, ev.payload.get("kind", "other"), origin, changed))
         return None
 
     def _on_code_snapshot(self, ev: Event, _s: bool):
@@ -310,6 +455,8 @@ class Engine:
         if self.open is not None:
             self.open.gap = True
             self.open.gap_reasons.append("client_gap")
+        if self._task_trace is not None:
+            self._task_trace.gap = True
         self._anomaly(ev, "client_gap")
         return None
 
@@ -352,9 +499,13 @@ class Engine:
         return None
 
     def _on_phase_end(self, ev: Event, _s: bool):
+        d = None
         if self.open is not None:
-            self._close(ev.t, "phase_end")
-        return None
+            res = self._close(ev.t, "phase_end")
+            if self.same_cycle:
+                d = self._judge(res, "timeout" if ev.payload.get("reason") in ("timeout", "expired") else "aborted",
+                                ev.event_id)
+        return d
 
     def _on_compile(self, ev: Event, in_support: bool):
         if in_support:
@@ -369,14 +520,18 @@ class Engine:
         return None
 
     def _on_run(self, ev: Event, in_support: bool):
-        if self.open is None or in_support:
+        if in_support:
             return None
-        self._lat_action(ev)
         h = code_hash(self.doc.text)
         # v1.4：コンパイルに成功して実際に動いた実行か（サーバはコンパイル成功時だけ RUN を記録する）
         executed = ev.payload.get("compile_ok", True) is not False and self._last_compile != (h, False)
-        self.open.runs.append(RunRec(ev.t, str(ev.payload.get("stdin", "")), h,
-                                     ev.payload.get("exit_code"), executed))
+        rr = RunRec(ev.t, str(ev.payload.get("stdin", "")), h, ev.payload.get("exit_code"), executed)
+        if self._task_trace is not None:
+            self._task_trace.runs.append(rr)
+        if self.open is None:
+            return None
+        self._lat_action(ev)
+        self.open.runs.append(rr)
         return None
 
     def _on_copy_from_ai(self, ev: Event, in_support: bool):
@@ -394,6 +549,13 @@ class Engine:
         self._cooldown_pending = True
         key = ev.task_id or self.task_id or ""
         self._shown_by_task[key] = self._shown_by_task.get(key, 0) + 1
+        if self.same_cycle:
+            # 支援は判定したサイクルに対して出す（開いているサイクルには付けない）
+            c = self._judged.get(ev.payload.get("cycle_id") or self._last_judged or "")
+            if c is not None:
+                c.intervened = True
+                c.support_types.append(ev.payload.get("support_type", ""))
+            return None
         if self.open is not None:
             self.open.intervened = True
             self.open.support_types.append(ev.payload.get("support_type", ""))
@@ -415,6 +577,7 @@ class Engine:
     # ------------------------------------------------------------ サイクル
     def _open_cycle(self, draft: Event, rec: PromptRec) -> None:
         self._cycle_seq += 1
+        self._used_blocks = set()
         self.open = OpenCycle(
             cycle_id=f"c{self._cycle_seq}", task_id=draft.task_id, phase=self.phase or "",
             start_t=draft.t, start_doc=self.doc.copy(), prompts=[rec], last_activity_t=draft.t,
@@ -422,13 +585,37 @@ class Engine:
         )
         self.open.event_ids.append(draft.event_id)
 
-    def _close(self, t: float, reason: str) -> None:
+    def _close(self, t: float, reason: str) -> CycleResult:
         oc = self.open
         assert oc is not None
         first = oc.prompts[0]
         hs = classify_hs(first.features, first.parse_error, self.hs_rule)
+        hs_first = hs.label
         tr = self._transcribe(oc)
-        ru = compute_ru(oc, self.doc, self.cfg, self.analyzer)
+        detail = []
+        if self.same_cycle:
+            # サイクルの HS：すべての質問（新しい質問・追加の質問）のうち最も深い段階（C > A > P）。保留は除く
+            best = None
+            for p in oc.prompts:
+                ph = classify_hs(p.features, p.parse_error, self.hs_rule)
+                f = p.features
+                detail.append({"prompt_event_id": p.event_id, "role": "new" if p.is_new else "followup",
+                               "hs": ph.label, "hs_reason": ph.reason, "hs_rule_no": ph.rule_no,
+                               "h": None if f is None else {k: getattr(f, k) for k in ("h1", "h2", "h3", "h4")},
+                               "is_followup": None if f is None else f.is_followup,
+                               "followup_confidence": None if f is None else f.followup_confidence,
+                               "asks_about_answer": None if f is None else f.asks_about_answer,
+                               "spans": {} if f is None else f.spans, "review": list(p.review)})
+                if ph.label is not None and (best is None or HS_RANK[ph.label] > HS_RANK[best.label]):
+                    best = ph
+            if best is not None:
+                hs = best
+            used = set(self._used_blocks)
+            if tr is not None:
+                used |= {(str(m["response_id"]), str(m["block_id"])) for m in tr.matches}
+            ru = compute_ru_cycle(oc, self.doc, self.cfg, self.analyzer, used)
+        else:
+            ru = compute_ru(oc, self.doc, self.cfg, self.analyzer)
         if tr is not None:
             ru.features["transcribed_tokens"] = tr.tokens
             ru.features["transcribed_chars"] = tr.chars
@@ -473,11 +660,14 @@ class Engine:
             unknown_reasons=unknown, state=state, intervened=oc.intervened,
             support_types=oc.support_types, off_task=off_task, idle_gaps=oc.idle_gaps,
             review=review, event_ids=oc.event_ids, rule_version=self.rule_version, config_hash=self.cfg_hash,
+            prompts_detail=detail, response_ids=[rid for rid, _ in oc.responses], hs_first=hs_first,
         )
         self.cycles.append(res)
         if oc.intervened:
             self._last_intervened_idx = len(self.cycles) - 1
         self.open = None
+        self._used_blocks = set()
+        return res
 
     def _transcribe(self, oc: OpenCycle) -> Optional[TranscribeResult]:
         """v1.5-dev.3：写し入力の検出（設定 transcribe がない版では行わない）。"""

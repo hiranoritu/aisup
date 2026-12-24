@@ -188,7 +188,18 @@ def timeline_items(evs: list[Event]) -> list[dict[str, Any]]:
             items.append(_item(e, "phase", ("フェーズ開始 " if t == "PHASE_START" else f"フェーズ終了（{p.get('reason')}） ") + str(p.get("phase"))))
         elif t == "DECISION":
             st = p.get("support_type") or "非介入"
-            if p.get("decision_rule") == "hs_now_ru_prev":
+            if p.get("decision_rule") == "same_cycle":
+                # v3-same-cycle：判定したサイクルの HS × RU（サイクルが終わるときに一度だけ）
+                trig = {"new_question": "新しい質問", "submission": "提出", "task_end": "次の課題へ", "timeout": "時間切れ",
+                        "aborted": "中断"}.get(p.get("trigger"), p.get("trigger"))
+                detail = (f"判定（{trig}）：サイクル {p.get('cycle_id')} の HS={p.get('hs_cycle')} × RU={p.get('ru_cycle')}"
+                          f" → {p.get('decision_cell') or '—'}・理由 {p.get('reason')}・結果 {p.get('outcome')}")
+                if p.get("shadow_support_type"):
+                    detail += f"・適応群なら {p['shadow_support_type']}"
+                if p.get("legacy_shadow"):
+                    ls = p["legacy_shadow"]
+                    detail += f"・旧方式なら {ls.get('decision_cell')} → {ls.get('support_type') or ls.get('reason')}"
+            elif p.get("decision_rule") == "hs_now_ru_prev":
                 # v1.5：判定状態＝HS(n)×RU(n−1)。前回のサイクル状態は参考（判定には使わない）
                 detail = (f"判定状態 {p.get('decision_cell') or '—'}（HS(n)={p.get('hs_now')} × "
                           f"RU({p.get('prev_cycle_id') or 'なし'}"

@@ -287,6 +287,14 @@ deploy/restore_backup.sh daily_20270110_033000.tar.gz.age ~/aisup_age_key.txt ./
 - サイクルを選ぶと、そのサイクルの項目を強調し、右に HS の規則と h1〜h4、RU の規則 1〜4 をこのサイクルの値で評価した表（✓・✗・？＝Unknown で決まらない。実際に使われた規則に色）、保留（Pending）の理由、Unknown の特徴量、人手確認の印、全特徴量を出す。
 - 判定は保存済みのログを今の規則の版で再生して作り、保存済みの介入判断（DECISION）と一致するかを画面上部に出す（一致しなければ件数と項目）。記録は増やさない。学習者の文字列は textContent で表示する。
 
+## 2026-12-24 の決定（判定を同じサイクルの HS × RU にする。rule_version v3-same-cycle）
+
+- 理由：研究の説明の一貫性（先行研究にならい「どう尋ねたか」と「その回答をどう使ったか」を同じやり取りで組み合わせる）。HS(n)×RU(n−1) では観察・推定・判定・支援の対象が別のやり取りを指していた。あわせて、課題の最初に完成コードを求めて貼って提出すると支援が出ない、主課題の最初の質問を判定しない、も解消する。
+- 判定の手順・HS と RU の計算・支援の選択・上限・一律群・後続課題の E は `docs/state_estimation.md` の「0. v3-same-cycle」。設定 `policy.decision_rule="same_cycle"`。実装は `engine/core.py`（`_judge`・`_prompt_same_cycle`・`_close_and_judge`）・`engine/ru_cycle.py`・`engine/policy.py`（`choose_same_cycle`）・`server/session.py`（`_build_cycle_support`・`_emit_cycle_support`）。
+- 新しいイベント：`TASK_SUBMIT_REQUEST`（提出の要求。採点の前）・`TASK_NEXT_REQUEST`（次の課題へ。移る前）・`PROMPT_HELD`（前のサイクルの支援を先に出すため、新しい質問を AI に送らなかった）。DECISION はサーバがサイクルの判定のたびに記録する（`trigger`・`trigger_event_id`・`hs_cycle`・`ru_cycle`・`legacy_shadow`＝旧方式ならどうしたか）。支援の後の編集・実行に `after_support`。
+- 支援の画面：質問の具体化は「質問の具体化（振り返り）」（最初の質問を書き直してもらう。AI には送らない。正誤・ヒント・再挑戦なし）。問題の分解の問いかけは `support.decompose_question`。提出・新しい質問・次の課題へのそれぞれで、確認の問題が出た理由と戻り方を表示する。
+- v1.5 系の記録は `config_for_rule_version("v1.5-dev.8")`（など）で当時の規則で再生でき、config_hash も変わらない。既存のテストは v1.5 の動きを確かめるものとして `LEGACY`（v1.5-dev.8）で動かす（`tests/server_helpers.make_app` の既定も v1.5-dev.8）。v3 のテストは `tests/test_same_cycle.py`・`tests/test_same_cycle_server.py`。詳細は `REPORT_same_cycle_judgment.md`。
+
 ## 2026-12-23 の修正（コピーボタン・確認の質問の特徴）
 
 - **コピーボタンで写したコードが貼れない不具合**：ボタンのコピー（`navigator.clipboard.writeText`）は copy イベントを通らず、このページでコピーした文字列として覚えていなかったため、エディタへの貼り付けが外部からの貼り付けとして遮断されていた（人の参加者でも、ボタンのコピーの直後に遮断が続いていた）。ボタンでコピーしたときも覚えるようにした。外部からの貼り付けの扱いは変えていない。

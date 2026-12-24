@@ -134,6 +134,10 @@ class ParticipantSession:
         self.bank_shown: dict[tuple[str, str], list[str]] = {}
         self.pending: dict[str, dict[str, Any]] = {}
         self.last_decision: Optional[dict] = None
+        # v3-same-cycle（2026-12-24）：エンジンが返した判定を DECISION として記録する待ち行列と、直前の支援
+        self._dec_queue: list[dict[str, Any]] = []
+        self._flushing = False
+        self.after_support: Optional[str] = None   # 課題の中で直前に終わった支援（その後の編集・実行に付ける）
         # LLM の利用量
         self.questions = 0
         self.shadow_cost_usd = 0.0
@@ -150,6 +154,7 @@ class ParticipantSession:
                     self.n = max(self.n, int(ev.event_id[1:] or 0))
                 self.last_t = max(self.last_t, ev.t)
                 self._apply(ev)
+            self._dec_queue.clear()   # 再起動時の再生では DECISION を記録し直さない（保存済み）
 
     def _new_event(self, event_id: str, typ: str, payload: dict[str, Any], task_id: Optional[str]) -> Event:
         if self.deleted:
@@ -162,7 +167,26 @@ class ParticipantSession:
                    payload, in_support)
         self.app.store.append(ev)
         self._apply(ev)
+        if self._dec_queue and not self._flushing:
+            self._flush_decisions()
         return ev
+
+    def _flush_decisions(self) -> None:
+        """v3-same-cycle：サイクルを閉じたときの判定を DECISION として記録する（条件付き支援を見送ったら SUPPORT_INFEASIBLE も）。"""
+        self._flushing = True
+        try:
+            while self._dec_queue:
+                d = self._dec_queue.pop(0)
+                self.n += 1
+                self._new_event(f"e{self.n}", "DECISION", d, d.get("task_id") or "")
+                if d.get("outcome") == "infeasible" and d.get("infeasible_support_type"):
+                    self.n += 1
+                    self._new_event(f"e{self.n}", "SUPPORT_INFEASIBLE", {
+                        "opportunity_id": d["opportunity_id"], "support_type": d["infeasible_support_type"],
+                        "reason": d.get("infeasible_reason") or "condition_unmet", "attempts": [],
+                        "cycle_id": d.get("cycle_id")}, d.get("task_id") or "")
+        finally:
+            self._flushing = False
 
     def emit(self, typ: str, payload: Optional[dict[str, Any]] = None, task_id: Optional[str] = None) -> Event:
         """サーバ発のイベント。"""
@@ -258,8 +282,6 @@ class ParticipantSession:
             self.limits_hit.add(f'{p.get("action", "notify")}:{p.get("limit", "")}')
         elif typ in ("SANDBOX_ERROR", "AI_ERROR"):
             self.errors += 1
-        elif typ == "PROMPT_FEATURES" and dec is not None:
-            self.last_decision = dec.to_dict()
         elif typ == "PROMPT_SENT":
             self._chat().append({"role": "user", "content": p["text"], "prompt_event_id": p["prompt_event_id"]})
             self.pending.pop(p["prompt_event_id"], None)
@@ -295,6 +317,15 @@ class ParticipantSession:
             self.support["focus"].append((ev.t, bool(p.get("away"))))
         elif typ == "SUPPORT_END":
             self.support = None
+        # v3-same-cycle：判定を DECISION として記録する待ち行列に入れる。直前の支援をその後の編集・実行に付ける
+        if dec is not None:
+            self.last_decision = dec.to_dict()
+            if self.engine.same_cycle:
+                self._dec_queue.append(self.last_decision)
+        if typ == "TASK_START":
+            self.after_support = None
+        elif typ == "SUPPORT_END" and self.engine.same_cycle:
+            self.after_support = p.get("opportunity_id")
 
     def _chat(self) -> list[dict[str, Any]]:
         return self.chat.setdefault(self.task.task_id if self.task else "", [])
@@ -609,7 +640,7 @@ class ParticipantSession:
                 "done": s["done"], "results": [public_result(s["public"]["kind"], r) for r in s["results"]],
                 "deadline_t": s["shown_t"] + self.app.server_cfg["support"]["max_duration_s"],
                 "skip_after_t": s["shown_t"] + float(self.app.server_cfg["support"]["skip_min_seconds"]),
-                "now_t": self.clock(), "response_id": s.get("response_id")}
+                "now_t": self.clock(), "response_id": s.get("response_id"), "trigger": s.get("trigger")}
 
     # ================================================================ 参加の開始・再開・管理
     def start_session(self, assignment: str, slot: Optional[int] = None) -> None:
@@ -782,6 +813,17 @@ class ParticipantSession:
                 raise BadRequest("cannot submit now")
             task = self.task
             self.emit("CODE_SNAPSHOT", {"text": code, "reason": "submit"})
+            cdec = None
+            if self.engine.same_cycle and self.engine.open is not None and self.engine.open.task_id == task.task_id:
+                # v3-same-cycle：採点・正誤の表示の前に、開いているサイクルを閉じて判定する
+                ev = self.emit("TASK_SUBMIT_REQUEST", {"code_hash": _h(code)})
+                cdec = self._decision_for(ev.event_id)
+        if cdec is not None and cdec.get("support_type"):
+            built = self._build_cycle_support(cdec)
+            with self.lock:
+                if self._emit_cycle_support(cdec, built):
+                    # 支援の後は同じ課題のエディタに戻る。採点は、学習者がもう一度提出したとき（編集は強制しない）
+                    return {"ok": True, "passed": None, "held_for_support": True}
         judge = self.app.judge_inputs(task)
         out = self.app.sandbox.run(code, [j["stdin"] for j in judge])
         with self.lock:
@@ -816,12 +858,29 @@ class ParticipantSession:
             return {"ok": True, "passed": passed}
 
     def task_next(self) -> dict[str, Any]:
-        with self.flow, self.lock:
+        with self.flow:
+            cdec = None
+            with self.lock:
+                self._require_kind("tasks")
+                if not self.task_passed:
+                    raise BadRequest("task not passed")
+                if self.support is not None:
+                    raise BadRequest("support active")
+                if self.engine.same_cycle and self.task and self.engine.open is not None \
+                        and self.engine.open.task_id == self.task.task_id:
+                    # v3-same-cycle：次の課題へ進む前に、開いているサイクル（合格の後の質問など）を閉じて判定する
+                    ev = self.emit("TASK_NEXT_REQUEST", {})
+                    cdec = self._decision_for(ev.event_id)
+            if cdec is not None and cdec.get("support_type"):
+                built = self._build_cycle_support(cdec)
+                with self.lock:
+                    if self._emit_cycle_support(cdec, built):
+                        return {"state": self.state(), "held_for_support": True}
+            return self._task_next_advance()
+
+    def _task_next_advance(self) -> dict[str, Any]:
+        with self.lock:
             ph = self._require_kind("tasks")
-            if not self.task_passed:
-                raise BadRequest("task not passed")
-            if self.support is not None:
-                raise BadRequest("support active")
             if self.task_pos + 1 < len(ph["tasks"]):
                 self._emit_task_end("completed", True)
                 self._start_task(ph["tasks"][self.task_pos + 1])
@@ -892,6 +951,8 @@ class ParticipantSession:
             typ = "CLIENT_INFO"
         elif typ == "CODE_EDIT":
             p = self._normalize_edit(p)
+            if self.after_support:
+                p["after_support"] = self.after_support      # v3-same-cycle：直前の支援の後の編集
         elif typ == "COPY_FROM_AI":
             if self.support is not None and self.app.server_cfg["support"]["block_copy_during_support"]:
                 p["blocked"] = True   # §13-4：支援中のコピーは禁止（試みのみ記録）
@@ -958,11 +1019,12 @@ class ParticipantSession:
                 self.emit("SANDBOX_ERROR", {"error": out.error, "image": out.image})
                 return {"ok": False, "error": "実行環境でエラーが起きました。もう一度実行してください。"}
             timing = {"wait_ms": out.wait_ms, "run_ms": out.run_ms}    # サンドボックスの待ち時間と実行時間（コンパイル込み）
-            self.emit("COMPILE", {**out.compile, "code_hash": _h(code), **timing})
+            aft = {"after_support": self.after_support} if self.after_support else {}
+            self.emit("COMPILE", {**out.compile, "code_hash": _h(code), **timing, **aft})
             result: dict[str, Any] = {"ok": True, "compile": out.compile}
             if out.compile.get("ok"):
                 r = out.runs[0]
-                self.emit("RUN", {**r, "code_hash": _h(code), "image": out.image, **timing})
+                self.emit("RUN", {**r, "code_hash": _h(code), "image": out.image, **timing, **aft})
                 result["run"] = r
             return result
 
@@ -1008,6 +1070,17 @@ class ParticipantSession:
             self.emit("PROMPT_FEATURES", {"prompt_event_id": draft.event_id, "llm_call_id": call_id,
                                                **fpayload})
             fin_ms = round((time.perf_counter() - t0) * 1000.0, 3)
+            if self.engine.same_cycle:
+                # v3-same-cycle：新しい質問なら、エンジンが前のサイクルを閉じて判定済み（DECISION は記録済み）
+                cdec = self._decision_for(draft.event_id)
+        if self.engine.same_cycle:
+            if cdec is not None and cdec.get("support_type"):
+                built = self._build_cycle_support(cdec)
+                with self.lock:
+                    if self._emit_cycle_support(cdec, built, hold_prompt=draft.event_id):
+                        return {"stage": "held_for_support"}
+            return self._send_to_ai(draft.event_id, text, text, None)
+        with self.lock:
             dec = self.last_decision if self.last_decision and self.last_decision["prompt_event_id"] == draft.event_id else None
             if dec is not None:
                 dec = dict(dec)
@@ -1029,6 +1102,102 @@ class ParticipantSession:
                                             "support_spec_version": SUPPORT_SPEC_VERSION, "generation": "fixed"})
                 return {"stage": "pre_send_support"}
         return self._send_to_ai(draft.event_id, text, text, dec)
+
+    # ================================================================ v3-same-cycle：サイクルの終わりの支援
+    def _decision_for(self, trigger_event_id: str) -> Optional[dict[str, Any]]:
+        d = self.last_decision
+        return dict(d) if d and d.get("decision_rule") == "same_cycle" and d.get("trigger_event_id") == trigger_event_id \
+            else None
+
+    def _cycle_material(self, cycle_id: str) -> tuple[Optional[str], str, Optional[set[int]], str]:
+        """判定したサイクルの支援の材料：(回答の ID, 回答の文, 学習者のコードのうちこのサイクルの AI 由来の行, 最初の質問)。
+        回答は、このサイクルの回答のうちコードを含む最後のもの（なければ最後の回答）。"""
+        c = self.engine._judged.get(cycle_id)
+        rids = list(c.response_ids) if c else []
+        texts = {m.get("response_id"): m["content"] for m in self._chat() if m["role"] == "assistant"}
+        rid, text = None, ""
+        for r in reversed(rids):
+            if r in texts and "```" in texts[r]:
+                rid, text = r, texts[r]
+                break
+        if rid is None and rids and rids[-1] in texts:
+            rid, text = rids[-1], texts[rids[-1]]
+        doc = self.engine.doc
+        lines: set[int] = set()
+        ln = 1
+        for ch, o in zip(doc.text, doc.origins):
+            if not ch.isspace() and origin_kind(o) in ("ai", "ai_transcribed") and origin_cycle(o) == cycle_id:
+                lines.add(ln)
+            if ch == "\n":
+                ln += 1
+        first = ""
+        if c and c.prompt_event_ids:
+            first = next((e.payload.get("text", "") for e in reversed(self.app.store.events(self.pid))
+                          if e.event_id == c.prompt_event_ids[0]), "")
+        return rid, text, lines or None, first
+
+    def _build_cycle_support(self, dec: dict[str, Any]) -> dict[str, Any]:
+        """判定したサイクルの質問・回答・コードを対象に支援問題を作る（ロックの外で呼ぶ）。"""
+        a = self.app
+        st = dec["support_type"]
+        with self.lock:
+            task = self.task
+            rid, text, lines, first = self._cycle_material(dec["cycle_id"])
+            shown = {k: list(v) for (tid, k), v in self.bank_shown.items() if task and tid == task.task_id}
+            src = self.engine.doc.text
+        if task is None:
+            return {"ok": False, "reason": "no_task", "meta": {}, "attempts": []}
+        sc = a.server_cfg["support"]
+        if st == "clarify_question":
+            # 質問の具体化（振り返り）：このサイクルで最初に送った質問を書き直してもらう（AI には送らない。正誤なし）
+            return {"ok": True, "public": {"kind": "reflect", "question": sc["reflect_question"],
+                                           "original_text": first, "support_type": st},
+                    "key": {}, "meta": {"support_spec_version": SUPPORT_SPEC_VERSION, "generation": "fixed",
+                                         "source": "cycle_question"},
+                    "attempts": [], "source_block": None, "response_id": rid}
+        if sc["support_generation"] == "rule":
+            gen = a.rule_builder.generate(st, dec["opportunity_id"], RuleContext(self.pid, task, rid, text, src, lines, shown))
+        else:
+            gen = a.generator.generate(st, dec["opportunity_id"], task, rid or "", text)
+        meta = {"support_spec_version": SUPPORT_SPEC_VERSION, **gen.meta}
+        if gen.ok and st == "decompose" and sc.get("decompose_question"):
+            meta["bank_question"] = gen.public.get("question")
+            gen.public["question"] = sc["decompose_question"]
+        return {"ok": gen.ok, "reason": gen.reason, "public": gen.public, "key": gen.key, "meta": meta,
+                "attempts": gen.attempts, "source_block": gen.source_block, "response_id": rid}
+
+    def _emit_cycle_support(self, dec: dict[str, Any], built: dict[str, Any], hold_prompt: Optional[str] = None) -> bool:
+        """支援を出す（ロックの中で呼ぶ）。組み立てられなければ SUPPORT_INFEASIBLE を記録して False。
+        hold_prompt：新しい質問で判定したとき、その質問を AI に送らずに保留する（下書きは画面の入力欄に残る）。"""
+        a = self.app
+        attempts = []
+        for at in built.get("attempts", []):
+            cid = self._llm_call("support:" + dec["support_type"], a.prompts[dec["support_type"]].version,
+                                 at.llm) if getattr(at, "llm", None) else None
+            attempts.append({"llm_call_id": cid, "reason": at.reason, "verification": at.verification,
+                             "elapsed_ms": at.elapsed_ms})
+        if not built["ok"]:
+            self.emit("SUPPORT_INFEASIBLE", {"opportunity_id": dec["opportunity_id"], "support_type": dec["support_type"],
+                                             "reason": built.get("reason"), "attempts": attempts,
+                                             "cycle_id": dec["cycle_id"], **built.get("meta", {})})
+            return False
+        public = dict(built["public"])
+        public["trigger"] = dec.get("trigger")
+        mine = self.engine.doc.text if self.task else ""
+        if public.get("kind") != "reflect" and mine.strip() and public.get("code") != mine:
+            public["context_code"] = mine
+        if hold_prompt is not None:
+            self.emit("PROMPT_HELD", {"prompt_event_id": hold_prompt, "opportunity_id": dec["opportunity_id"]})
+        meta = built.get("meta", {})
+        self.emit("SUPPORT_SHOWN", {"opportunity_id": dec["opportunity_id"], "support_type": dec["support_type"],
+                                    "timing": "cycle_end", "trigger": dec.get("trigger"), "cycle_id": dec["cycle_id"],
+                                    "phase": self.task.phase if self.task else "",
+                                    "prompt_event_id": dec.get("prompt_event_id"),
+                                    "response_id": built.get("response_id"), "source_block": built.get("source_block"),
+                                    "fallback": meta.get("source") in ("fallback",),
+                                    "public": public, "key": built.get("key") or {}, "generation_attempts": attempts,
+                                    **meta})
+        return True
 
     def _side_features(self, purpose: str, event_type: str, role: str, task, prev: str, text: str,
                        prompt_event_id: str) -> None:
@@ -1212,7 +1381,7 @@ class ParticipantSession:
     def _support_answer(self, opportunity_id: str, answer: Any) -> dict[str, Any]:
         with self.lock:
             s = self._require_support(opportunity_id)
-            if s["done"] or s["support_type"] == "clarify_question":
+            if s["done"] or (s["support_type"] == "clarify_question" and s["public"].get("kind") != "reflect"):
                 raise BadRequest("not answerable")
             kind = s["public"]["kind"]
             attempt = s["attempts"] + 1
@@ -1235,6 +1404,11 @@ class ParticipantSession:
             if not isinstance(answer, str):
                 raise BadRequest("answer must be code")
             result = grade_code(a.sandbox, s["key"], answer)
+        elif kind == "reflect":
+            # v3-same-cycle：質問の具体化（振り返り）。書き直した質問を記録するだけ（AI には送らない。正誤・再挑戦なし）
+            if not isinstance(answer, str) or not answer.strip():
+                raise BadRequest("answer must be text")
+            result = {"correct": None, "reflect": True}
         elif kind == "text":
             if not isinstance(answer, str) or not answer.strip():
                 raise BadRequest("answer must be text")
@@ -1250,13 +1424,14 @@ class ParticipantSession:
         else:
             raise BadRequest("unknown kind")
         max_attempts = 2   # 1問＋再挑戦1回
-        done = bool(result.get("correct")) or attempt >= max_attempts or result.get("self_assess", False)
+        done = bool(result.get("correct")) or attempt >= max_attempts or result.get("self_assess", False) \
+            or result.get("reflect", False)
         if done:
             result = self._final_feedback(s, result, answer)
         elif kind == "choice" and result.get("correct") is False:
             # 2026-12-17：再挑戦の前に、選んだ誤りに対応する教材の箇所を示す（正答は見せない）
             result["materials"] = self._material_refs(s, [chosen_misconception(s["key"], answer)])
-        engagement = low_engagement(kind, answer, round(received_t - window_t - hidden_s, 3), hidden_s,
+        engagement = low_engagement("text" if kind == "reflect" else kind, answer, round(received_t - window_t - hidden_s, 3), hidden_s,
                                     s["public"].get("starter_code", ""), a.server_cfg["support"]["low_engagement"])
         with self.lock:
             s = self._require_support(opportunity_id)
@@ -1332,7 +1507,7 @@ class ParticipantSession:
             s = self.support
             if s is None or s["opportunity_id"] != opportunity_id:
                 raise BadRequest("no such support")
-            if s["support_type"] == "clarify_question":
+            if s["support_type"] == "clarify_question" and s["public"].get("kind") != "reflect":
                 raise BadRequest("use clarify_submit")
             sc = self.app.server_cfg["support"]
             skip_extra: dict[str, Any] = {}
@@ -1367,7 +1542,8 @@ class ParticipantSession:
                                              "question_version": hashlib.sha256(json.dumps(
                                                  rating_cfg, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:12]})
             # 2026-12-17：スキップ・時間切れでも解説を見せる（画面に返し、記録にも残す）
-            review = self._review(s, None, reason) if reason in ("skipped", "timeout") and not s["done"] else None
+            review = self._review(s, None, reason) if reason in ("skipped", "timeout") and not s["done"] \
+                and s["public"].get("kind") != "reflect" else None
             self.emit("SUPPORT_END", {"opportunity_id": opportunity_id, "reason": reason, **skip_extra,
                                       **({"review": review} if review else {})})
             out: dict[str, Any] = {"state": self.state()}
@@ -1381,7 +1557,7 @@ class ParticipantSession:
             raise BadRequest("action")
         with self.lock:
             s = self._require_support(opportunity_id)
-            if s["support_type"] == "clarify_question":
+            if s["support_type"] == "clarify_question" and s["public"].get("kind") != "reflect":
                 raise BadRequest("use clarify_submit")
             self.emit("SUPPORT_SKIP_DIALOG", {"opportunity_id": opportunity_id, "action": action,
                                               "elapsed_s": round(self.clock() - s["shown_t"], 3)})

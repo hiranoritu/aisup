@@ -10,7 +10,7 @@ import json
 from engine import replay
 from engine.config import config_for_rule_version
 
-from builder import PROG_B, F, Log, code_block
+from builder import LEGACY, PROG_B, F, Log, code_block
 
 DEV3 = config_for_rule_version("v1.5-dev.3")
 
@@ -29,7 +29,7 @@ def swap_cycle(edit_fn, prog=REF, starter=STARTER):
     edit_fn(log, r)
     log.run("")
     log.ask("next", F(h2=1))
-    return log, replay(log.events).cycles[0]
+    return log, replay(log.events, LEGACY).cycles[0]
 
 
 def fill(log, old, new, kind="typed", r=None):
@@ -126,7 +126,7 @@ def small_fix_log():
 
 def test_small_fix_paste_is_unknown_below_min():
     log = small_fix_log()
-    c = replay(log.events).cycles[1]
+    c = replay(log.events, LEGACY).cycles[1]
     f = c.features
     assert f["c_num"] < 20 and f["C"] >= 0.8
     assert c.ru == "Unknown" and c.ru_reason == "ai_tokens_below_min"

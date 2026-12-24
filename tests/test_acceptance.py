@@ -2,7 +2,7 @@
 from engine import Engine, make_config, replay
 from engine.events import ordered
 
-from builder import PROG_A, PROG_B, F, Log, code_block, OLD_RULE, old_rule
+from builder import LEGACY, PROG_A, PROG_B, F, Log, code_block, OLD_RULE, old_rule
 
 
 def dec_for(eng, n):
@@ -62,7 +62,7 @@ def test_no_operation_after_answer_is_not_passive():
     p = log.ask("質問", F(h2=1))
     log.respond(code_block(PROG_A), p)
     log.ask("次", F(h2=1))
-    eng = replay(log.events)
+    eng = replay(log.events, LEGACY)
     assert eng.cycles[0].ru == "Unknown"
 
 
@@ -74,7 +74,7 @@ def test_export(tmp_path):
     log.cycle_passive_adopt(F(h2=1))
     log.cycle_passive_adopt(F(h2=1), PROG_B)
     log.ask("3", F(h2=1))
-    eng = replay(log.events)
+    eng = replay(log.events, LEGACY)
     paths = export(eng, str(tmp_path))
     text = open(paths["cycles_csv"], encoding="utf-8").read()
     assert "A-P" in text and "rule3" in text
@@ -90,12 +90,12 @@ def test_replay_is_deterministic_and_matches_incremental():
     log.cycle_active_modify(F())
     log.cycle_passive_adopt(F(h3=1), PROG_B)
     log.ask("4", F(h2=1))
-    a = replay(log.events)
-    b = replay(log.events)
+    a = replay(log.events, LEGACY)
+    b = replay(log.events, LEGACY)
     assert [d.to_dict() for d in a.decisions] == [d.to_dict() for d in b.decisions]
     assert [c.to_dict() for c in a.cycles] == [c.to_dict() for c in b.cycles]
     # 本番（1件ずつ受信して即判断）と同じ判断になる
-    live = Engine()
+    live = Engine(LEGACY)
     live_decisions = [d for ev in ordered(log.events) if (d := live.ingest(ev)) is not None]
     assert [d.to_dict() for d in live_decisions] == [d.to_dict() for d in a.decisions]
 
@@ -107,7 +107,7 @@ def test_PA_clarify_question_is_pre_send():
     log.cycle_active_modify(F())
     log.cycle_active_modify(F(), PROG_A)
     log.ask("3", F())
-    eng = replay(log.events)
+    eng = replay(log.events, LEGACY)
     assert [c.state for c in eng.cycles[:2]] == ["P-A", "P-A"]
     d = dec_for(eng, 3)
     assert d.support_type == "clarify_question"
@@ -120,7 +120,8 @@ def test_PA_disabled_by_config():
     log.cycle_active_modify(F())
     log.cycle_active_modify(F())
     log.ask("3", F())
-    eng = replay(log.events, make_config({"policy": {"enable_PA": False}}))
+    from engine.config import config_for_rule_version
+    eng = replay(log.events, config_for_rule_version("v1.5-dev.8", {"policy": {"enable_PA": False}}))
     assert dec_for(eng, 3).support_type is None
 
 
@@ -132,7 +133,7 @@ def test_hs_uses_original_prompt_not_revised():
     log.add("SUPPORT_SHOWN", {"opportunity_id": "o1", "support_type": "clarify_question"})
     log.add("SUPPORT_END", {"opportunity_id": "o1", "reason": "completed"})
     log.add("PROMPT_SENT", {"prompt_event_id": p, "text": "教えて。scanfでエラーが出る理由を知りたい", "revised": True})
-    eng = replay(log.events)
+    eng = replay(log.events, LEGACY)
     assert eng.cycles[0].hs == "Passive"
 
 
@@ -148,7 +149,7 @@ def test_support_runs_excluded_from_T():
     log.paste_replace_all(PROG_A, r)
     log.run("")
     log.ask("4", F(h2=1))
-    eng = replay(log.events)
+    eng = replay(log.events, LEGACY)
     c3 = eng.cycles[2]
     assert c3.intervened
     assert c3.features["T_runs"] == 1
@@ -239,7 +240,7 @@ def test_no_support_in_post_phase():
     log.cycle_passive_adopt(F(h2=1))
     log.cycle_passive_adopt(F(h2=1), PROG_B)
     log.ask("3", F(h2=1))
-    eng = replay(log.events)
+    eng = replay(log.events, LEGACY)
     assert dec_for(eng, 3).reason == "support_disabled_phase"
     assert eng.cycles[0].state == "A-P"  # 推定は続ける
 

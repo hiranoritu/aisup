@@ -9,6 +9,7 @@ from engine import make_config
 
 from server_helpers import PROG_A, F, FakeSandbox, Script, make_app, start
 from test_server_v12 import paste_items, raw
+from builder import LEGACY
 
 
 def _run_participant(app, script, group, tag):
@@ -49,7 +50,7 @@ def exported(tmp_path):
 def test_make_hides_identity_and_system_output(tmp_path, exported):
     zpath, (sa, su), lt_pid = exported
     out = tmp_path / "lab"
-    info = make(str(zpath), str(out), 7, ["main"], make_config(), "tasks")
+    info = make(str(zpath), str(out), 7, ["main"], LEGACY, "tasks")
     assert info["items"] >= 6 and info["participants"] == 2
     rdir = out / "for_raters"
     texts = [p.read_text(encoding="utf-8") for p in (rdir / "items").iterdir()]
@@ -67,7 +68,7 @@ def test_make_hides_identity_and_system_output(tmp_path, exported):
     with open(out / "_key" / "key.csv", encoding="utf-8-sig") as f:
         key = list(csv.DictReader(f))
     assert {r["participant_id"] for r in key} == {sa.pid, su.pid}       # 負荷試験の参加者は除く
-    assert all(r["phase"] == "main" and r["rule_version"] == make_config()["rule_version"] for r in key)
+    assert all(r["phase"] == "main" and r["rule_version"] == LEGACY["rule_version"] for r in key)
     assert {r["group"] for r in key} == {"adaptive", "uniform"}
     # 支援が出たサイクルは提示の時点で打ち切り、印を付ける
     trunc = [r for r in key if r["truncated_at_support"] == "True"]
@@ -79,7 +80,7 @@ def test_make_hides_identity_and_system_output(tmp_path, exported):
 def test_truncated_item_does_not_show_actions_after_support(tmp_path, exported):
     zpath, _, _ = exported
     out = tmp_path / "lab"
-    make(str(zpath), str(out), 7, ["main"], make_config(), "tasks")
+    make(str(zpath), str(out), 7, ["main"], LEGACY, "tasks")
     with open(out / "_key" / "key.csv", encoding="utf-8-sig") as f:
         key = list(csv.DictReader(f))
     trunc = [r for r in key if r["truncated_at_support"] == "True"]
@@ -93,7 +94,7 @@ def test_order_is_seeded(tmp_path, exported):
     keys = []
     for k, seed in enumerate((1, 1, 2)):
         out = tmp_path / f"lab{k}"
-        make(str(zpath), str(out), seed, ["main"], make_config(), "tasks")
+        make(str(zpath), str(out), seed, ["main"], LEGACY, "tasks")
         keys.append((out / "_key" / "key.csv").read_text(encoding="utf-8-sig"))
     assert keys[0] == keys[1] and keys[0] != keys[2]
 
@@ -101,9 +102,11 @@ def test_order_is_seeded(tmp_path, exported):
 def test_cli_refuses_to_overwrite(tmp_path, exported):
     zpath, _, _ = exported
     out = tmp_path / "lab"
-    main(["make", "--zip", str(zpath), "--out", str(out), "--seed", "3"])
+    ec = tmp_path / "engine_v15.json"                       # 実験時（このテストの記録）の設定を渡す
+    ec.write_text(json.dumps(LEGACY, ensure_ascii=False), encoding="utf-8")
+    main(["make", "--zip", str(zpath), "--out", str(out), "--seed", "3", "--engine-config", str(ec)])
     with pytest.raises(SystemExit):
-        main(["make", "--zip", str(zpath), "--out", str(out), "--seed", "3"])
+        main(["make", "--zip", str(zpath), "--out", str(out), "--seed", "3", "--engine-config", str(ec)])
 
 
 def _write(path, rows):
@@ -116,7 +119,7 @@ def _write(path, rows):
 def test_score_reports_agreement_and_f1(tmp_path, exported):
     zpath, _, _ = exported
     out = tmp_path / "lab"
-    make(str(zpath), str(out), 7, ["main"], make_config(), "tasks")
+    make(str(zpath), str(out), 7, ["main"], LEGACY, "tasks")
     with open(out / "_key" / "key.csv", encoding="utf-8-sig") as f:
         key = list(csv.DictReader(f))
     # 評価者 A はシステムの判定と同じ（Unknown は判断不能）、B は1件だけ HS を変える
@@ -142,7 +145,7 @@ def test_score_reports_agreement_and_f1(tmp_path, exported):
 def test_score_rejects_unknown_label(tmp_path, exported):
     zpath, _, _ = exported
     out = tmp_path / "lab"
-    make(str(zpath), str(out), 7, ["main"], make_config(), "tasks")
+    make(str(zpath), str(out), 7, ["main"], LEGACY, "tasks")
     _write(tmp_path / "bad.csv", [["I001", "passive", "", ""]])
     with pytest.raises(ValueError):
         score(str(out), [str(tmp_path / "bad.csv")])
@@ -158,7 +161,7 @@ def test_statistics():
 def test_disagree_then_score_with_consensus(tmp_path, exported):
     zpath, _, _ = exported
     out = tmp_path / "lab"
-    make(str(zpath), str(out), 7, ["main"], make_config(), "tasks")
+    make(str(zpath), str(out), 7, ["main"], LEGACY, "tasks")
     with open(out / "_key" / "key.csv", encoding="utf-8-sig") as f:
         key = list(csv.DictReader(f))
     ids = [r["item_id"] for r in key]
@@ -195,7 +198,7 @@ def test_disagree_then_score_with_consensus(tmp_path, exported):
 def test_guide_and_sheet_offer_undeterminable(tmp_path, exported):
     zpath, _, _ = exported
     out = tmp_path / "lab"
-    make(str(zpath), str(out), 7, ["main"], make_config(), "tasks")
+    make(str(zpath), str(out), 7, ["main"], LEGACY, "tasks")
     guide = (out / "for_raters" / "guide.md").read_text(encoding="utf-8")
     assert "Undeterminable" in guide and "判定不能" in guide and "合議" in guide and "κ" in guide
     assert "Undeterminable" in (out / "for_raters" / "index.html").read_text(encoding="utf-8")
@@ -221,7 +224,7 @@ def test_compare_rule_version_columns_and_score(tmp_path, exported):
     """仕様 v1.4 §9 RQ1(c)：同じ項目で v1.3 の規則の判定とも比べられる。"""
     zpath, _, _ = exported
     out = tmp_path / "lab"
-    info = make(str(zpath), str(out), 7, ["main"], make_config(), "tasks", compare_versions=["v1.3"])
+    info = make(str(zpath), str(out), 7, ["main"], LEGACY, "tasks", compare_versions=["v1.3"])
     assert info["compare_rule_versions"] == {"v1.3": "v1.2-dev.2"}
     with open(out / "_key" / "key.csv", encoding="utf-8-sig") as f:
         key = list(csv.DictReader(f))

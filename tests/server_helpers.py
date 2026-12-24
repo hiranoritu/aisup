@@ -83,6 +83,11 @@ def make_app(tmp_path, script: Script, sandbox=None, server_overrides: Optional[
     if server_overrides:
         _deep_merge(cfg, server_overrides)
     kw = {} if clock is None else {"clock": clock}
+    # 2026-12-24：既存のサーバのテストは v1.5（HS(n)×RU(n−1)）の流れを確かめるものなので、既定は v1.5-dev.8 で動かす。
+    # v3-same-cycle（同じサイクルの HS×RU）のテストは engine_cfg=make_config() を明示する（tests/test_same_cycle.py）
+    if engine_cfg is None:
+        from engine.config import config_for_rule_version
+        engine_cfg = config_for_rule_version("v1.5-dev.8")
     app = App(cfg, str(tmp_path), engine_cfg=engine_cfg, llm=FuncLLM(script, "scripted"),
               sandbox=sandbox or FakeSandbox(), admin_token="admintoken", **kw)
     app.background = lambda fn: fn()      # 裏の処理（比較用の特徴抽出）をテストでは同期で行う

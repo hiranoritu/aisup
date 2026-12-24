@@ -6,7 +6,7 @@ from engine.hs import classify_hs, parse_prompt_features
 from engine.ru import compute_D
 from engine.structure import LexerApproxAnalyzer
 
-from builder import PROG_A, PROG_B, F, Log, code_block, OLD_RULE, old_rule
+from builder import LEGACY, PROG_A, PROG_B, F, Log, code_block, OLD_RULE, old_rule
 
 
 # ---------- 字句解析：壊れたコードで止まらない（§10-4） ----------
@@ -79,7 +79,7 @@ def test_rename_only_flagged():
     log.type_replace_all(renamed)
     log.run("")
     log.ask("next", F(h2=1))
-    c = replay(log.events).cycles[0]
+    c = replay(log.events, LEGACY).cycles[0]
     assert c.features["D"] >= 0.10
     assert c.features["D_norm"] < 0.10
     assert "rename_only_suspected" in c.review
@@ -117,7 +117,7 @@ def test_llm_failure_gives_pending():
     log.paste_replace_all(PROG_A, r)
     log.run("")
     log.ask("next", F(h2=1))
-    c = replay(log.events).cycles[0]
+    c = replay(log.events, LEGACY).cycles[0]
     assert c.hs is None and c.ru == "Passive" and c.state == "Pending"
 
 
@@ -131,7 +131,7 @@ def test_followup_merges_into_cycle_and_sets_Q():
     p2 = log.ask("この *p は何を指していますか？", F(followup=1, asks=1))
     log.respond("a を指しています。", p2)
     log.ask("別の質問", F(h2=1))
-    eng = replay(log.events)
+    eng = replay(log.events, LEGACY)
     # 確認質問は介入機会にならない（v1.5：判定機会なし followup として記録だけする）
     assert [d.reason for d in eng.decisions[:2]] == ["first_in_phase", "followup"] and len(eng.decisions) == 3
     assert eng.decisions[1].outcome == "not_eligible" and eng.decisions[1].cycle_id == "c1"
@@ -147,7 +147,7 @@ def test_low_confidence_new_question_treated_as_followup():
     log.task("t1")
     log.ask("q", F(h2=1))
     log.ask("これは？", F(followup=0, conf=0.4))
-    eng = replay(log.events)
+    eng = replay(log.events, LEGACY)
     assert [d.reason for d in eng.decisions] == ["first_in_phase", "followup"]
     assert "followup_low_confidence" in eng.cycles[0].review
     assert len(eng.cycles[0].prompt_event_ids) == 2
@@ -161,7 +161,7 @@ def test_C_from_ai_paste():
     r = log.respond(code_block(PROG_A), p)
     log.paste_replace_all(PROG_A, r)
     log.ask("next", F(h2=1))
-    c = replay(log.events).cycles[0]
+    c = replay(log.events, LEGACY).cycles[0]
     assert c.features["C"] == 1.0
     assert c.ru == "Passive"
 
@@ -189,7 +189,7 @@ def test_snapshot_mismatch_makes_origin_unknown():
     log.paste_replace_all(PROG_A, r)
     log.snapshot(PROG_A + "\n// 取りこぼした編集\nint g;")
     log.ask("next", F(h2=1))
-    eng = replay(log.events)
+    eng = replay(log.events, LEGACY)
     c = eng.cycles[0]
     assert c.features["C"] is None
     assert "origin:edit_log_gap" in c.unknown_reasons
@@ -208,7 +208,7 @@ def test_E_pattern2_constructive():
     log.type_at("swap(&a, &b);", "\n    swap(&a, &b);")
     log.run("1")
     log.ask("next", F(h2=1))
-    c = replay(log.events).cycles[0]
+    c = replay(log.events, LEGACY).cycles[0]
     assert c.features["E"] == 1
     assert c.features["T"] >= 2
     assert c.state == "C-C"
@@ -223,7 +223,7 @@ def test_repeated_identical_runs_count_once():
     for _ in range(5):
         log.run("")
     log.ask("next", F(h2=1))
-    c = replay(log.events).cycles[0]
+    c = replay(log.events, LEGACY).cycles[0]
     assert c.features["T_runs"] == 5 and c.features["T"] == 1
 
 
@@ -237,7 +237,7 @@ def test_E_pattern1_hypothesis_edit_run():
     log.type_at("printf(\"%d\\n\", *p);", "\n    printf(\"%p\\n\", (void*)p);")
     log.run("")
     log.ask("next", F(h2=1))
-    c = replay(log.events).cycles[0]
+    c = replay(log.events, LEGACY).cycles[0]
     assert c.features["E"] == 1
 
 
@@ -252,7 +252,7 @@ def test_I_self_written_function():
     log.type_replace_all(own)
     log.run("")
     log.ask("next", F(h2=1))
-    c = replay(log.events).cycles[0]
+    c = replay(log.events, LEGACY).cycles[0]
     assert c.features["I"] == 1
 
 
@@ -273,5 +273,5 @@ def test_edit_out_of_range_marks_gap():
     log.respond(code_block(PROG_A), p)
     log.add("CODE_EDIT", {"offset": 999, "delete_len": 0, "insert_text": "x", "kind": "typed"})
     log.ask("next", F(h2=1))
-    eng = replay(log.events)
+    eng = replay(log.events, LEGACY)
     assert any(a["anomaly"].startswith("edit_failed") for a in eng.anomalies)

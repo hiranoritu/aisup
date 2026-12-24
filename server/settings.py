@@ -62,6 +62,9 @@ DEFAULT_SERVER_CONFIG: dict[str, Any] = {
         "max_distractors": 3,
         "predict_max_output_lines": 5,
         "predict_question": "このプログラムを実行すると何が出力されますか。",
+        # v3-same-cycle（2026-12-24）：質問の具体化（振り返り）の問いと、問題の分解の問いかけ
+        "reflect_question": "何が分からなかったのかが伝わるように書き直すとしたら、どのような質問になりますか？",
+        "decompose_question": "今使ったコードは、どのような手順でできていますか。正しい手順の並びを選んでください。",
         "predict_hint": "1 行ずつたどり、それぞれの変数の値がどう変わるかを書き出してみてください。",
         # 自己説明：選ぶ行の数の上限と問題文
         "self_explain_max_lines": 3,

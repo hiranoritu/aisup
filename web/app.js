@@ -344,7 +344,8 @@ $("ask").addEventListener("submit", async (e) => {
   setBusy(true, "送信しています…");
   try {
     const r = await action("/api/prompt", { text });
-    $("prompt").value = "";
+    // 2026-12-24：前のやり取りの確認の問題を先に出したとき（held_for_support）は、書いた質問を入力欄に残す
+    if (r.stage !== "held_for_support") $("prompt").value = "";
     S = r.state;
     render();
     if (r.stage === "ai_error") toast("AI の応答を取得できませんでした。もう一度送ってください。");
@@ -358,6 +359,16 @@ $("prompt").addEventListener("keydown", (e) => {
 });
 
 // ------------------------------------------------------------------ 支援オーバーレイ
+// 2026-12-24（v3-same-cycle）：サイクルが終わるときに出す確認の問題。きっかけごとの説明
+const CYCLE_END_SUB = {
+  submission: "採点の前に、いまのやり取りについての確認の問題が 1 問出ました。この問題も学習の一部です。"
+    + "解き終えると課題の画面に戻ります。もう一度「提出して採点」を押すと採点します（コードを直さずにそのまま提出してもかまいません）。",
+  new_question: "質問を送る前に、さっきのやり取りについての確認の問題が 1 問出ました。この問題も学習の一部です。"
+    + "解き終えると課題の画面に戻ります。書いた質問は入力欄に残っているので、そのまま送れます。",
+  task_end: "次の課題に進む前に、いまのやり取りについての確認の問題が 1 問出ました。この問題も学習の一部です。"
+    + "解き終えたら、もう一度「次の課題へ」を押してください。",
+};
+
 const TITLES = {
   clarify_question: "送る前に：質問を具体的にしましょう",
   decompose: "考えてみよう：課題の手順",
@@ -381,11 +392,12 @@ function renderSupport() {
   const key = `${sp.opportunity_id}:${sp.attempts}:${sp.hint_used}:${sp.done}`;
   if (ov.dataset.key === key) return;
   ov.dataset.key = key;
-  $("ov-title").textContent = TITLES[sp.support_type] || "考えてみよう";
+  $("ov-title").textContent = sp.public.kind === "reflect" ? "質問の具体化（振り返り）" : (TITLES[sp.support_type] || "考えてみよう");
   // 2026-12-15：何が起きたか分かるよう、課題とは別の確認の問題であることと、終わった後に戻る先を書く
   // 2026-12-16：支援の画面はコード欄と AI チャットを隠すので、解き終えたら課題に戻れることを書く
   $("ov-sub").textContent = sp.timing === "pre_send"
     ? "AI に質問を送る前に、質問の内容を確かめます。送ったあとは課題の画面に戻ります。"
+    : sp.timing === "cycle_end" ? CYCLE_END_SUB[sp.trigger] || CYCLE_END_SUB.submission
     : "課題の途中で、確認の問題が 1 問出ました。この問題も学習の一部です。できるだけ取り組んでください。"
       + "解き終えると、課題の画面に戻れます（あなたのコードと AI の回答はそのまま残っています）。";
   // 2026-12-17：解いている間も教材を開けることを示し、ここから開けるようにする
@@ -410,6 +422,7 @@ function renderSupport() {
   if (p.kind === "choice") renderChoice(sp, body, act, last);
   else if (p.kind === "text") renderText(sp, body, act, last);
   else if (p.kind === "code") renderCode(sp, body, act, last);
+  else if (p.kind === "reflect") renderReflect(sp, body, act, last);
   if (sp.hint) body.append(el("div", { class: "hint", text: "ヒント: " + sp.hint }));
   if (!sp.done) {
     if (sp.attempts >= 1 && !sp.hint_used) act.prepend(el("button", { type: "button", text: "ヒントを見る", onclick: () => hint(sp) }));
@@ -648,6 +661,24 @@ function renderText(sp, body, act, last) {
   }
   if (!sp.done) act.append(el("button", { class: "primary", type: "button", text: "回答する", onclick: () => {
     if (!ta.value.trim()) return toast("説明を書いてください");
+    answer(sp, ta.value);
+  } }));
+}
+
+// 2026-12-24：質問の具体化（振り返り）。このやり取りで最初に送った質問を書き直してもらう（AI には送らない。正誤なし）
+function renderReflect(sp, body, act, last) {
+  const p = sp.public;
+  body.insertBefore(el("div", {}, el("div", { class: "note", text: "このやり取りで最初に送った質問:" }),
+    el("div", { class: "original", text: p.original_text || "（記録がありません）" })), body.querySelector(".q"));
+  const ta = el("textarea", { rows: 3, placeholder: "書き直した質問（AI には送られません）", disabled: sp.done });
+  const dk = sp.opportunity_id + ":reflect";
+  ta.value = drafts[dk] || "";
+  ta.addEventListener("input", () => (drafts[dk] = ta.value));
+  guardPaste(ta, "reflect_text");
+  body.append(ta);
+  if (sp.done) body.append(el("div", { class: "note", text: "書き直した質問を記録しました。次から質問するときの参考にしてください。" }));
+  else act.append(el("button", { class: "primary", type: "button", text: "送信する", onclick: () => {
+    if (!ta.value.trim()) return toast("書き直した質問を書いてください");
     answer(sp, ta.value);
   } }));
 }

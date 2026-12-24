@@ -16,10 +16,10 @@ from server.tasks import load_task
 from server_helpers import TEST_PHASES, F, Script, cev, make_app, start, PROG_A, code_block
 from test_server import events_of
 
-from builder import Log
+from builder import LEGACY, Log
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-NEW = make_config()
+NEW = LEGACY      # 2026-12-24：v1.5 の動き（v3-same-cycle の前）を確かめるテスト
 DEV7 = config_for_rule_version("v1.5-dev.7")
 
 

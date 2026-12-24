@@ -146,3 +146,6 @@ def old_rule(overrides: Optional[dict] = None) -> dict:
 
 
 OLD_RULE = old_rule()
+# 2026-12-24：v1.5 の規則（HS(n)×RU(n−1)。v3-same-cycle の前の最後の版）。v1.5 の動きを確かめる既存のテストで使う
+from engine.config import config_for_rule_version as _cfv
+LEGACY = _cfv("v1.5-dev.8")

@@ -10,7 +10,7 @@ import json
 from typing import Any
 
 DEFAULT_CONFIG: dict[str, Any] = {
-    "rule_version": "v1.5-dev.8",
+    "rule_version": "v3-same-cycle",
     "thresholds": {
         # RU（仕様 §4）
         "D_active": 0.10,          # D（v1.4 では D_adapt）>= これで Active の根拠
@@ -45,7 +45,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
         # v1.5（2026-12-03）：介入判定の規則
         #   "hs_now_ru_prev"  ：判定状態＝HS(質問 n)×RU(直前の完了サイクル n−1)（v1.5。本番はこれだけ）
         #   "window2_cooldown"：介入していない直近2サイクルの窓＋クールダウン（v1.4 までの規則。再生比較用）
-        "decision_rule": "hs_now_ru_prev",
+        #   "same_cycle"      ：判定状態＝同じサイクルの HS × RU。サイクルが終わるとき（次の新しい質問・提出・課題の終了・
+        #                       時間切れ）に判定する（v3-same-cycle。2026-12-24。本番はこれ）
+        "decision_rule": "same_cycle",
         # 1課題あたりの支援の提示回数（SUPPORT_SHOWN。質問の明確化を含み、実施不能は含まない）の上限。None＝無効。
         # 両群に同じ上限をかける。v1.5-dev.5（2026-12-17）で 1 にした（dev.4 までは None）
         "max_supports_per_task": 1,
@@ -105,7 +107,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
 }
 
 # 規則の版ごとの設定。v1.3 は判定規則を変えていないので v1.2-dev.2 と同じ（config_hash も同じになる）。
-RULE_VERSION_ALIASES = {"v1.3": "v1.2-dev.2", "v1.4": "v1.4-dev.1", "v1.5": "v1.5-dev.8"}
+RULE_VERSION_ALIASES = {"v1.3": "v1.2-dev.2", "v1.4": "v1.4-dev.1", "v1.5": "v1.5-dev.8", "v3": "v3-same-cycle"}
 _V14_ONLY_KEYS = ("D_rule", "T_rule", "E_run_rule")
 _V15_DEV2_POLICY_KEYS = ("off_task_rule",)
 _V15_DEV2_KEYS = ("off_task_span_required",)
@@ -120,6 +122,10 @@ def config_for_rule_version(version: str, overrides: dict[str, Any] | None = Non
     """指定した規則の版の設定（仕様 v1.4 §10：v1.3 の規則でも同じログを再生できること）。"""
     v = RULE_VERSION_ALIASES.get(version, version)
     cfg = copy.deepcopy(DEFAULT_CONFIG)
+    if v.startswith("v1."):
+        # v3-same-cycle で変えた判定の方式を戻す（v1.5-dev.8 の config_hash と一致する）
+        cfg["policy"]["decision_rule"] = "hs_now_ru_prev"
+        cfg["rule_version"] = v
     if v in ("v1.2-dev.2", "v1.4-dev.1", "v1.5-dev.1", "v1.5-dev.2", "v1.5-dev.3", "v1.5-dev.4", "v1.5-dev.5",
              "v1.5-dev.6", "v1.5-dev.7"):
         # v1.5-dev.8 で足した「編集がなければ D・S を Unknown」を外す（dev.7 以前の config_hash と一致する）
@@ -170,7 +176,7 @@ def config_for_rule_version(version: str, overrides: dict[str, Any] | None = Non
             for k in _V14_ONLY_KEYS:
                 cfg.pop(k)
     elif v not in (DEFAULT_CONFIG["rule_version"], "v1.5-dev.1", "v1.5-dev.2", "v1.5-dev.3", "v1.5-dev.4",
-                   "v1.5-dev.5", "v1.5-dev.6", "v1.5-dev.7"):
+                   "v1.5-dev.5", "v1.5-dev.6", "v1.5-dev.7", "v1.5-dev.8"):
         raise ValueError(f"unknown rule_version: {version}（使えるもの: v1.3, v1.4, "
                          f"{', '.join(sorted(set(RULE_VERSION_ALIASES.values())))}）")
     if overrides:

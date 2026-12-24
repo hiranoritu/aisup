@@ -1,7 +1,7 @@
 """判定エンジンの v1.2 対応（仕様 v1.2 §2, §10, §15.2）。"""
 from engine import make_config, replay
 
-from builder import PROG_A, F, Log, code_block, OLD_RULE, old_rule
+from builder import LEGACY, PROG_A, F, Log, code_block, OLD_RULE, old_rule
 
 
 def edit(log, offset, delete_len, text, kind="typed", ct=None, page="p1", source=None):
@@ -27,7 +27,7 @@ def cycle_with(log, mid, feats=None):
 
 
 def test_version_bumped():
-    assert make_config()["rule_version"] == "v1.5-dev.8"
+    assert make_config()["rule_version"] == "v3-same-cycle"
 
 
 def test_client_gap_makes_C_I_E_unknown_not_passive():
@@ -35,7 +35,7 @@ def test_client_gap_makes_C_I_E_unknown_not_passive():
     log.task("t1")
     cycle_with(log, lambda lg: lg.add("CLIENT_GAP", {"from_seq": 5, "to_seq": 7}))
     log.ask("next", F(h2=1))
-    eng = replay(log.events)
+    eng = replay(log.events, LEGACY)
     c = eng.cycles[0]
     assert c.features["C"] is None and c.features["I"] is None and c.features["E"] is None
     assert c.ru == "Unknown" and c.state == "Pending"
@@ -48,7 +48,7 @@ def test_without_gap_same_cycle_is_passive():
     log.task("t1")
     cycle_with(log, lambda lg: None)
     log.ask("next", F(h2=1))
-    c = replay(log.events).cycles[0]
+    c = replay(log.events, LEGACY).cycles[0]
     assert c.ru == "Passive" and c.features["contamination_suspected"] is False
 
 
@@ -62,7 +62,7 @@ def test_burst_typing_after_long_away_sets_flag():
     log.task("t1")
     cycle_with(log, mid)
     log.ask("next", F(h2=1))
-    f = replay(log.events).cycles[0].features
+    f = replay(log.events, LEGACY).cycles[0].features
     assert f["away_count"] == 1 and f["away_s"] == 30.0
     assert f["burst_typed_max"] == 160 and f["contamination_suspected"] is True
 
@@ -79,7 +79,7 @@ def test_short_away_or_late_typing_is_not_burst():
     log.task("t1")
     cycle_with(log, mid)
     log.ask("next", F(h2=1))
-    f = replay(log.events).cycles[0].features
+    f = replay(log.events, LEGACY).cycles[0].features
     assert f["away_count"] == 2 and f["burst_typed_max"] == 0 and not f["contamination_suspected"]
 
 
@@ -91,7 +91,7 @@ def test_away_across_reload_counts_with_unknown_length():
     log.task("t1")
     cycle_with(log, mid)
     log.ask("next", F(h2=1))
-    f = replay(log.events).cycles[0].features
+    f = replay(log.events, LEGACY).cycles[0].features
     assert f["away_count"] == 1 and f["away_unknown"] == 1 and f["away_s"] == 0.0
 
 
@@ -120,7 +120,7 @@ def test_editor_internal_paste_inherits_origin():
     log = Log()
     log.task("t1")
     cycle_with(log, mid)
-    eng = replay(log.events)
+    eng = replay(log.events, LEGACY)
     tail = eng.doc.origins[-30:]
     assert all(o.startswith("ai@") for o in tail), tail[:3]
 
@@ -132,7 +132,7 @@ def test_editor_paste_not_matching_clip_is_other():
     log = Log()
     log.task("t1")
     cycle_with(log, mid)
-    assert replay(log.events).doc.origins[0].startswith("other@")
+    assert replay(log.events, LEGACY).doc.origins[0].startswith("other@")
 
 
 def test_session_resume_records_interruption_and_resyncs():
@@ -143,7 +143,7 @@ def test_session_resume_records_interruption_and_resyncs():
     log.task("t1")
     cycle_with(log, mid)
     log.ask("next", F(h2=1))
-    eng = replay(log.events)
+    eng = replay(log.events, LEGACY)
     f = eng.cycles[0].features
     assert f["interruptions"] == 2 and f["interruption_s"] == 700.0
     assert "resume_text_mismatch" in f["gap_reasons"] and eng.doc.text.endswith("// 違う")
@@ -155,7 +155,7 @@ def test_phase_end_closes_open_cycle():
     log.task("t1")
     cycle_with(log, lambda lg: None)
     log.add("PHASE_END", {"phase": "main", "reason": "timeout"})
-    eng = replay(log.events)
+    eng = replay(log.events, LEGACY)
     assert eng.open is None and eng.cycles[0].close_reason == "phase_end"
 
 
@@ -185,4 +185,4 @@ def test_E_counts_real_change_after_hypothesis():
     log.type_at("return 0;", "/* 変更 */ ", after=False)
     log.run("")
     log.ask("next", F(h2=1))
-    assert replay(log.events).cycles[0].features["E"] == 1
+    assert replay(log.events, LEGACY).cycles[0].features["E"] == 1

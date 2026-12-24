@@ -104,6 +104,10 @@ class CycleResult:
     event_ids: list[str]
     rule_version: str
     config_hash: str
+    # ---- v3-same-cycle（2026-12-24）
+    prompts_detail: list = field(default_factory=list)   # 質問ごとの役割（new/followup）・h1〜h4・HS・根拠
+    response_ids: list = field(default_factory=list)     # このサイクルの AI 回答（off_task の質問への回答は除く）
+    hs_first: Optional[str] = None                       # 最初の質問の HS（v1.5 までのサイクルの HS）
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -147,6 +151,12 @@ class Decision:
     hs_reason: str = ""                      # 当てはまった HS の規則（v2：rule2_h3_without_h1 など）
     hs_rule_no: Optional[int] = None         # その番号（1 保留・2 C・3 A・4 P）
     hs_features: Optional[dict] = None       # 質問 n の h1〜h4（特徴が読めなければ None）
+    # ---- v3-same-cycle（2026-12-24）：判定したサイクルの HS × RU（decision_rule="same_cycle"）
+    trigger: Optional[str] = None            # new_question／submission／task_end／timeout／aborted
+    trigger_event_id: Optional[str] = None   # 判定のきっかけのイベント（新しい質問の下書き・提出の要求など）
+    hs_cycle: Optional[str] = None           # サイクルの HS（質問のうち最も深い段階）：P|A|C|Unknown
+    ru_cycle: Optional[str] = None           # サイクルの RU：P|A|C|Unknown
+    legacy_shadow: Optional[dict] = None     # 旧方式（HS(新しい質問)×RU(このサイクル)）ならどうしたか。比較用で判定に使わない
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

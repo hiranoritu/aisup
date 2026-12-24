@@ -13,9 +13,9 @@ from engine.hs import classify_hs, parse_prompt_features
 from engine.policy import choose_by_decision_state
 from server.compare_hs import compare_hs
 
-from builder import PROG_A, F, Log, code_block
+from builder import LEGACY, PROG_A, F, Log, code_block
 
-NEW = make_config()
+NEW = LEGACY      # 2026-12-24：v1.5 の動き（v3-same-cycle の前）を確かめるテスト
 DEV5 = config_for_rule_version("v1.5-dev.5")
 
 

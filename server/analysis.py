@@ -180,6 +180,8 @@ def participant_row(p: dict[str, Any], evs: list[Event], eng: Engine, instrument
             row[f"{tid}_time_s"] = _secs(task_start.get(tid), end.t if end else None)
             row[f"{tid}_pause_s"] = round(pause_by_task.get(tid, 0.0), 3)
             row[f"{tid}_submits"] = submits.get(tid, 0)
+            # v3-same-cycle：課題ごとの E（サイクルの有無によらない。後続課題の評価の主要指標）。不明は None
+            row[f"{tid}_E"] = (eng.task_E.get(tid) or {}).get("E") if tid in task_start else None
             po = (end.payload.get("final_pointer_ops") or {}) if end else {}
             row[f"{tid}_final_pointer_arith"] = po.get("uses_pointer_arith") if po.get("ok") else None
     # 質問と介入

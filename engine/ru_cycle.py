@@ -1,0 +1,215 @@
+"""RU：同じサイクルの判定（rule_version v3-same-cycle。2026-12-24）の特徴量と規則。
+
+v1.5 までの `engine/ru.py` の `compute_ru` との違い（それ以外の特徴量・閾値・規則の順は同じ）：
+- 使った AI のコードブロック：由来の記録（貼り付けの source・写しの検出）で特定できたブロックと、
+  閉じた時点のコードとのトークンの重なりが map_min_overlap 以上のブロックの両方を候補にする（研究者の決定）。
+  候補ごとに D_adapt・S・I を計算し、D_adapt は最大値、S と I は一度でも 1 なら 1（深い関与の証拠を採る）。
+  どのブロックとも対応付けられない部分は D_adapt・S の計算に使わない。
+- C（C_copy）：コード全体のうち、このサイクルで入力・変更され、閉じた時点で残っているトークン（初期コードや前の
+  サイクルから変わらない部分は除く）に占める AI 由来（貼り付け・写し）の割合。AI 由来のトークン数も記録する。
+- 規則3（P）は C_copy ≥ C_passive かつ D_adapt < D_active かつ AI 由来トークン ≥ c_min_ai_tokens だけ
+  （「そのまま採用」の記録 adopt_unchanged による P は外した。研究者の決定）。
+必要な記録が欠けている特徴量は 0 にせず None（不明）とし、理由を unknown_reasons に残す。
+"""
+from __future__ import annotations
+
+import difflib
+from typing import Any, Optional
+
+from .clex import find_functions, lex, normalize_identifiers
+from .codeblocks import extract_c_blocks
+from .document import OriginDoc, origin_cycle, origin_kind
+from .models import OpenCycle
+from .ru import (Mapping, RUOutput, Tri, _compute_E, compute_D, compute_D_adapt, eq1, ge, k_and, k_or, lt,
+                 map_block, token_origins)
+from .structure import StructureAnalyzer
+
+
+def _block_metrics(m: Mapping, oc: OpenCycle, end_doc: OriginDoc, cfg: dict, analyzer: StructureAnalyzer
+                   ) -> dict[str, Any]:
+    """1 つの AI のコードブロックとの対応から D・D_adapt・S・I を計算する。"""
+    th = cfg["thresholds"]
+    out: dict[str, Any] = {"block": f"{m.block.response_id}:{m.block.block_id}", "mapping_kind": m.kind,
+                           "mapping_overlap": round(m.overlap, 4), "unknown": [], "review": []}
+    tg_prior = [origin_kind(o) != "unknown" and origin_cycle(o) != oc.cycle_id
+                for o in token_origins(end_doc, m.tgt_tokens)]
+    start_idents = {t.value for t in lex(oc.start_doc.text).tokens if t.kind == "ident"}
+    D, D_adapt, ex_rep, ex_ins = compute_D_adapt(m.ai_tokens, m.tgt_tokens, tg_prior, start_idents)
+    D_norm = compute_D(normalize_identifiers(m.ai_tokens), normalize_identifiers(m.tgt_tokens))
+    out.update(D=D, D_adapt=D_adapt, D_norm=D_norm, D_integration_tokens=ex_rep + ex_ins,
+               text_similarity=difflib.SequenceMatcher(None, normalize_identifiers(m.ai_tokens),
+                                                       normalize_identifiers(m.tgt_tokens),
+                                                       autojunk=False).ratio())
+    if D >= th["D_active"] and D_norm < th["D_active"]:
+        out["review"].append("rename_only_suspected")
+    S: Optional[int] = None
+    struct_dist = None
+    sres = analyzer.compare(m.ai_src, m.tgt_src)
+    if sres is None:
+        out["unknown"].append("S:not_comparable")
+    else:
+        struct_dist = sres.distance
+        S = 1 if (sres.distance >= th["S_dist"] and sres.structural_change) else 0
+        out["S_dist"] = round(sres.distance, 4)
+    out["S"] = S
+    # I：新規作成・手入力 80% 以上・構造類似度 0.70 未満・実行 1 回以上（v1.5 と同じ条件。対象はこのブロックの対応範囲）
+    origins = token_origins(end_doc, m.tgt_tokens)
+    n = len(origins)
+    kinds = [origin_kind(o) for o in origins]
+    n_unknown = sum(k in ("unknown", "other") for k in kinds)
+    origin_ok = n > 0 and not oc.gap and n_unknown / n <= th["max_unknown_origin_ratio"]
+    handtyped = sum(k == "typed" for k in kinds) / n if origin_ok else None
+    if m.kind == "function":
+        start_funcs = find_functions(lex(oc.start_doc.text).tokens)
+        new_creation: Tri = all(name not in start_funcs for name in m.tgt_func_names)
+    elif origin_ok:
+        new_creation = sum(origin_cycle(o) == oc.cycle_id for o in origins) / n >= 0.8
+    else:
+        new_creation = None
+    i_val = k_and(new_creation, ge(handtyped, th["I_handtyped"]),
+                  None if struct_dist is None else (1.0 - struct_dist) < th["I_struct_sim_max"],
+                  len(oc.runs) >= 1)
+    out["I"] = None if i_val is None or oc.gap else int(i_val)
+    out["handtyped_ratio"] = None if handtyped is None else round(handtyped, 4)
+    return out
+
+
+def _any1(vals: list[Optional[int]]) -> Optional[int]:
+    """一度でも 1 なら 1。1 がなく不明があれば None。すべて 0 なら 0。空なら None。"""
+    if any(v == 1 for v in vals):
+        return 1
+    if not vals or any(v is None for v in vals):
+        return None
+    return 0
+
+
+def compute_ru_cycle(oc: OpenCycle, end_doc: OriginDoc, cfg: dict, analyzer: StructureAnalyzer,
+                     used_blocks: set[tuple[str, str]]) -> RUOutput:
+    th = cfg["thresholds"]
+    unk: list[str] = []
+    review: list[str] = []
+    feats: dict[str, Any] = {}
+
+    # --- T（v1.4 の T_test を使う）---
+    feats["T_runs"] = len(oc.runs)
+    feats["T"] = len({(r.code_hash, r.stdin) for r in oc.runs})
+    feats["T_distinct_inputs"] = len({r.stdin for r in oc.runs})
+    feats["T_test"] = len({(r.code_hash, r.stdin) for r in oc.runs if r.executed})
+    feats["T_fix"] = oc.compile_failures
+    # --- Q ---
+    followups = [p for p in oc.prompts if not p.is_new]
+    if not followups:
+        Q: Optional[int] = 0
+    elif any(p.features is not None and p.features.asks_about_answer == 1 for p in followups):
+        Q = 1
+    elif any(p.features is None for p in followups):
+        Q = None
+        unk.append("Q:followup_features_unavailable")
+    else:
+        Q = 0
+    feats["Q"] = Q
+    # --- E ---
+    E = _compute_E(oc, unk, cfg.get("E_edit_rule", "content_changed"), cfg.get("E_run_rule", "executed"))
+    feats["E"] = E
+
+    # --- 使った AI のコードブロック ---
+    blocks = [b for rid, text in oc.responses for b in extract_c_blocks(rid, text)]
+    feats["n_code_blocks"] = len(blocks)
+    end_src = end_doc.text
+    end_lex = lex(end_src)
+    no_edit = not oc.edits
+    cands: list[Mapping] = []
+    feats["used_blocks_by_origin"] = sorted(f"{r}:{b}" for r, b in used_blocks)
+    if not blocks:
+        unk.append("code:no_code_in_response")
+    elif no_edit:
+        # dev.8 と同じ：編集が 1 つもなければ、説明の例のコードとの違いを D・S の根拠にしない
+        unk += ["D:no_edit_in_cycle", "S:no_edit_in_cycle"]
+    else:
+        for b in blocks:
+            m = map_block(b, end_src, end_lex.tokens, th["map_min_overlap"])
+            if m is not None:
+                cands.append(m)
+            elif (b.response_id, b.block_id) in used_blocks:
+                unk.append(f"D:used_block_unmappable:{b.response_id}:{b.block_id}")
+        if not cands:
+            unk.append("code:unmappable")
+    per = [_block_metrics(m, oc, end_doc, cfg, analyzer) for m in cands]
+    feats["blocks"] = [{k: (round(v, 4) if isinstance(v, float) else v) for k, v in p.items()
+                        if k not in ("unknown", "review")} for p in per]
+    D_adapt = D = D_norm = None
+    S: Optional[int] = None
+    I: Optional[int] = None
+    if per:
+        best = max(per, key=lambda p: (p["D_adapt"], p["mapping_overlap"]))
+        D_adapt, D, D_norm = best["D_adapt"], best["D"], best["D_norm"]
+        feats["D_block"] = best["block"]                 # D_adapt を採ったブロック
+        feats["D_integration_tokens"] = best["D_integration_tokens"]
+        feats["text_similarity"] = round(best["text_similarity"], 4)
+        review += best["review"]
+        S = _any1([p["S"] for p in per])
+        if S is None:
+            unk += sorted({u for p in per for u in p["unknown"] if u.startswith("S:")})
+        I = _any1([p["I"] for p in per])
+        if I is None:
+            unk.append("I:edit_log_gap" if oc.gap else "I:undetermined")
+        feats["S_blocks"] = [p["block"] for p in per if p["S"] == 1]
+    else:
+        # どのブロックとも対応付けられない：I は「実行0回」なら確定で 0（記録の欠落があれば不明）
+        I = 0 if len(oc.runs) == 0 and not oc.gap else None
+        if I is None:
+            unk.append("I:edit_log_gap" if oc.gap else "I:no_mapped_block")
+
+    # --- C_copy（コード全体のうち、このサイクルで入力・変更され、残っているトークン）---
+    toks = end_lex.tokens
+    here = [any(origin_cycle(lb) == oc.cycle_id for lb in end_doc.origins_for(t.start, t.end)) for t in toks]
+    kinds = [origin_kind(o) for o in token_origins(end_doc, toks)]
+    c_den = sum(here)
+    c_paste = sum(h and k == "ai" for h, k in zip(here, kinds))
+    c_tr = sum(h and k == "ai_transcribed" for h, k in zip(here, kinds))
+    c_unknown = sum(h and k in ("unknown", "other") for h, k in zip(here, kinds))
+    c_num = c_paste + c_tr
+    feats.update(c_den=c_den, c_num=c_num, ai_tokens=c_num)
+    C: Optional[float] = None
+    if oc.gap:
+        unk.append("C:edit_log_gap")
+    elif no_edit:
+        unk.append("C:no_edit_events")
+    elif c_den == 0:
+        unk.append("C:no_tokens_changed_in_cycle")
+    elif c_unknown / c_den > th["max_unknown_origin_ratio"]:
+        unk.append("C:too_many_unknown")
+    else:
+        C = c_num / c_den
+        feats["C_paste"] = round(c_paste / c_den, 4)
+        feats["C_transcribed"] = round(c_tr / c_den, 4)
+
+    feats.update({"D": None if D is None else round(D, 4), "D_norm": None if D_norm is None else round(D_norm, 4),
+                  "D_adapt": None if D_adapt is None else round(D_adapt, 4), "S": S,
+                  "C": None if C is None else round(C, 4), "I": I, "adopt_unchanged": oc.adopt_unchanged})
+
+    # --- 規則（上から順。閾値は v1.5 と同じ）---
+    T_test = feats["T_test"]
+    r1 = k_and(eq1(E), k_or(ge(T_test, th["T_min"]), eq1(I)))
+    if r1 is True:
+        return RUOutput("Constructive", "rule1", ["E"] + (["T_test"] if T_test >= th["T_min"] else [])
+                        + (["I"] if I == 1 else []), feats, unk, review)
+    if r1 is None:
+        return RUOutput("Unknown", "rule1_undetermined", [], feats, unk, review)
+    d_hit, s_hit, q_hit = ge(D_adapt, th["D_active"]), eq1(S), eq1(Q)
+    r2 = k_or(d_hit, s_hit, q_hit)
+    if r2 is True:
+        basis = [k for k, v in (("D_adapt", d_hit), ("S", s_hit), ("Q", q_hit)) if v is True]
+        if basis == ["D_adapt"] and "rename_only_suspected" in review:
+            review.append("active_by_rename_only")
+        return RUOutput("Active", "rule2", basis, feats, unk, review)
+    if r2 is None:
+        return RUOutput("Unknown", "rule2_undetermined", [], feats, unk, review)
+    c_min = int(cfg.get("c_min_ai_tokens") or 0)
+    r3 = k_and(ge(C, th["C_passive"]), lt(D_adapt, th["D_active"]), None if C is None else c_num >= c_min)
+    if r3 is True:
+        return RUOutput("Passive", "rule3", ["C"], feats, unk, review)
+    if ge(C, th["C_passive"]) is True and lt(D_adapt, th["D_active"]) is True and c_num < c_min:
+        unk.append("C:ai_tokens_below_min")
+        return RUOutput("Unknown", "ai_tokens_below_min", [], feats, unk, review)
+    return RUOutput("Unknown", "rule4_insufficient_evidence", [], feats, unk, review)

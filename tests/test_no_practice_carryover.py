@@ -12,9 +12,9 @@ from engine.config import config_for_rule_version
 from engine.core import Engine
 from engine.events import ordered
 
-from builder import PROG_A, F, Log, code_block
+from builder import LEGACY, PROG_A, F, Log, code_block
 
-NEW = make_config()
+NEW = LEGACY      # 2026-12-24：v1.5 の動き（v3-same-cycle の前）を確かめるテスト
 DEV6 = config_for_rule_version("v1.5-dev.6")
 
 

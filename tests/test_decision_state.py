@@ -10,9 +10,9 @@ from engine.events import ordered
 from server.compare_rules import compare_decision_rules
 from server.timeline import compare_decisions
 
-from builder import PROG_A, PROG_B, F, Log, code_block
+from builder import LEGACY, PROG_A, PROG_B, F, Log, code_block
 
-NEW = make_config()
+NEW = LEGACY      # 2026-12-24：v1.5 の動き（v3-same-cycle の前）を確かめるテスト
 # v1.5-dev.4（2026-12-17 まで）：支援の直後を除外（prev_intervened）・上限なし・フェーズをまたがない。再生比較用
 from engine.config import config_for_rule_version
 DEV4 = config_for_rule_version("v1.5-dev.4")
@@ -263,7 +263,7 @@ def test_11_uniform_same_opportunities_and_trace_predict_with_shadow():
 # ---------------------------------------------------------------- 12. 上限
 @pytest.mark.parametrize("group", ["adaptive", "uniform"])
 def test_12_cap_per_task(group):
-    cfg = make_config()                                  # v1.5-dev.5：既定で上限 1・支援の直後も除外しない
+    cfg = LEGACY                                         # v1.5-dev.5 から：上限 1・支援の直後も除外しない
     log = Log(group=group)
     log.task("t1")
     log.cycle_passive_adopt(F(h2=1))                    # 質問1

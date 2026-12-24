@@ -298,7 +298,9 @@ def test_v13_rule_version_reproduces_previous_config():
     assert V14["rule_version"] == "v1.4-dev.1"
     assert config_hash(V14) == "1e4830b6240290fe"     # v1.5 にする前の既定設定のハッシュ
     v15 = config_for_rule_version("v1.5")
-    assert v15 == make_config() and v15["policy"]["decision_rule"] == "hs_now_ru_prev"
+    # 2026-12-24：既定は v3-same-cycle になった。v1.5 の別名は v1.5 系の最後の版（dev.8）
+    assert v15 == config_for_rule_version("v1.5-dev.8") and v15["policy"]["decision_rule"] == "hs_now_ru_prev"
+    assert make_config()["policy"]["decision_rule"] == "same_cycle"
     # サイクル状態の規則は v1.4 と同じ（違うのは介入判定の設定、off_task の根拠の要否、v1.5-dev.3 の写し入力の検出）
     strip = lambda c: {k: v for k, v in c.items()
                        if k not in ("rule_version", "policy", "ru_finalize_timeout_ms", "off_task_span_required",

@@ -177,7 +177,7 @@ def test_reopen_and_restart_resume_same_phase_code_and_judgment(tmp_path):
         s.client_events([], "page1")                            # 古いタブからは受け付けない
     app.store.close()
     app2 = App(app.server_cfg, str(tmp_path), llm=FuncLLM(lambda *a: (_ for _ in ()).throw(AssertionError("no llm"))),
-               sandbox=FakeSandbox(), admin_token="t", clock=clock)
+               sandbox=FakeSandbox(), admin_token="t", clock=clock, engine_cfg=app.engine_cfg)
     s2 = app2.session(s.pid)
     st = s2.state()
     assert st["phase"]["id"] == "main" and st["code"] == before["code"] and st["chat"] == before["chat"]

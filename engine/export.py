@@ -16,11 +16,14 @@ _CYCLE_COLS = [
     "interruptions", "interruption_s", "gap_reasons", "contamination_suspected",
     "response_latency", "response_latency_per_100chars", "response_latency_reason",
     "unknown_reasons", "review", "prompt_event_ids", "rule_version", "config_hash",
+    # v3-same-cycle：最初の質問の HS、D_adapt を採ったブロック、AI 由来のトークン数、由来の記録で分かったブロック、質問ごとの内訳
+    "hs_first", "D_block", "ai_tokens", "used_blocks_by_origin", "blocks", "prompts_detail", "response_ids",
 ]
 # 判定ごとの表（v1.5：新しい質問の送信ごとに 1 行。確認の質問は reason=followup）。
 # 後半の window_* ・cooldown・candidate_cells は v1.4 までの規則（window2_cooldown）で再生したときだけ埋まる
 _DECISION_COLS = [
     "opportunity_id", "prompt_event_id", "decision_rule", "group", "phase_name", "task_id", "cycle_id", "t",
+    "trigger", "trigger_event_id", "hs_cycle", "ru_cycle", "legacy_shadow",
     "prev_cycle_id", "prev_cycle_source", "prev_supported", "hs_now", "hs_reason", "hs_rule_no", "hs_features", "ru_prev", "decision_cell", "prev_cycle_cell",
     "outcome", "reason",
     "support_type", "timing", "shadow_support_type", "infeasible_support_type", "infeasible_reason",
@@ -30,6 +33,9 @@ _DECISION_COLS = [
 # 判定機会の有無と理由（仕様 v1.5 §5。参加者ごとの理由別の件数の列）。
 # v1.5-dev.5 で prev_intervened は出なくなったので列から外した（dev.4 までの記録に残っていれば reason_other に数える）
 DECISION_REASONS = (
+    # v3-same-cycle：支援の種類・none_by_state・hold_hs・hold_ru・condition_unmet・condition_unknown・timeout・aborted
+    "decompose", "clarify_question", "self_explain", "predict_verify", "apply_variation", "trace_predict",
+    "none_by_state", "hold_hs", "hold_ru", "condition_unmet", "condition_unknown", "timeout", "aborted",
     "followup", "support_disabled_phase", "group_unset", "first_in_phase", "cap_reached",
     "pending_hs", "pending_ru", "off_task", "contamination", "non_candidate", "candidate", "uniform",
 )
@@ -55,6 +61,7 @@ def export(eng: Engine, out_dir: str, participant_id: str | None = None) -> dict
             "config_hash": eng.cfg_hash, "config": eng.cfg,
             "cycles": [c.to_dict() for c in eng.cycles],
             "decisions": [d.to_dict() for d in eng.decisions],
+            "task_E": eng.task_E,
             "anomalies": eng.anomalies,
         }, f, ensure_ascii=False, indent=2)
     with open(paths["cycles_csv"], "w", encoding="utf-8", newline="") as f:

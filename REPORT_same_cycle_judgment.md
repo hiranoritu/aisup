@@ -1,7 +1,8 @@
 # 報告：判定を「同じサイクルの HS × RU」に変える
 
 - ブランチ：`feature/same-cycle-judgment`（指示では feature/no-practice-carryover からだが、その後の修正（v1.5-dev.8・コピーボタン・features-v7）を含む `feature/pilot-fixes`＝今の `feature/azure` の 3fea46c から分岐した。no-practice-carryover の変更はすべて含まれている）
-- 状態：**0 の調査まで。実装の前に確認したい点がある（末尾）**
+- rule_version：**`v3-same-cycle`**（config_hash `b4029d0adb63bfda`。v1.5-dev.8 以前の版の config_hash は変わらない）
+- テスト：**552 件すべて通過**（変更前は 519 件。追加 33 件、削除 0 件）
 
 ## 0. 現状の調査
 
@@ -47,6 +48,70 @@
 ### 0-8. 後続演習の E
 - E はサイクルの特徴量としてだけ計算している（0-3）。**AI に質問しない参加者にはサイクルがないので、E は計算されない。** 分析用の表にも、課題ごとの E はない。→ 8 の変更が必要。
 
-## 実装の前に確認したいこと
+## 実装の前に確認したこと（研究者の回答）
 
-（下の質問への回答を受けて、この節を更新してから実装する）
+| 質問 | 回答 |
+|---|---|
+| D_adapt・S・I に使う「このサイクルで使った AI のコードブロック」 | 由来の記録（貼り付けの source・写しの検出）で特定したブロック＋トークンの重なりが 0.30 以上のブロック。その中で D_adapt は最大値 |
+| 新しい質問で前のサイクルの支援を出したときの下書き | 入力欄に残し、支援の後に本人が送る（送り直しでは判定しない） |
+| 規則3の「そのまま採用」（adopt_unchanged）による P | 外す |
+
+## 変更したファイル
+
+| ファイル | 変更 |
+|---|---|
+| `engine/config.py` | rule_version を v3-same-cycle に、`policy.decision_rule="same_cycle"`。別名 `v3`。v1.x の版では `hs_now_ru_prev` に戻す |
+| `engine/core.py` | `_prompt_same_cycle`（新しい質問で前のサイクルを閉じて判定・追加の質問・off_task はサイクルを始めも終えもしない）、`_judge`（同じサイクルの HS×RU。理由・上限・一律群・legacy_shadow）、`_close_and_judge`（TASK_SUBMIT_REQUEST・TASK_NEXT_REQUEST）、TASK_END・PHASE_END（時間切れは timeout）、`_on_prompt_held`、サイクルの HS＝質問のうち最も深い段階（`prompts_detail` に質問ごとの内訳）、貼り付けの記録から使ったブロックを集める、課題ごとの E（`task_E`） |
+| `engine/ru_cycle.py` | 新規。v3 の RU（使ったブロックごとの D_adapt の最大・S と I は一度でも 1・C_copy はコード全体のこのサイクルの変更・規則3から adopt_unchanged を外す） |
+| `engine/policy.py` | `choose_same_cycle`（条件付き支援の条件を同じサイクルの (D_adapt≥0.10 または S=1) かつ E=0 かつ I=0 に。condition_unknown） |
+| `engine/models.py` | Decision に trigger・trigger_event_id・hs_cycle・ru_cycle・legacy_shadow。CycleResult に prompts_detail・response_ids・hs_first |
+| `engine/events.py` | TASK_SUBMIT_REQUEST・TASK_NEXT_REQUEST・PROMPT_HELD |
+| `engine/export.py` | 判定・サイクルの表の列、理由別の件数の列、課題ごとの E |
+| `server/session.py` | 判定のたびに DECISION を記録（再起動時の再生では記録し直さない）、新しい質問・提出・次の課題へで判定して支援を先に出す（`_build_cycle_support`・`_emit_cycle_support`）、質問の具体化（振り返り）の回答、支援の後の編集・実行に `after_support` |
+| `server/settings.py` | `support.reflect_question`・`support.decompose_question` |
+| `server/analysis.py` | 参加者の表に `<課題>_E` |
+| `server/timeline.py` | 管理画面の時系列に v3 の判定を表示 |
+| `web/app.js` | 質問を保留したときは入力欄を消さない、きっかけごとの説明、振り返りの画面 |
+| `docs/state_estimation.md`・`docs/spec_v1.5.md`・`docs/data_dictionary.md`・`README.md` | 判定の手順など |
+| `tests/…` | 下記 |
+
+## 直した・削除したテストとその理由
+
+削除したテストはない。既存のテストは v1.5（HS(n)×RU(n−1)）の動きを確かめるものなので、**v1.5-dev.8 の設定（`LEGACY`）で動かすように変えた**（期待値は同じ）。v1.5 系の記録を当時の規則で再生できることの確認として残す。
+
+| テスト | 直した内容 | 理由 |
+|---|---|---|
+| `tests/server_helpers.py` の `make_app` | エンジンの設定の既定を v1.5-dev.8 に | 既存のサーバのテストは v1.5 の流れ（送信前・回答後の支援）を確かめるもの |
+| `tests/builder.py` | `LEGACY`（v1.5-dev.8）を追加 | 同上 |
+| `test_acceptance`・`test_c_cycle_changed`・`test_consecutive_support`・`test_decision_state`・`test_engine_v12`・`test_features`・`test_hs_rule_v2`・`test_labeling`・`test_no_practice_carryover`・`test_pilot_fixes`・`test_structure_ts`・`test_transcribe` | `replay(log.events)`・`make_config()`・`Engine()` を `LEGACY` に | 既定の設定が v3 になったため。これらは v1.5 の RU・判定の規則を確かめるテスト |
+| `test_labeling.py::test_cli_refuses_to_overwrite` | 実験時の設定（LEGACY）を `--engine-config` で渡す | 記録の版と今の版が違うと、作業用ツールが（正しく）止まるため |
+| `test_server_v12.py::test_reopen_and_restart_resume_same_phase_code_and_judgment` | 再起動後の App にも同じエンジンの設定を渡す | 同上 |
+| `test_acceptance_v14.py::test_v13_rule_version_reproduces_previous_config` | `v1.5` の別名は v1.5-dev.8、既定は same_cycle | 既定の版を上げたため |
+| `test_engine_v12.py::test_version_bumped` | v3-same-cycle | 同上 |
+
+## 追加したテスト（33 件、すべて通過）
+
+`tests/test_same_cycle.py`（エンジン、25 件）：指示の「9. テスト」の表のうちエンジンで確かめるもの（提出で P-P → 問題の分解／支援の後の再提出は判定しない／確認＋複数の入力で検証 → RU=C → none_by_state／仮説と検証の後に貼っても C／Q だけの A → P-A は condition_unmet／D_adapt≥0.10・E=0・I=0 → 振り返り／仮説＋編集・E=0・I=0 → 自力応用／E=1・T<2 → condition_unmet／condition_unknown／新しい質問で前のサイクルを判定（legacy_shadow）／PROMPT_HELD と送り直し／cap_reached／保留は上限に数えない／読むだけ → hold_ru／一律群は保留でも Trace-and-Predict・機会は両群同じ／時間切れ → timeout／練習は支援なし／主課題の最初のサイクルも判定／サイクルの HS は最も深い質問／off_task はサイクルを始めも終えもしない／後続課題の E（AI に質問しない参加者）／再生の再現性／D_adapt は使ったブロックの最大）。
+
+`tests/test_same_cycle_server.py`（サーバ、8 件）：提出で採点の前に問題の分解 → 再提出で採点（DECISION は 1 件、再生と一致）／新しい質問を保留して支援 → 送り直しで AI に送る（判定は 1 件、再生と一致）／振り返りの回答は AI に送らない／condition_unmet は SUPPORT_INFEASIBLE を記録して採点に進む／次の課題へで判定 → もう一度押すと進む／一律群は提出で Trace-and-Predict（shadow は分解）／支援の後の編集・実行に after_support／再起動で DECISION を記録し直さない。
+
+## 画面の文言
+
+- **質問の具体化（振り返り）**：題「質問の具体化（振り返り）」。「このやり取りで最初に送った質問:」（元の質問）／問い「何が分からなかったのかが伝わるように書き直すとしたら、どのような質問になりますか？」／入力欄の案内「書き直した質問（AI には送られません）」／ボタン「送信する」／送った後「書き直した質問を記録しました。次から質問するときの参考にしてください。」
+- **問題の分解の問いかけ**（案）：「今使ったコードは、どのような手順でできていますか。正しい手順の並びを選んでください。」（選択肢は問題バンクのまま。バンクの元の問いは記録 `bank_question` に残す）
+- **提出時に支援が出るとき**：「採点の前に、いまのやり取りについての確認の問題が 1 問出ました。この問題も学習の一部です。解き終えると課題の画面に戻ります。もう一度「提出して採点」を押すと採点します（コードを直さずにそのまま提出してもかまいません）。」
+- **新しい質問のとき**：「質問を送る前に、さっきのやり取りについての確認の問題が 1 問出ました。この問題も学習の一部です。解き終えると課題の画面に戻ります。書いた質問は入力欄に残っているので、そのまま送れます。」
+- **次の課題へのとき**：「次の課題に進む前に、いまのやり取りについての確認の問題が 1 問出ました。この問題も学習の一部です。解き終えたら、もう一度「次の課題へ」を押してください。」
+
+## この指示どおりにできなかった点・判断に迷った点
+
+1. **ブランチ**：指示の feature/no-practice-carryover ではなく、その後の修正を含む feature/pilot-fixes（＝今の feature/azure）から分岐した。
+2. **off_task**：指示では「今の扱いを維持」だが、0-2 のとおり今はサイクルを始めていた。指示の意図（始めも終えもしない）に合わせて変えた。その質問への回答もサイクルに入れない。
+3. **「次の問題へ」**：今は合格した提出の後にしか押せないので、そのときサイクルは提出で閉じている。合格の後に質問してから押した場合だけ、移る前に判定する（支援を出したら移らず、もう一度押すと移る）。
+4. **問題の分解の問いかけ**：問題バンクの問題は課題ごとの文面（例：「swap_value では入れ替わらない理由を確かめ…」）で、選択肢もそれに合わせてある。問いだけを共通の文言に差し替えたので、問題によっては問いと選択肢が少し合わない（swap-dec-2 など）。バンクの問題ごとに見直すか、元の問いを続けて出すかを決めてほしい。
+5. **legacy_shadow**：旧方式は新しい質問の送信時にしか判定しなかったので、新しい質問がきっかけの判定にだけ記録する（提出・時間切れでは null）。
+6. **判定の時刻**：DECISION の t はサイクルの終わりの時刻。
+7. **旧方式の画面の流れ**（送信前の質問の明確化・回答後の支援）は、v1.5 の記録の再生とテストのためにコードに残した。本番（v3）では通らない。
+8. **分析用の表**：判定の表・サイクルの表の列は足したが、回答ごとの表（`response_rows`）の hs_now は、v3 ではサイクルの HS になる（質問ごとの HS は `prompts_detail`）。分析の前に列の意味を見直す必要がある。
+9. **画面はブラウザで確かめていない**（JS の文法の確認だけ）。
+10. **予備実験の記録への影響**はまだ数えていない（v1.5-dev.8 の記録を v3 で再生して比べることはできる）。

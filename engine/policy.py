@@ -129,3 +129,45 @@ def choose_by_decision_state(hs_now: Optional[str], hs_features: Optional[dict],
         if not (edited and no_verify and not self_applied_seen):
             return cell, None, "candidate", support
     return cell, support, "candidate", None
+
+
+# ---------------------------------------------------------------- v3-same-cycle（2026-12-24）
+CONDITIONAL_CELLS = ("P-A", "C-A")
+
+
+def eq0(x: Optional[int]) -> Optional[bool]:
+    return None if x is None else x == 0
+
+
+def choose_same_cycle(c: CycleResult, cfg: dict) -> tuple[str, Optional[str], str, Optional[str]]:
+    """同じサイクルの HS × RU で支援を選ぶ（適応群）。戻り値：(判定状態, 支援 or None, 理由, 条件で見送った支援 or None)。
+
+    理由：<支援の種類>／hold_hs／hold_ru／contamination／none_by_state／condition_unmet／condition_unknown。
+    条件付き支援（P-A・C-A）の条件は同じサイクルの情報だけで判断する：(D_adapt ≥ D_active または S = 1) かつ E = 0 かつ I = 0。
+    条件に使う特徴量が不明なら condition_unknown（condition_unmet と区別する）。
+    """
+    from .ru import ge, k_and, k_or
+    pol = cfg["policy"]
+    th = cfg["thresholds"]
+    h, r = abbr(c.hs), abbr(c.ru)
+    cell = "Pending" if "Unknown" in (h, r) else f"{h}-{r}"
+    if h == "Unknown":
+        return cell, None, "hold_hs", None
+    if r == "Unknown":
+        return cell, None, "hold_ru", None
+    if pol.get("contamination_policy") == "hold" and c.features.get("contamination_suspected"):
+        return cell, None, "contamination", None
+    if cell not in SUPPORT_FOR_CELL:
+        return cell, None, "none_by_state", None
+    support = SUPPORT_FOR_CELL[cell]
+    if cell in CONDITIONAL_CELLS:
+        if not pol["enable_PA" if cell == "P-A" else "enable_CA"]:
+            return cell, None, "none_by_state", None
+        f = c.features
+        cond = k_and(k_or(ge(f.get("D_adapt"), th["D_active"]), None if f.get("S") is None else f.get("S") == 1),
+                     eq0(f.get("E")), eq0(f.get("I")))
+        if cond is None:
+            return cell, None, "condition_unknown", support
+        if cond is False:
+            return cell, None, "condition_unmet", support
+    return cell, support, support, None

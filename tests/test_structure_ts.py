@@ -10,7 +10,7 @@ from engine.config import DEFAULT_CONFIG
 from engine.structure import (STRUCT_ELEMENTS, LexerApproxAnalyzer, TreeSitterAnalyzer,
                               get_analyzer, lcs_diff)
 
-from builder import PROG_A, PROG_B, F, Log
+from builder import LEGACY, PROG_A, PROG_B, F, Log
 from test_features import BROKEN
 
 
@@ -38,7 +38,7 @@ def test_engine_records_tree_sitter_as_S_analyzer():
     log.task("t1")
     log.cycle_active_modify(F(h2=1))
     log.ask("次", F(h2=1))
-    eng = replay(log.events)
+    eng = replay(log.events, LEGACY)
     c = eng.cycles[0]
     assert c.features["S_analyzer"] == "tree_sitter_c tree-sitter=0.27.0 tree-sitter-c=0.24.2"
     assert c.features["S"] == 1  # if とポインタ操作を書き足している

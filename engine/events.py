@@ -57,6 +57,10 @@ EVENT_TYPES = frozenset({
     "PAUSE_START",              # {phase, remaining_s, pause_used_s, pause_left_s}
     "PAUSE_END",                # {phase, paused_s, by: participant|limit|phase_end|stopped|expired}
     # 2026-12-15 支援のスキップ（sp-2）
+    # 2026-12-24 v3-same-cycle：サイクルを閉じて判定するきっかけ（サーバが採点・移動の前に記録する）と、質問の保留
+    "TASK_SUBMIT_REQUEST",      # {code_hash}  提出の要求（採点の前）
+    "TASK_NEXT_REQUEST",        # {}  次の課題へ（移る前）
+    "PROMPT_HELD",              # {prompt_event_id, opportunity_id}  前のサイクルの支援を先に出すため、質問を AI に送らなかった
     "SUPPORT_SKIP_REJECTED",    # {opportunity_id, support_type, reason: skip_rejected_early, elapsed_s, required_s}
     "SUPPORT_SKIP_DIALOG",      # {opportunity_id, action: open|back, elapsed_s}  スキップの理由を選ぶ画面
 })
