@@ -13,6 +13,11 @@ from functools import lru_cache
 from typing import Any, Optional
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# 記録の版（画面とサーバが残す記録の決まり）。判定規則の版（rule_version）とは別。
+#   rec-1：2026-12-23 まで
+#   rec-2：2026-12-24。まとめた入力（CODE_EDIT kind=bulk・bulk_len）、貼り付けのうち AI のコードブロックと一致した部分だけを
+#          AI 由来にする（source.type=ai_partial・spans）
+RECORD_VERSION = "rec-2"
 
 
 def _git(*args: str) -> Optional[str]:

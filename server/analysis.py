@@ -192,6 +192,12 @@ def participant_row(p: dict[str, Any], evs: list[Event], eng: Engine, instrument
     for ph in ("intro", "main", "post"):
         row[f"questions_{ph}"] = sum(1 for e in drafts if phase_of_task.get(e.task_id) == ph)
     row["ai_errors"] = len(by_type["AI_ERROR"])
+    # rec-2：まとめた入力（1 回の insertText で空白を除いて 20 文字以上。判定には使わない）の回数と文字数
+    bulk = [e for e in by_type["CODE_EDIT"] if e.payload.get("kind") == "bulk"]
+    row["bulk_inserts"] = len(bulk)
+    row["bulk_chars"] = sum(int(e.payload.get("bulk_len") or 0) for e in bulk)
+    row["record_version"] = (by_type["SESSION_START"][0].payload.get("record_version") if by_type["SESSION_START"]
+                             else None) or "rec-1"
     decs = eng.decisions
     row["decision_rule"] = decs[0].decision_rule if decs else eng.decision_rule
     row["new_questions"] = sum(1 for d in decs if d.reason != "followup")       # 新しい質問の数（判定の数）

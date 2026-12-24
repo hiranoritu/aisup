@@ -213,6 +213,8 @@ participants の `note` は `account`。
 | | task_id | str? | 画面が表示していた課題（2026-12-13。CODE_EDIT・CODE_SNAPSHOT・COPY_IN_EDITOR・COPY_FROM_AI に付く）。今の課題と違えば CLIENT_INFO（stale_task）になる | 質 |
 | | auto | str? | 画面が自動で入れた字下げ（2026-12-13）：indent（改行で前の行の字下げを引き継ぐ。{ の後は1段深く）／ dedent（空白だけの行で } を打ち、対応する { の字下げにそろえた）／ tab（Tab キーで空白4つ）。kind は typed のまま。付いていなければ学習者が打った文字だけ | RQ1, 質 |
 | | source | object? | 貼り付けの由来：{type: ai, response_id, block_id} ／ {type: editor} ／ {type: external} | RQ1 |
+| | kind=bulk / bulk_len | str / int | 記録の版 rec-2（2026-12-24）：1 回の insertText で空白を除いて 20 文字以上入った「まとめた入力」と、実際に入った文字数（記録の insert_text は差分のことがある）。日本語入力の変換中・確定、自動の字下げ、取り消し・やり直しは除く。遮断はしない。由来は外部扱い（手入力にも AI 由来にも数えない）。判定には直接使わない | 質 |
+| | source.type=ai_partial / spans / ai_chars | str / list / int | rec-2：コピーの記録と一致しない貼り付けのうち、この課題で表示済みの AI の回答のコードブロックと一致した部分（空白を除いて 20 文字以上。`provenance.paste_ai_match_min_chars`）。spans は [開始, 終了, 回答, ブロック]。その部分だけ AI 由来、残り（質問文・表示名など）は外部扱い | RQ1, 質 |
 | | unblocked_external / claimed_source | bool / str | 画面で遮断されるはずの外部貼り付けが届いた印（質の確認用） | 質 |
 | CODE_SNAPSHOT | text / reason | str | エディタの全文と取得の契機（定期・実行・提出など）。CODE_EDIT が欠けたときの予備 | RQ2, 再 |
 | COPY_FROM_AI | response_id / block_id / text | str | AI 回答からコピーした回答・ブロックと文字列 | RQ1 |

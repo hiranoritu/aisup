@@ -369,7 +369,8 @@ class Engine:
             # エディタ内の貼り付け：コピー元の文字の由来を引き継ぐ（v1.2）
             origin = list(self._clip[1]) if self._clip is not None and self._clip[0] == ins else f"other@{cid or 'none'}"
         stamp: "int | list[int]" = len(self._shown)
-        if isinstance(origin, list) and self._clip is not None:
+        if ev.payload.get("kind") == "paste" and src.get("type") == "editor" and isinstance(origin, list) \
+                and self._clip is not None:
             stamp = list(self._clip[2])
         if ev.payload.get("kind") == "typed" and ins:
             self._count_burst(ev, len(ins))
@@ -389,6 +390,9 @@ class Engine:
                 self.open.edits.append(EditRec(ev.t, ev.payload.get("kind", "other"), origin, changed, len(ins)))
                 if src.get("type") == "ai" and src.get("response_id") is not None:
                     self._used_blocks.add((str(src.get("response_id")), str(src.get("block_id", "0"))))
+                elif src.get("type") == "ai_partial":
+                    for _s, _e, rid, bid in src.get("spans") or []:
+                        self._used_blocks.add((str(rid), str(bid)))
         if self._task_trace is not None and not in_support:
             self._task_trace.edits.append(EditRec(ev.t, ev.payload.get("kind", "other"), origin, changed, len(ins)))
         return None

@@ -588,6 +588,7 @@ class App:
                     "contaminated_cycles": sum(1 for c in s.engine.cycles if c.features.get("contamination_suspected")),
                     "states": [c.state for c in s.engine.cycles],
                     "posttest": self._posttest_score(s),
+                    "bulk_inserts": s.bulk_inserts, "bulk_chars": s.bulk_chars,   # rec-2：まとめた入力（判定には使わない）
                 })
         return out
 

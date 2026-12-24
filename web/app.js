@@ -173,7 +173,13 @@ codeEl.addEventListener("paste", (e) => {
 });
 codeEl.addEventListener("input", (e) => {
   const cur = codeEl.value;
-  const kind = KIND(e.inputType);
+  let kind = KIND(e.inputType);
+  // 2026-12-24（記録の版 rec-2）：1 回の insertText で空白を除いて 20 文字以上入ったら「まとめた入力」（bulk）。
+  // 日本語入力の変換中・確定（insertCompositionText など）、自動の字下げ、取り消し・やり直しは除く。遮断はしない
+  const bulkMin = (S && S.settings && S.settings.bulk_min_chars) || 20;
+  const bulkLen = e.inputType === "insertText" && !e.isComposing && !codeAutoEdit && typeof e.data === "string"
+    && e.data.replace(/\s/g, "").length >= bulkMin ? e.data.length : 0;
+  if (bulkLen) kind = "bulk";
   let edit = null;
   // 選択範囲とデータから正確な編集を作り、内容が一致しなければ差分で代用する
   if (kind === "paste" && pendingPaste) {
@@ -191,7 +197,7 @@ codeEl.addEventListener("input", (e) => {
   pendingPaste = null;
   if (edit.delete_len === 0 && edit.insert_text === "") return;
   const auto = codeAutoEdit ? { auto: codeAutoEdit } : {};     // 自動の字下げ（codekeys.js）
-  enqueueTask("CODE_EDIT", { ...edit, kind, input_type: e.inputType || "", ...auto });
+  enqueueTask("CODE_EDIT", { ...edit, kind, input_type: e.inputType || "", ...auto, ...(bulkLen ? { bulk_len: bulkLen } : {}) });
   prevText = cur;
   updateGutter();
 });

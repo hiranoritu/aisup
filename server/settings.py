@@ -121,6 +121,9 @@ DEFAULT_SERVER_CONFIG: dict[str, Any] = {
     # ID を書いてもらう案内（学籍番号をログイン ID にしたので、既定では出さない）
     # フェーズの時間上限に足す秒数（{フェーズ ID: 秒}。2026-12-17。テスト用。本番では空）
     "phase_time_extra_s": {},
+    # 由来の記録（rec-2。判定規則ではない）：貼り付けのうち AI の回答のコードブロックと一致したとみなす長さの下限（空白を除く文字数）。
+    # 画面でまとめた入力（bulk）とみなす長さ（1 回の insertText で空白を除いた文字数）
+    "provenance": {"paste_ai_match_min_chars": 20, "bulk_min_chars": 20},
     "account": {
         "self_registration": True,
         "reject_id_pattern": "",

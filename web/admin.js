@@ -73,6 +73,7 @@ async function refresh() {
       td(p.phase), td(p.task_id), td(mmss(p.remaining_s), "num"), td(ago(p.idle_s), "num"),
       td(String(p.cycles), "num"), td(String(p.interventions), "num"),
       td(p.posttest ? `${p.posttest.score} / ${p.posttest.n}` : "", "num"), td(String(p.questions), "num"),
+      td(p.bulk_inserts ? `${p.bulk_inserts}（${p.bulk_chars}字）` : "0", "num"),
       td(p.cost_usd.toFixed(2), "num"), td(String(p.contaminated_cycles), "num"), td(`${p.anomalies}/${p.errors}`, "num"));
     const u = td("");
     u.append(btn("URLをコピー", async () => {

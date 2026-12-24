@@ -90,14 +90,27 @@ class OriginDoc:
         return d
 
 
-def edit_origin(payload: dict, cycle_id: str) -> str:
+def edit_origin(payload: dict, cycle_id: str) -> "str | list[str]":
     kind = payload.get("kind", "other")
     cid = cycle_id or "none"
     if kind == "typed":
         return f"typed@{cid}"
+    if kind == "bulk":
+        # 2026-12-24（記録の版 rec-2）：1 回の insertText で 20 文字以上（空白を除く）入った「まとめた入力」。
+        # 外部扱い（手入力にも AI 由来にも数えない）
+        return f"external@{cid}"
     if kind == "paste":
         src = payload.get("source") or {}
         if src.get("type") == "ai" and src.get("response_id") is not None:
             return f"ai@{cid}@{src['response_id']}:{src.get('block_id', '')}"
+        if src.get("type") == "ai_partial" and src.get("spans"):
+            # rec-2：貼り付けた文字列のうち、表示済みの AI の回答のコードブロックと一致した部分だけ AI 由来
+            # （選択の始まりの位置によらない。質問文・表示名などの残りは外部扱い）
+            ins = payload.get("insert_text", "")
+            out = [f"external@{cid}"] * len(ins)
+            for s, e, rid, bid in src["spans"]:
+                for i in range(max(0, int(s)), min(len(ins), int(e))):
+                    out[i] = f"ai@{cid}@{rid}:{bid}"
+            return out
         return f"external@{cid}"
     return f"other@{cid}"

@@ -31,7 +31,7 @@ from .response_check import check_response
 from .support import (LLM_SUPPORT_TYPES, build_clarify, grade_choice, grade_code, grade_text_llm, norm_output)
 from .support_build import SUPPORT_SPEC_VERSION, RuleContext
 from .support_explain import build_review, chosen_misconception, material_refs
-from .version import app_version
+from .version import RECORD_VERSION, app_version
 from .tasks import Task
 
 if TYPE_CHECKING:
@@ -46,7 +46,7 @@ ANY_PHASE_TYPES = {"FOCUS_CHANGE", "CLIENT_INFO", "PASTE_BLOCKED"}
 # エディタ・AI 回答に結びつく記録。画面は task_id（その時に表示していた課題）を付けて送る（2026-12-13）。
 # 課題が切り替わった後に届いた前の課題の記録は、エディタの内容に反映せず CLIENT_INFO（stale_task）として残す
 TASK_BOUND_TYPES = {"CODE_EDIT", "CODE_SNAPSHOT", "COPY_IN_EDITOR", "COPY_FROM_AI"}
-EDIT_KINDS = {"typed", "paste", "undo", "redo", "other"}
+EDIT_KINDS = {"typed", "paste", "undo", "redo", "other", "bulk"}
 ACTIVE = "active"
 
 
@@ -138,6 +138,8 @@ class ParticipantSession:
         self._dec_queue: list[dict[str, Any]] = []
         self._flushing = False
         self.after_support: Optional[str] = None   # 課題の中で直前に終わった支援（その後の編集・実行に付ける）
+        self.bulk_inserts = 0                      # rec-2：まとめた入力の回数と文字数（判定には使わない）
+        self.bulk_chars = 0
         # LLM の利用量
         self.questions = 0
         self.shadow_cost_usd = 0.0
@@ -291,6 +293,9 @@ class ParticipantSession:
             self._chat().append({"role": "error", "content": "AIの応答を取得できませんでした。もう一度送ってください。"})
         elif typ == "COPY_FROM_AI" and not p.get("blocked"):
             self.last_copy = p
+        elif typ == "CODE_EDIT" and p.get("kind") == "bulk":
+            self.bulk_inserts += 1
+            self.bulk_chars += int(p.get("bulk_len") or 0)
         elif typ == "COMPILE":
             self.last_compile = p
             if not p.get("ok"):
@@ -326,6 +331,29 @@ class ParticipantSession:
             self.after_support = None
         elif typ == "SUPPORT_END" and self.engine.same_cycle:
             self.after_support = p.get("opportunity_id")
+
+    def _ai_code_spans(self, ins: str) -> list[list]:
+        """貼り付けた文字列のうち、この課題で表示済みの AI の回答のコードブロックと一致する部分
+        （空白を除いて provenance.paste_ai_match_min_chars 文字以上の一致）。[[開始, 終了, 回答, ブロック], ...]。"""
+        import difflib
+        min_chars = int((self.app.server_cfg.get("provenance") or {}).get("paste_ai_match_min_chars", 20))
+        covered = [False] * len(ins)
+        spans: list[list] = []
+        for m in reversed(self._chat()):                  # 新しい回答から
+            if m.get("role") != "assistant":
+                continue
+            for seg in segments(m.get("content", "")):
+                if seg.get("type") != "code" or not seg.get("code"):
+                    continue
+                sm = difflib.SequenceMatcher(None, ins, seg["code"], autojunk=False)
+                for blk in sm.get_matching_blocks():
+                    s, e = blk.a, blk.a + blk.size
+                    if len("".join(ins[s:e].split())) < min_chars or any(covered[s:e]):
+                        continue
+                    for i in range(s, e):
+                        covered[i] = True
+                    spans.append([s, e, m.get("response_id"), seg.get("block_id")])
+        return sorted(spans)
 
     def _chat(self) -> list[dict[str, Any]]:
         return self.chat.setdefault(self.task.task_id if self.task else "", [])
@@ -561,6 +589,7 @@ class ParticipantSession:
                 "completion_message": sc["completion_message"] if self.status == "done" else None,
                 "settings": {"allow_skip": sc["support"]["allow_skip"],
                              "block_copy_during_support": sc["support"]["block_copy_during_support"],
+                             "bulk_min_chars": int((sc.get("provenance") or {}).get("bulk_min_chars", 20)),
                              "max_duration_s": sc["support"]["max_duration_s"],
                              "snapshot_interval_s": sc["snapshot_interval_s"],
                              "freeform_feedback": sc["support"]["freeform_feedback"],
@@ -652,7 +681,7 @@ class ParticipantSession:
                 "allocation_file_hash": self.app.allocation_hash,
                 "rule_version": self.engine.rule_version, "config_hash": self.engine.cfg_hash,
                 "server_config_hash": self.app.server_cfg_hash,
-                "app_version": app_version(),
+                "app_version": app_version(), "record_version": RECORD_VERSION,
                 "structure_analyzer": getattr(self.engine.analyzer, "version_label", self.engine.analyzer.name),
                 "phases": [p["id"] for p in self.app.phases],
                 "sandbox_image": self.app.server_cfg["sandbox"]["image"]}, task_id="")
@@ -987,6 +1016,12 @@ class ParticipantSession:
         p.setdefault("insert_text", "")
         if p.get("kind") not in EDIT_KINDS:
             p["kind"] = "other"
+        if p["kind"] == "bulk":
+            # rec-2：1 回の insertText で空白を除いて 20 文字以上入った（実際に入った文字数 bulk_len を残す）
+            try:
+                p["bulk_len"] = int(p.get("bulk_len"))
+            except (TypeError, ValueError):
+                p["bulk_len"] = None
         claimed = (p.pop("source", None) or {}).get("type")
         if p["kind"] == "paste":
             # 仕様 §2：直前の COPY_FROM_AI と文字列が一致すれば source=ai と由来を付ける
@@ -997,6 +1032,11 @@ class ParticipantSession:
                 p["source"] = {"type": "ai", "response_id": c.get("response_id"), "block_id": c.get("block_id")}
             elif clip is not None and clip == ins:
                 p["source"] = {"type": "editor"}       # エディタ内のコピー（由来を引き継ぐ）
+            elif (spans := self._ai_code_spans(ins)):
+                # rec-2：選択の始まりの位置によらず、表示済みの AI の回答のコードブロックと一致した部分だけ AI 由来
+                # （質問文・表示名などの残りは外部扱い）
+                p["source"] = {"type": "ai_partial", "spans": spans,
+                               "ai_chars": sum(e - s for s, e, _r, _b in spans)}
             else:
                 # 画面で遮断されるはずの外部貼り付けが届いた（記録して印を付ける）
                 p["source"] = {"type": "external"}
